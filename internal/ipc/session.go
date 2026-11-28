@@ -68,6 +68,11 @@ func (s *Server) sessionRootPath() string {
 	if s.sessionRoot != "" {
 		return s.sessionRoot
 	}
+	// Android 外壳里没有 XDG_RUNTIME_DIR/HOME，运行时目录无从解析，登录态改放数据目录；
+	// 数据目录由外壳显式指向 app 私有可写目录，进程退出后同一目录仍可复用。
+	if root := dataDirSessionRoot(s.dataDir); root != "" {
+		return root
+	}
 	return defaultSessionRoot()
 }
 
@@ -76,6 +81,13 @@ func (s *Server) sessionDir() string {
 }
 
 func (s *Server) sessionPath() string {
+	// 会话文件始终放在 sessions/ 子目录：备份会跳过整个 sessions/，
+	// 固定文件名也不能把凭据暴露到备份包里。
+	if s.sessionRoot == "" {
+		if name := dataDirSessionFileName(); name != "" {
+			return filepath.Join(s.sessionDir(), name)
+		}
+	}
 	return filepath.Join(s.sessionDir(), s.host.filename())
 }
 

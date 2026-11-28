@@ -131,6 +131,11 @@ func addTree(writer *zip.Writer, dataDir, skipRel, output, tempPath string) erro
 		if slashRel == "backups" || (skipRel != "" && slashRel == skipRel) {
 			return filepath.SkipDir
 		}
+		// sessions/ 是 ipc 的登录态（Android 上就落在数据目录里），里面是明文 token。
+		// 凭据不是业务数据：进备份等于把管理员会话随归档发给别人，恢复也不需要它。
+		if slashRel == "sessions" {
+			return filepath.SkipDir
+		}
 		if path == output || path == tempPath {
 			return nil
 		}

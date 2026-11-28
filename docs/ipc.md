@@ -101,7 +101,7 @@ chat-deepseek ipc [--data-dir <dir>]
 | `dataDir`           | string                                    | 否   | 数据目录绝对路径                                     |
 | `service`           | object                                    | 否   | 服务探测结果                                         |
 | `service.state`     | `"running"` \| `"stopped"` \| `"unknown"` | 否   | TCP 探测结果，见下                                   |
-| `service.listen`    | string                                    | 否   | `config.json` 里的监听地址（未改动）                 |
+| `service.listen`    | string                                    | 否   | 实际监听地址；配置为 `:0` 时是内核分配、子进程自报的端口 |
 | `service.source`    | `"probe"`                                 | 否   | 状态来源；固定为 TCP 探测                            |
 | `service.installed` | bool                                      | 否   | systemd 用户单元是否已安装；不可用平台恒为 `false`   |
 | `service.supported` | bool                                      | 否   | 当前平台是否有可用的 systemd 用户管理器              |
@@ -404,7 +404,7 @@ systemd 逻辑（用户级 `systemctl --user`）；unit 未安装（或当前平
 | -------- | --------------------------- | ---- | -------------------------------------------------------- |
 | `state`  | `"running"` \| `"starting"` | 否   | 启动后 TCP 探测通过为 `running`，否则 `starting`         |
 | `pid`    | number                      | 否   | systemd 的 `MainPID`，或本地子进程的 pid；查不到时为 `0` |
-| `listen` | string                      | 否   | `config.json` 里的监听地址                               |
+| `listen` | string                      | 否   | 实际监听地址；配置为 `:0` 时是子进程自报的地址            |
 
 - 启动/停止/重启同一时刻只允许一个在途操作。第二个并发请求立即返回
   `{"error":{"code":"unavailable","message":"服务操作正在进行，请稍候"}}`，避免双击按钮起两个进程。
@@ -413,6 +413,13 @@ systemd 逻辑（用户级 `systemctl --user`）；unit 未安装（或当前平
   `serve --data-dir <dataDir> --listen <config.listen> --no-browser`，最多等 **8 秒**让 TCP 探测通过：
   通过返回 `state:"running"`，进程仍活着但还没监听返回 `state:"starting"`，`pid` 为子进程 pid。
   成功响应不直接带 `mode`，下一次 `system.status` 会看到 `mode:"process"`。
+- **动态端口**：`config.listen` 写成 `127.0.0.1:0` 时端口由内核分配，配置值本身不可连接。
+  ipc 从子进程的启动输出里解析真实地址——即 CLI 契约里的启动前缀 `chat-deepseek 正在监听 <addr>`
+  （走 stdout，同样会作为 `event.service.log` 发出去），此后 `service.start` / `service.restart` /
+  `system.status` 返回的 `listen` 都是实际地址。等待循环每轮重新取地址，所以端口一出现就能探测到。
+  这种配置下不再做「端口已被占用」预检查（探测 `:0` 永远不通，预检查没有意义）。
+  代价：如果 ipc 进程自己丢了子进程登记，`system.status` 只能退回配置值、看不出真实端口，
+  所以「ipc 退出带走 serve」这条兜底（见 §4.9 与 `Pdeathsig`）是动态端口可用的前提。
 - 本地模式下如果监听地址已经被**别的进程**占用（探测 `running`，但 ipc 没有托管子进程，unit 又未安装），
   返回 `unavailable`，message 明确说明「监听地址已被占用，无法启动本地进程」，不会盲目 spawn。
 - 子进程启动即失败或提前退出时返回 `unavailable`，message 带上最后几行输出（stdout/stderr 都会被
@@ -434,12 +441,19 @@ systemd 逻辑（用户级 `systemctl --user`）；unit 未安装（或当前平
 
 停止服务，不需要参数。成功返回 `{"state":"stopped"}`；失败返回 `unavailable`。
 
+- **App/父进程被杀时为什么不留孤儿**：ipc 的 stdin 由父进程持有，父进程一死内核就关掉写端，
+  ipc 读到 EOF 走优雅退出，随即按本节回收 `serve`。这条不依赖 Android 怎么杀进程
+  （`am force-stop` 杀进程组、LMK 只 `SIGKILL` 单个进程，两种都会触发 EOF），
+  `Pdeathsig` 只是 ipc 自己被 `SIGKILL` 时的兜底。
 - **本地进程模式**（ipc 托管着子进程）：先发 `SIGTERM`，最多等 **5 秒**；超时发 `SIGKILL`，
   确认退出后清掉进程登记并返回 `stopped`（此时 `mode` 变为 `none`）。若 ipc 登记过本地子进程、
   但它已经自己退出，同样会清理登记并返回 `stopped`，不会落到 systemd 分支报「服务未安装」。
   判断依据是 ipc 自己的子进程登记，不是端口探测——**别的进程占着端口不会被当成「我们的进程已停」**。
 - 没有本地子进程时走 systemd 的 `systemctl --user stop`（现有行为）。
-- 既没有本地子进程、unit 也未安装时保持 `unavailable`，message 为底层中文原因。
+- 没有本地子进程时：**平台有 systemd 但 unit 未安装** → 保持 `unavailable`（服务未安装）；
+  **平台根本没有 systemd**（Android/Windows）→ 直接返回 `{"state":"stopped"}`。
+  后者的理由是本地子进程是唯一机制，没有登记就等于没在跑；把「不支持 systemd」这种实现细节
+  当错误抛出来，只会让用户点第二次「停止」时看到一条无法处理的报错（真机实测撞到过）。
 - 停止后 `event.service.log` 跟随结束；本地缓冲仍保留，`service.logs` 还能看到历史，直到 ipc 退出。
 
 示例：
@@ -455,6 +469,7 @@ systemd 逻辑（用户级 `systemctl --user`）；unit 未安装（或当前平
 - **本地进程模式**：先按 §4.9 停掉子进程，再按 §4.8 的本地分支重新拉起并等待端口
   （同一套 8 秒等待与错误处理），成功后返回新的 `pid`。
 - 没有本地子进程时走 systemd 的 `systemctl --user restart`（现有行为），成功后重新开始 journal 跟随。
+- 平台没有 systemd（Android/Windows）时「重启」退化为拉起本地子进程，语义同 §4.8 的本地分支。
 - 两者都没有时返回 `unavailable`，语义同 `service.stop`。
 
 示例：
@@ -582,6 +597,16 @@ systemd 逻辑（用户级 `systemctl --user`）；unit 未安装（或当前平
 但文件归属**当前 ipc 进程**：文件名由 `PID` + 进程启动时间组成；进程启动时间不可用时，
 改用进程内固定的随机标识，避免 PID 复用后继承旧登录。新启动的 ipc 进程找不到旧进程的文件，
 因此进程退出后登录态自然失效；同一台机器上可以同时存在多个 ipc 进程，各自独立登录。
+
+目录规则在 Android 上不同：应用进程里既没有 `XDG_RUNTIME_DIR` 也没有 `$HOME`，
+`os.TempDir()` 通常落在 app 不可写的 `/data/local/tmp`，所以会话文件改放 **数据目录下的
+`sessions/`**。数据目录由外壳显式指向 app 私有目录，因此凭据仍然只有本应用可读。
+该目录**不进备份**：里面是明文 token，不是业务数据。
+
+文件名也不同于桌面端：Android 上固定为 `<data-dir>/sessions/ipc.json`。桌面端按
+`PID` + 启动时间区分，是为了同一运行时目录里可能并存多个外壳进程；Android 上 ipc 由 App
+唯一拉起、数据目录也唯一，按 PID 命名反而有害——每次冷启动 PID 都变，新进程找不到旧文件，
+用户每次开 App 都要重新登录。固定名字后登录态跟数据目录走，过期仍由 `expires_at` 拦住。
 
 会话有效期 **12 小时**，并且是滑动续期：每次授权成功的请求（`auth.whoami`、`account.*`）
 都会把数据库会话和本地文件的 `expires_at` 推到当前时间 + 12h，`auth.whoami` 返回新的

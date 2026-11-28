@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -242,6 +243,13 @@ func (s *Server) serviceStop(_ json.RawMessage) (any, *rpcError) {
 	}
 
 	controller := s.newService()
+	// 平台没有 systemd（Android/Windows）时，本地子进程就是唯一机制：没有登记就等于没在跑。
+	// 这里必须直接回 stopped——否则「停止」按钮点第二次会把「不支持 systemd」当成用户错误，
+	// 而那只是实现细节，不是用户能处理的事。
+	if err := controller.SupportError(); err != nil {
+		s.stopLogTail()
+		return serviceStopResult{State: stateStopped}, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), serviceOperationTimeout)
 	defer cancel()
 	if err := controller.Stop(ctx); err != nil {
@@ -274,6 +282,11 @@ func (s *Server) serviceRestart(_ json.RawMessage) (any, *rpcError) {
 	}
 
 	controller := s.newService()
+	// 同理：没有 systemd 的平台上「重启」就是重新拉起本地子进程，而不是报平台不支持。
+	if err := controller.SupportError(); err != nil {
+		s.stopLogTail()
+		return s.startLocalService(cfg)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), serviceOperationTimeout)
 	defer cancel()
 	if err := controller.Restart(ctx); err != nil {
@@ -291,7 +304,8 @@ func (s *Server) startLocalService(cfg config.Config) (serviceStateResult, *rpcE
 	}
 	// 端口已经通了但不是我们的子进程：可能是用户自己跑的 serve、另一个 ipc，或别的程序。
 	// 这时盲目 spawn 只会得到「listen 失败」，直接给出可操作的错误。
-	if probeServiceState(cfg.Listen, s.probeTimeout) == stateRunning {
+	// 配置成 `:0` 时端口由内核分配，这个预检查没有意义（探测 `:0` 永远不会通），跳过。
+	if !isEphemeralListen(cfg.Listen) && probeServiceState(cfg.Listen, s.probeTimeout) == stateRunning {
 		return serviceStateResult{}, unavailableError(fmt.Sprintf(
 			"监听地址 %s 已被占用，无法启动本地进程；请先停止占用该端口的程序",
 			cfg.Listen,
@@ -304,9 +318,11 @@ func (s *Server) startLocalService(cfg config.Config) (serviceStateResult, *rpcE
 
 	deadline := time.Now().Add(s.localStartWait())
 	for {
-		if probeServiceState(cfg.Listen, s.probeTimeout) == stateRunning {
+		// 每轮都重新取地址：`127.0.0.1:0` 要等子进程把「正在监听 <addr>」打出来才知道端口。
+		listen := s.effectiveListen(cfg)
+		if probeServiceState(listen, s.probeTimeout) == stateRunning {
 			s.stopLogTail()
-			return serviceStateResult{State: stateRunning, PID: process.pid, Listen: cfg.Listen}, nil
+			return serviceStateResult{State: stateRunning, PID: process.pid, Listen: listen}, nil
 		}
 		select {
 		case <-process.done:
@@ -317,7 +333,7 @@ func (s *Server) startLocalService(cfg config.Config) (serviceStateResult, *rpcE
 			// 进程还活着但 8s 内没监听：和 systemd 分支一样返回 starting，
 			// 让 UI 显示「启动中」，而不是把还在跑的进程判死。
 			s.stopLogTail()
-			return serviceStateResult{State: "starting", PID: process.pid, Listen: cfg.Listen}, nil
+			return serviceStateResult{State: "starting", PID: process.pid, Listen: listen}, nil
 		}
 		select {
 		case <-process.done:
@@ -329,11 +345,55 @@ func (s *Server) startLocalService(cfg config.Config) (serviceStateResult, *rpcE
 
 // localProcessState 用现有子进程投影状态：端口通了是 running，否则仍是 starting。
 func (s *Server) localProcessState(process *localServiceProcess, cfg config.Config) serviceStateResult {
+	listen := cfg.Listen
+	if addr := process.listenAddr(); addr != "" {
+		listen = addr
+	}
 	state := "starting"
-	if probeServiceState(cfg.Listen, s.probeTimeout) == stateRunning {
+	if probeServiceState(listen, s.probeTimeout) == stateRunning {
 		state = stateRunning
 	}
-	return serviceStateResult{State: state, PID: process.pid, Listen: cfg.Listen}
+	return serviceStateResult{State: state, PID: process.pid, Listen: listen}
+}
+
+// effectiveListen 返回本机服务的真实监听地址：优先用子进程自报的地址，
+// 没有子进程或还没解析到才退回配置值。`127.0.0.1:0` 时配置值不可直接连接。
+func (s *Server) effectiveListen(cfg config.Config) string {
+	if process := s.localProcess(); process != nil && !process.exited() {
+		if addr := process.listenAddr(); addr != "" {
+			return addr
+		}
+	}
+	return cfg.Listen
+}
+
+// isEphemeralListen 判断配置里的地址是否让内核挑端口（端口为 0）。
+func isEphemeralListen(listen string) bool {
+	_, port, err := net.SplitHostPort(listen)
+	return err == nil && port == "0"
+}
+
+// listenAnnouncement 是 `serve` 启动输出的固定前缀（也是 CLI 契约的一部分：
+// `chat-deepseek 正在监听 <addr>`）。解析它而不是自己猜端口。
+const listenAnnouncement = "正在监听 "
+
+// parseListenAnnouncement 从一行原始输出里取出监听地址，取不到返回空串。
+func parseListenAnnouncement(raw string) string {
+	index := strings.Index(raw, listenAnnouncement)
+	if index < 0 {
+		return ""
+	}
+	rest := strings.TrimSpace(raw[index+len(listenAnnouncement):])
+	if rest == "" {
+		return ""
+	}
+	if field := strings.Fields(rest); len(field) > 0 {
+		rest = field[0]
+	}
+	if !strings.Contains(rest, ":") {
+		return ""
+	}
+	return rest
 }
 
 // localProcessFailure 把提前退出的子进程翻译成 unavailable，并带上最后几行输出，
@@ -589,6 +649,28 @@ type localServiceProcess struct {
 	done chan struct{}
 	// exitErr 在 close(done) 之前写入；读取方必须先确认 done 已关闭（<-done 建立 happens-before）。
 	exitErr error
+	// listenMu 保护 listen。配置写 `127.0.0.1:0` 时端口由内核分配，只有子进程自己知道，
+	// 所以真实地址来自 serve 的启动输出，而不是配置值。
+	listenMu sync.Mutex
+	listen   string
+}
+
+// setListen 记下 serve 自报的监听地址；后到的行不会覆盖先到的，避免重启日志串台。
+func (p *localServiceProcess) setListen(addr string) {
+	if addr == "" {
+		return
+	}
+	p.listenMu.Lock()
+	defer p.listenMu.Unlock()
+	if p.listen == "" {
+		p.listen = addr
+	}
+}
+
+func (p *localServiceProcess) listenAddr() string {
+	p.listenMu.Lock()
+	defer p.listenMu.Unlock()
+	return p.listen
 }
 
 // exited 只反映「Wait 已经返回」；进程刚退出但回收 goroutine 还没跑完时仍算活着，
@@ -718,8 +800,8 @@ func (s *Server) startLocalProcess(cfg config.Config) (*localServiceProcess, err
 	s.proc = process
 	var readers sync.WaitGroup
 	readers.Add(2)
-	go s.consumeProcessOutput(stdout, "stdout", &readers)
-	go s.consumeProcessOutput(stderr, "stderr", &readers)
+	go s.consumeProcessOutput(process, stdout, "stdout", &readers)
+	go s.consumeProcessOutput(process, stderr, "stderr", &readers)
 	go s.reapLocalProcess(process, &readers)
 	return process, nil
 }
@@ -737,12 +819,22 @@ func (s *Server) reapLocalProcess(process *localServiceProcess, readers *sync.Wa
 }
 
 // consumeProcessOutput 逐行读取子进程输出：格式化后进缓冲并发事件，保证快照与增量一致。
-func (s *Server) consumeProcessOutput(r io.Reader, stream string, readers *sync.WaitGroup) {
+// 顺手从 serve 的启动前缀里取出真实监听地址（`127.0.0.1:0` 只有子进程自己知道端口）。
+func (s *Server) consumeProcessOutput(
+	process *localServiceProcess,
+	r io.Reader,
+	stream string,
+	readers *sync.WaitGroup,
+) {
 	defer readers.Done()
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), MaxLineBytes)
 	for scanner.Scan() {
-		line := formatLocalLogLine(stream, scanner.Text())
+		raw := scanner.Text()
+		if stream == "stdout" {
+			process.setListen(parseListenAnnouncement(raw))
+		}
+		line := formatLocalLogLine(stream, raw)
 		if line == "" {
 			continue
 		}

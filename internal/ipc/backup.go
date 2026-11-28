@@ -142,10 +142,15 @@ func (s *Server) backupContext() (backupRuntime, *rpcError) {
 	if err != nil {
 		return backupRuntime{}, internalError("解析备份地址失败", err)
 	}
-	return backupRuntime{backupDir: backupDir, listen: cfg.Listen}, nil
+	return backupRuntime{backupDir: backupDir, listen: s.effectiveListen(cfg)}, nil
 }
 
+// serviceRunning 判断服务是否在跑。本地进程登记优先：`127.0.0.1:0` 下配置值不可连接，
+// 只靠 TCP 探测会把「正在跑」误判成「已停」，让备份在写库时照常执行。
 func (s *Server) serviceRunning(listen string) bool {
+	if s.localProcessRunning() {
+		return true
+	}
 	return probeServiceState(listen, s.probeTimeout) == stateRunning
 }
 

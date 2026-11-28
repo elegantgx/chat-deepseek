@@ -121,9 +121,9 @@ func TestLocalProcessOutputIsBufferedAndFormatted(t *testing.T) {
 
 	var readers sync.WaitGroup
 	readers.Add(1)
-	server.consumeProcessOutput(strings.NewReader("hello\n\nfirst\rsecond\r\n"), "stdout", &readers)
+	server.consumeProcessOutput(&localServiceProcess{}, strings.NewReader("hello\n\nfirst\rsecond\r\n"), "stdout", &readers)
 	readers.Add(1)
-	server.consumeProcessOutput(strings.NewReader("boom"), "stderr", &readers)
+	server.consumeProcessOutput(&localServiceProcess{}, strings.NewReader("boom"), "stderr", &readers)
 	readers.Wait()
 
 	lines := server.procLog.tail(10)
@@ -661,5 +661,131 @@ func TestServiceStopAfterLocalProcessExited(t *testing.T) {
 	}
 	if server.localProcess() != nil {
 		t.Fatal("stop 后应清掉本地进程登记")
+	}
+}
+
+func TestParseListenAnnouncement(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"普通启动行", "chat-deepseek 正在监听 127.0.0.1:41234", "127.0.0.1:41234"},
+		{"IPv6", "2026/11/29 03:00:00 chat-deepseek 正在监听 [::1]:8095", "[::1]:8095"},
+		{"带尾随空格", "chat-deepseek 正在监听 127.0.0.1:8095 ", "127.0.0.1:8095"},
+		{"不是启动行", "打开：http://127.0.0.1:8095", ""},
+		{"空行", "", ""},
+		{"只有前缀", "chat-deepseek 正在监听 ", ""},
+		{"不是地址", "chat-deepseek 正在监听 unavailable", ""},
+	}
+	for _, item := range cases {
+		t.Run(item.name, func(t *testing.T) {
+			if got := parseListenAnnouncement(item.raw); got != item.want {
+				t.Fatalf("parseListenAnnouncement(%q) = %q，期望 %q", item.raw, got, item.want)
+			}
+		})
+	}
+}
+
+func TestIsEphemeralListen(t *testing.T) {
+	cases := map[string]bool{
+		"127.0.0.1:0":    true,
+		"127.0.0.1:8095": false,
+		":0":             true,
+		"[::1]:0":        true,
+		"127.0.0.1":      false,
+		"":               false,
+	}
+	for listen, want := range cases {
+		if got := isEphemeralListen(listen); got != want {
+			t.Fatalf("isEphemeralListen(%q) = %v，期望 %v", listen, got, want)
+		}
+	}
+}
+
+// 配置里写 `:0` 时端口由内核分配，投影出来的 listen 必须来自子进程自报，否则 UI 拿到的是不可连接地址。
+func TestLocalProcessReportsAnnouncedListen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("本地进程用例用 sh 子进程，Windows 上跳过")
+	}
+	server, _ := newTestServer(t, "127.0.0.1:0")
+	useUninstalledService(server)
+	server.newProcessCmd = func(string, []string) *exec.Cmd {
+		return exec.Command("sh", "-c", "echo 'chat-deepseek 正在监听 127.0.0.1:54321'; exec sleep 30")
+	}
+	cfg, err := config.Load(server.dataDir)
+	if err != nil {
+		t.Fatalf("读取配置: %v", err)
+	}
+	process, err := server.startLocalProcess(cfg)
+	if err != nil {
+		t.Fatalf("启动本地进程: %v", err)
+	}
+	t.Cleanup(func() { _ = server.stopLocalProcess() })
+
+	deadline := time.Now().Add(2 * time.Second)
+	for process.listenAddr() == "" && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := process.listenAddr(); got != "127.0.0.1:54321" {
+		t.Fatalf("解析到的监听地址 = %q，期望 127.0.0.1:54321", got)
+	}
+
+	state := server.localProcessState(process, cfg)
+	if state.Listen != "127.0.0.1:54321" {
+		t.Fatalf("投影的 listen = %q，期望使用子进程自报地址", state.Listen)
+	}
+	if state.State != "starting" {
+		t.Fatalf("state = %q，54321 上没有监听，应为 starting", state.State)
+	}
+	if listen := server.effectiveListen(cfg); listen != "127.0.0.1:54321" {
+		t.Fatalf("effectiveListen = %q", listen)
+	}
+}
+
+// 没有 systemd 的平台上（Android 就是这样），「停止」必须幂等：没登记的子进程等于没在跑，
+// 不能把「不支持 systemd」这种实现细节抛给用户。真实真机日志里点两次停止就会撞上。
+func TestServiceStopWithoutSystemdReturnsStopped(t *testing.T) {
+	server, _ := newTestServer(t, "127.0.0.1:1")
+	fake := &fakeServiceController{supportErr: errors.New("当前平台不支持 systemd 服务")}
+	server.newService = func() serviceController { return fake }
+
+	value, rpcErr := server.serviceStop(nil)
+	if rpcErr != nil {
+		t.Fatalf("service.stop: %+v", rpcErr)
+	}
+	if result := value.(serviceStopResult); result.State != stateStopped {
+		t.Fatalf("state = %q，期望 %q", result.State, stateStopped)
+	}
+	if _, stops, _ := fake.counts(); stops != 0 {
+		t.Fatalf("平台不支持 systemd 时不应调用控制器 Stop，调用 %d 次", stops)
+	}
+}
+
+// 同理，没有 systemd 时「重启」应退化为拉起本地子进程。
+func TestServiceRestartWithoutSystemdStartsLocal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("本地进程用例用 sleep 子进程，Windows 上跳过")
+	}
+	server, _ := newTestServer(t, "127.0.0.1:1")
+	server.localStartTimeout = 120 * time.Millisecond
+	fake := &fakeServiceController{supportErr: errors.New("当前平台不支持 systemd 服务")}
+	server.newService = func() serviceController { return fake }
+	var spawned int
+	server.newProcessCmd = sleepProcessCmd(t, &spawned)
+
+	value, rpcErr := server.serviceRestart(nil)
+	if rpcErr != nil {
+		t.Fatalf("service.restart: %+v", rpcErr)
+	}
+	t.Cleanup(func() { _ = server.stopLocalProcess() })
+	if result := value.(serviceStateResult); result.PID <= 0 {
+		t.Fatalf("pid = %d，期望拉起本地子进程", result.PID)
+	}
+	if spawned != 1 {
+		t.Fatalf("本地 spawn %d 次，期望 1 次", spawned)
+	}
+	if _, _, restarts := fake.counts(); restarts != 0 {
+		t.Fatalf("平台不支持 systemd 时不应调用控制器 Restart，调用 %d 次", restarts)
 	}
 }

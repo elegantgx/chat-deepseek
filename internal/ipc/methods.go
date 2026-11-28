@@ -131,12 +131,14 @@ func (s *Server) systemStatus() (any, *rpcError) {
 		installed = false
 		linger = false
 	}
+	// 本机服务配置成 `127.0.0.1:0` 时，配置值不是可连接地址；真实端口来自子进程自报。
+	listen := s.effectiveListen(cfg)
 	return statusResult{
 		Version: s.version,
 		DataDir: s.dataDir,
 		Service: serviceInfo{
-			State:     probeServiceState(cfg.Listen, s.probeTimeout),
-			Listen:    cfg.Listen,
+			State:     probeServiceState(listen, s.probeTimeout),
+			Listen:    listen,
 			Source:    "probe",
 			Installed: installed,
 			Supported: supported,
