@@ -16,6 +16,12 @@ class ApiException(
     val isUnauthorized: Boolean get() = status == 401
     val isNetwork: Boolean get() = status == 0
 
+    /** 会话不存在：删除后打开旧链接、会话在别的窗口被删，都属于常态而不是故障。 */
+    val isNotFound: Boolean get() = status == 404
+
+    /** 版本冲突（`version_conflict`）：**不能**静默覆盖，上层必须重读后重试或提示用户。 */
+    val isConflict: Boolean get() = status == 409
+
     companion object {
         fun network(cause: Throwable) = ApiException(
             status = 0,

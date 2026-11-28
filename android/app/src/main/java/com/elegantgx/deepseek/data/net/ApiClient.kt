@@ -87,6 +87,18 @@ class ApiClient(
         csrf = null
     }
 
+    /**
+     * 传输层入口：只负责鉴权、CSRF、错误归一，**不含任何业务语义**。
+     *
+     * 放在这里而不是让每个调用方自己拼 Request：Cookie 与 CSRF 是账号级的，
+     * 绕开它去发请求就会漏掉「403 后重取一次」这条唯一的自愈路径。
+     * 会话 CRUD 之类的接口由 `data/chat/` 这类上层自己拼路径与信封。
+     *
+     * `internal`：同模块内可用，不对外暴露成公共 API。
+     */
+    internal suspend fun call(method: String, path: String, body: JsonObject? = null): JsonObject =
+        execute(method, path, body)
+
     private suspend fun execute(
         method: String,
         path: String,

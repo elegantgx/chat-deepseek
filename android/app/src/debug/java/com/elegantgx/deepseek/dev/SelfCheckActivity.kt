@@ -119,6 +119,9 @@ class SelfCheckActivity : ComponentActivity() {
             PersistentSessionCheck.run(filesDir, local, http, secretBox, ::reportLine)
             // 流式走产品自己的 ApiClient.streamMessage：真服务端 + 真 CSRF + 真分帧。
             StreamCheck.run(filesDir, local, http, secretBox, ::reportLine)
+            // 会话 CRUD 走产品自己的 ChatRepository：证明 Go 的 parseSession 认这份 JSON，
+            // 且整包往返不丢 Kotlin 还没建模的字段（Web 与 Android 共用同一份数据）。
+            ChatCheck.run(filesDir, local, http, secretBox, ::reportLine)
             // 所有要用 Key 的检查都跑完了，才把它从这台手机上删掉；
             // 删完再停服务，否则第二次跑会看到上一轮留下的 serve。
             DataPlaneCheck.clearApiKey(http, local, ::reportLine)
