@@ -1,18 +1,28 @@
 package com.elegantgx.deepseek.ipc
 
+import com.elegantgx.deepseek.di.DataDir
+import com.elegantgx.deepseek.di.NativeBinary
+import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * 进程级的 ipc 持有者：保证整个 App 只有**一个** ipc 子进程。
  *
  * 为什么必须单例：ipc 会独占数据目录里的会话文件，两个 ipc 会各自去起 serve，
  * 后起的那个撞上 SQLite 锁直接失败。Activity 重建、`am start` 再来一次都不能多开。
+ * 所以它由 Hilt 在进程级提供（`@Singleton`），界面只注入、不构造。
  *
  * 生命周期跟 App 进程走：App 一死，内核关掉 stdin 写端，ipc 读到 EOF 自行退出并回收 serve
  * （见 `docs/ipc.md` §4.9），所以这里不需要、也不应该主动保活。
  */
-class LocalServer(private val dataDir: File, private val binary: File) : Closeable {
+@Singleton
+class LocalServer @Inject constructor(
+    @DataDir private val dataDir: File,
+    @NativeBinary private val binary: File,
+) : Closeable {
 
     /** ipc 的 stderr 与事件行；由界面决定怎么显示，这里不做缓冲。 */
     @Volatile
@@ -48,6 +58,20 @@ class LocalServer(private val dataDir: File, private val binary: File) : Closeab
 
     private fun connect(): IpcClient {
         onSpawn?.invoke()
-        return IpcClient(binary, dataDir) { line -> onNotice?.invoke(line) }
+        val fresh = IpcClient(binary, dataDir) { line -> onNotice?.invoke(line) }
+        // 监听地址必须在 serve 启动之前钉成 `127.0.0.1:0`：固定 8090 会和「同时装着上一版」
+        // 或者别的程序抢端口，只有内核分配才安全。真实端口从 `service.start` 的回报里取、
+        // 不落盘（见 `docs/android-product.md` §6）。
+        //
+        // 放在这里而不是某个界面里，是因为它是「壳对后端」的职责：config.json 会被卸载重装、
+        // 清理数据重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 都重钉一次，代价是一次空转 RPC。
+        runCatching { rpcResult(fresh.call("config.set", JSONObject().put("listen", EPHEMERAL_LISTEN))) }
+            .onSuccess { onNotice?.invoke("listen 钉为 $EPHEMERAL_LISTEN（端口由内核分配）") }
+            .onFailure { error -> onNotice?.invoke("钉 listen 失败：${error.message}") }
+        return fresh
+    }
+
+    private companion object {
+        const val EPHEMERAL_LISTEN = "127.0.0.1:0"
     }
 }

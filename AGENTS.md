@@ -111,7 +111,9 @@ go test ./... && go vet ./...
   **本机链路已在真机实测通过**：APK 内的 Go 二进制可执行、ipc 握手、登录态跨进程复用、
   `serve` 启停、`/api/v1` 的 Cookie + CSRF 鉴权与流式回复均通（清单见产品文档 §7）。
   连同 Activity 重建（小窗反复进出触发 5 次 `onCreate`，ipc 只拉起 1 次）都已实测。
-  界面仍是空壳：没有 Compose 界面、没有 `data/` 层。
+  界面仍是空壳：没有 Compose 界面、没有 `data/` 层。依赖底座已落地：version catalog、
+  Hilt(KSP) 提供进程级单例（`LocalServer`/`OkHttpClient`/数据目录）、OkHttp + kotlinx-serialization
+  已在自检里真实使用，界面基类是 `ComponentActivity`。
   已定但**未实现**：状态层照搬 `src/` 语义（不改 `src/`，保上游可合并）；
   正文 Compose 原生、数学 JLaTeXMath、Mermaid 离屏 WebView 出图、流式只画纯文本。
   静态界面示意 43 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：

@@ -1,6 +1,10 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    // KSP 是 Hilt 的注解处理器入口；它必须排在 hilt 之前。
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // 临时的真机联调开关：只有显式传入 -PverifyApiKey=... 才会把 Key 编进 BuildConfig。
@@ -52,4 +56,19 @@ android {
             keepDebugSymbols += "**/libchatd.so"
         }
     }
+}
+
+dependencies {
+    // 界面基类与协程作用域：Activity 里的异步活儿都挂在 lifecycleScope 上，重建时自动取消。
+    implementation(libs.androidx.activity.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.kotlinx.coroutines.android)
+
+    // 依赖注入：进程级单例（本机 ipc 持有者、HTTP 客户端）统一由 di/AppModule.kt 提供。
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+
+    // 数据面（HTTP /api/v1）与协议解析。目前由 debug 自检真实使用，data/ 层落地后接管。
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
 }

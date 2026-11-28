@@ -4,10 +4,10 @@ import android.util.Log
 import com.elegantgx.deepseek.BuildConfig
 import com.elegantgx.deepseek.ipc.IpcClient
 import com.elegantgx.deepseek.ipc.rpcResult
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * 一次性的架构自检：验证 Kotlin 壳能正确驱动内置 Go 后端。
@@ -18,7 +18,6 @@ import java.net.URL
 object SelfCheck {
 
     private const val TAG = "DSCHECK"
-    private const val BINARY = "libchatd.so"
 
     /** 仅用于本机验证的临时账户；数据目录随卸载一起消失。 */
     private const val USERNAME = "owner"
@@ -39,7 +38,13 @@ object SelfCheck {
      * [keepAlive] 为真时收尾不停服务、也不杀 ipc：用来验证「App 进程死亡后子进程会不会跟着死」。
      * 那个结论只能从外部（adb）观测，所以这里只负责把进程留在后台并把 pid 写进报告。
      */
-    fun run(dataDir: File, binary: File, keepAlive: Boolean = false, sink: (String) -> Unit) {
+    fun run(
+        dataDir: File,
+        binary: File,
+        http: OkHttpClient,
+        keepAlive: Boolean = false,
+        sink: (String) -> Unit,
+    ) {
         var client: IpcClient? = null
         fun log(line: String) {
             Log.i(TAG, line)
@@ -92,13 +97,13 @@ object SelfCheck {
             val port = listen.substringAfterLast(':').toIntOrNull() ?: 0
             check(port > 0) { "没有回报真实端口（拿到配置值 $listen，说明 ipc 没解析 serve 的启动输出）" }
             log("L3 动态端口 OK：$EPHEMERAL_LISTEN → 实际 $port")
-            val healthy = awaitHealthy("http://$listen/healthz", ::log)
+            val healthy = awaitHealthy(http, "http://$listen/healthz", ::log)
             check(healthy) { "/healthz 没有在超时内返回 200" }
             log("L3 /healthz OK")
 
             // L4：数据面。只验 /healthz 说明不了鉴权，这里真登录一次再打业务接口。
             // Key 由构建参数注入（见 app/build.gradle.kts），没传就整段跳过。
-            DataPlaneCheck.run("http://$listen", BuildConfig.VERIFY_API_KEY, ::log)
+            DataPlaneCheck.run("http://$listen", BuildConfig.VERIFY_API_KEY, http, ::log)
 
             if (keepAlive) {
                 // 驻留模式：ipc 与 serve 都留着，等 App 被杀后从外部看它们还在不在。
@@ -138,10 +143,10 @@ object SelfCheck {
         IpcClient(binary, dataDir) { line -> log("ipc: $line") }
 
     /** serve 刚起来时端口未必立刻可连，按短间隔重试而不是一次性判定失败。 */
-    private fun awaitHealthy(url: String, log: (String) -> Unit): Boolean {
+    private fun awaitHealthy(http: OkHttpClient, url: String, log: (String) -> Unit): Boolean {
         repeat(20) { attempt ->
-            val code = runCatching { httpStatus(url) }.getOrElse { -1 }
-            if (code == HttpURLConnection.HTTP_OK) {
+            val code = runCatching { httpStatus(http, url) }.getOrElse { -1 }
+            if (code == 200) {
                 return true
             }
             if (attempt == 19) {
@@ -152,15 +157,17 @@ object SelfCheck {
         return false
     }
 
-    private fun httpStatus(url: String): Int {
-        val connection = URL(url).openConnection() as HttpURLConnection
+    /** 探活走 OkHttp：数据层将来用的就是它，别用一个库验通、再换另一个库上线。 */
+    private fun httpStatus(http: OkHttpClient, url: String): Int {
+        val client = http.newBuilder()
+            .connectTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val response = client.newCall(Request.Builder().url(url).get().build()).execute()
         return try {
-            connection.connectTimeout = 2000
-            connection.readTimeout = 2000
-            connection.requestMethod = "GET"
-            connection.responseCode
+            response.code
         } finally {
-            connection.disconnect()
+            response.close()
         }
     }
 }

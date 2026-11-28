@@ -1,6 +1,5 @@
 package com.elegantgx.deepseek
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Typeface
 import android.os.Bundle
@@ -15,10 +14,17 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import com.elegantgx.deepseek.ipc.LocalServer
 import com.elegantgx.deepseek.ipc.rpcResult
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import javax.inject.Inject
 
 /**
  * 过渡期的诊断界面：显示内置后端、账户、服务三件事的状态，并提供最小操作。
@@ -29,7 +35,8 @@ import java.io.File
  *
  * 界面上的每一步都同时写进 `files/client.log`：部分定制系统的 logcat 是加密的，排错只能靠文件。
  */
-class MainActivity : Activity() {
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
 
     private lateinit var statusView: TextView
     private lateinit var logView: TextView
@@ -37,7 +44,9 @@ class MainActivity : Activity() {
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
 
-    private val local: LocalServer get() = (application as DeepseekApp).local
+    /** 进程级单例，由 Hilt 注入：重建多少次拿到的都是同一个 ipc 持有者。 */
+    @Inject
+    lateinit var local: LocalServer
 
     private var initialized = false
     private var authenticated = false
@@ -53,7 +62,7 @@ class MainActivity : Activity() {
         runCatching { File(filesDir, DIAGNOSTICS).appendText("onCreate pid=${Process.myPid()}\n") }
         setContentView(buildLayout())
         local.onNotice = { line -> appendLog(line) }
-        prepare()
+        refresh()
     }
 
     private fun buildLayout(): LinearLayout {
@@ -110,19 +119,6 @@ class MainActivity : Activity() {
         dp.toFloat(),
         resources.displayMetrics,
     ).toInt()
-
-    /**
-     * 启动时先把监听地址钉成 `127.0.0.1:0`。
-     *
-     * Android 上不向用户暴露监听地址，也没有理由占用固定端口：固定端口会和「同时跑着上一版」
-     * 或别的程序抢，只有内核分配才安全。落盘的是 `:0` 这个策略，真实端口每次运行时从
-     * `service.start` 读、不落盘（见 `docs/android-product.md` §6）。
-     */
-    private fun prepare() = background {
-        rpcResult(local.client().call("config.set", JSONObject().put("listen", EPHEMERAL_LISTEN)))
-        appendLog("listen 钉为 $EPHEMERAL_LISTEN（端口由内核分配）")
-        refreshNow()
-    }
 
     private fun refresh() = background { refreshNow() }
 
@@ -201,12 +197,13 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    /** 阻塞的 ipc 调用一律丢到 IO 线程；作用域挂在 Activity 上，销毁时连带取消。 */
     private fun background(block: () -> Unit) {
-        Thread {
-            runCatching(block).onFailure { error ->
+        lifecycleScope.launch {
+            runCatching { withContext(Dispatchers.IO) { block() } }.onFailure { error ->
                 appendLog("失败：${error.javaClass.simpleName}: ${error.message}")
             }
-        }.start()
+        }
     }
 
     private fun appendLog(line: String) {
@@ -217,7 +214,6 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TAG = "DSCLIENT"
-        const val EPHEMERAL_LISTEN = "127.0.0.1:0"
         const val LOG = "client.log"
         const val DIAGNOSTICS = "diagnostics.txt"
         const val LOG_LIMIT = 32 * 1024L

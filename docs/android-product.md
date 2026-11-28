@@ -131,7 +131,17 @@ ServerProfile 1 ── n Account ── 1 Credential
 
 - **原生 Compose**，不复用 Web UI。WebView 仅在渲染 Mermaid 时使用（见渲染文档）。
 - **单模块 `:app` + 包分层**：`ipc/`、`data/`、`render/`、`ui/`。不提前拆多模块。
-- **version catalog** 统一依赖；**Hilt（KSP）** 做依赖注入（为交接给协作者，采用标准工具）。
+- **version catalog** 统一依赖（`android/gradle/libs.versions.toml`），**Hilt（KSP）** 做依赖注入
+  （为交接给协作者，采用标准工具）。已落地版本：AGP 8.7.3 / Kotlin 2.0.21 / KSP 2.0.21-1.0.27 /
+  Hilt 2.52 / OkHttp 4.12.0 / kotlinx-serialization 1.7.3 / 协程 1.9.0 / activity-ktx 1.9.3。
+  界面基类用 `ComponentActivity`：Hilt 2.52 的注解处理器明确拒绝裸 `Activity`（实测报错），
+  `lifecycleScope` 也只在这个基类上才有，异步 ipc 调用因此能随界面销毁一起取消。
+- **进程级单例只有四个**，全在 `di/AppModule.kt`：`LocalServer`（ipc 持有者）、`OkHttpClient`、
+  `@DataDir File`、`@NativeBinary File`。界面只注入、不构造——小窗反复进出实测触发 5 次
+  `onCreate`，手工 new 的单例会跟着界面重建。
+- **监听地址钉 `127.0.0.1:0` 已从界面移进 `LocalServer.connect()`**：`config.json` 会随卸载重装、
+  清理数据被重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 就重钉一次（一次空转 RPC），
+  而不是在某个 `onCreate` 里钉一次。
 - **i18n 构建时生成**：从 `src/i18n/zh.ts`、`en.ts` 生成 `strings.xml`（`values/` 英文、`values-zh/` 中文），
   保留 `{name}` 占位符并标 `formatted="false"`，key 转 snake_case；两端 key 集合不一致则构建失败。
 - **版本号**：`versionName` 取自 `package.json`（与 Go 二进制同源），
@@ -145,6 +155,8 @@ ServerProfile 1 ── n Account ── 1 Credential
   让删除是「删一个目录」，而不是「改主代码」）。
   使用期间一直装 debug 包即可；`VERIFY_API_KEY` 只在 debug 的 `buildConfigField` 里，
   正式包不含自检代码与测试凭据。
+  自检**假定数据目录为空**（它自己 `auth.setup` 一个 `owner`，数据面还要用同一密码走 HTTP 登录），
+  目录里已有别的账户时会在 L2 直接失败——先 `adb shell pm clear com.elegantgx.deepseek` 再跑。
 - **日志与隐私**：不引入任何统计或崩溃上报 SDK；异常只进 logcat；App 只连用户指定的服务器与回环地址。
 - 包名 `com.elegantgx.deepseek`；minSdk 26，targetSdk 35，仅 `arm64-v8a`；锁竖屏。
 

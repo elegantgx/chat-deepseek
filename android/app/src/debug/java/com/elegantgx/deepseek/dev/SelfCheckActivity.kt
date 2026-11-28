@@ -1,6 +1,5 @@
 package com.elegantgx.deepseek.dev
 
-import android.app.Activity
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.method.ScrollingMovementMethod
@@ -9,8 +8,14 @@ import android.util.TypedValue
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.elegantgx.deepseek.DeepseekApp
+import androidx.activity.ComponentActivity
+import com.elegantgx.deepseek.di.DataDir
+import com.elegantgx.deepseek.di.NativeBinary
+import com.elegantgx.deepseek.ipc.LocalServer
+import dagger.hilt.android.AndroidEntryPoint
+import okhttp3.OkHttpClient
 import java.io.File
+import javax.inject.Inject
 
 /**
  * 自检入口，**只存在于 debug 变体**（`app/src/debug/`）。
@@ -22,8 +27,35 @@ import java.io.File
  * adb shell am start -n com.elegantgx.deepseek/.dev.SelfCheckActivity
  * adb shell am start -n com.elegantgx.deepseek/.dev.SelfCheckActivity --ez resident true
  * ```
+ *
+ * 它注入的和正式界面是**同一套**单例（同一个 [LocalServer]、同一个 [OkHttpClient]），
+ * 所以这里跑通同时说明依赖图在真机上是对的。
+ *
+ * **前提是数据目录为空**：自检自己 `auth.setup` 一个 `owner` / `verify-pass-2026` 的账户，
+ * 数据面那一段还要用同一个密码走 HTTP 登录。目录里已有别的账户时它必然在 L2 登录失败，
+ * 那不是链路坏了。跑之前先清：
+ *
+ * ```sh
+ * adb shell pm clear com.elegantgx.deepseek
+ * ```
  */
-class SelfCheckActivity : Activity() {
+@AndroidEntryPoint
+class SelfCheckActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var local: LocalServer
+
+    @Inject
+    lateinit var http: OkHttpClient
+
+    // 不能叫 dataDir：Context 自己有个 getDataDir()，属性会同 JVM 签名撞车。
+    @Inject
+    @DataDir
+    lateinit var backendData: File
+
+    @Inject
+    @NativeBinary
+    lateinit var binary: File
 
     private lateinit var logView: TextView
 
@@ -60,14 +92,12 @@ class SelfCheckActivity : Activity() {
     private fun runCheck(keepAlive: Boolean) {
         // 自检要按「杀掉 ipc 再拉一个新的」验会话复用，所以先把 App 自己那个进程级 ipc 关掉，
         // 否则数据目录里会同时有两个 ipc 进程，结论和真实启动路径不一致。
-        (application as DeepseekApp).local.close()
+        local.close()
         // 部分定制系统（实测荣耀）把 logcat 整段加密成 (HKS)…(HKE)，日志取不出来，
         // 结果同时写进私有目录：`adb shell run-as <pkg> cat files/selfcheck.txt`。
         val report = File(filesDir, REPORT).apply { writeText("") }
-        val dataDir = File(filesDir, "data").apply { mkdirs() }
-        val binary = File(applicationInfo.nativeLibraryDir, BINARY)
         Thread {
-            SelfCheck.run(dataDir, binary, keepAlive) { line ->
+            SelfCheck.run(backendData, binary, http, keepAlive) { line ->
                 runCatching { report.appendText(line + "\n") }
                 Log.i("DSCHECK", line)
                 runOnUiThread { logView.append(line + "\n") }
@@ -76,7 +106,6 @@ class SelfCheckActivity : Activity() {
     }
 
     private companion object {
-        const val BINARY = "libchatd.so"
         const val REPORT = "selfcheck.txt"
     }
 }
