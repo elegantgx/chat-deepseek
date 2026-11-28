@@ -114,6 +114,9 @@ class SelfCheckActivity : ComponentActivity() {
             SelfCheck.run(backendData, binary, http, keepAlive, ::reportLine)
             // Keystore / GCM 只能在真机上跑，这一段不属于链路自检，但同样只能在设备上验。
             CredentialCheck.run(profiles, secretBox, ::reportLine)
+            // 登录态跨进程存活：第一次跑写 D1，force-stop 后再跑应看到 D2。
+            // 这一段自己经 ipc 起服务、自己解析端口：SelfCheck 收尾时已经把服务停掉了。
+            PersistentSessionCheck.run(filesDir, local, http, secretBox, ::reportLine)
         }.start()
     }
 

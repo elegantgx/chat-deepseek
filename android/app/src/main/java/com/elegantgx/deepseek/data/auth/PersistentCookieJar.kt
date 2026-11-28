@@ -46,6 +46,10 @@ class PersistentCookieJar(
             // Cookie.matches 只判 Domain/Path/Secure，过期要自己判：过期的不能发出去。
             .filter { it.expiresAt > now() }
 
+    /** 当前内容的快照，供上层连同「服务端会话过期时间」一起加密落盘。 */
+    @Synchronized
+    fun snapshot(): StoredCookies = current()
+
     /** 退出登录、401、切换账号：清空并让磁盘上的凭据一并消失。 */
     @Synchronized
     fun clear() {

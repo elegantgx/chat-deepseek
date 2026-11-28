@@ -1,0 +1,76 @@
+package com.elegantgx.deepseek.data.auth
+
+import com.elegantgx.deepseek.data.net.ApiClient
+import com.elegantgx.deepseek.data.net.ServerTarget
+import com.elegantgx.deepseek.data.net.Session
+import com.elegantgx.deepseek.data.profile.ProfileStore
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+
+/**
+ * 把「档案 + 账号」与「一个会落盘的 [ApiClient]」接起来。
+ *
+ * 分工：这里只负责**登录态的进出**（登录、启动时恢复、登出），不做状态机、不做界面跳转；
+ * 会话与消息的 CRUD 属于 [ApiClient] 的下一层扩展。
+ *
+ * 每个账号一套 CookieJar：cookie 不区分端口，本机与远程、账号与账号之间共用必然串味
+ * （见 `docs/android-product.md` §3）。
+ */
+class SessionManager(
+    private val http: OkHttpClient,
+    private val profiles: ProfileStore,
+    private val credentials: CredentialStore,
+    private val json: Json = ProfileStore.DEFAULT_JSON,
+) {
+
+    /** 登录成功后立刻加密落盘：cookie 与「服务端给的过期时间」一起存，进程重启还能用。 */
+    suspend fun login(
+        target: ServerTarget,
+        profileId: String,
+        accountId: String,
+        username: String,
+        password: String,
+    ): Session {
+        val jar = jarFor(profileId, accountId)
+        val session = ApiClient(target, http, jar, json).login(username, password)
+        credentials.save(profileId, accountId, jar.snapshot(), session.expiresAt)
+        return session
+    }
+
+    /**
+     * 启动时恢复登录态。磁盘上没有凭据就直接返回 null（不去发一个注定 401 的请求）；
+     * 有凭据但服务端不认（401）→ 清掉本地凭据并返回 null。
+     */
+    suspend fun restore(target: ServerTarget, profileId: String, accountId: String): Session? {
+        if (credentials.load(profileId, accountId) == null) {
+            return null
+        }
+        val jar = jarFor(profileId, accountId)
+        val session = ApiClient(target, http, jar, json).me()
+        if (session == null) {
+            credentials.clear(profileId, accountId)
+            return null
+        }
+        // 服务端每次 me 都会下发当前 CSRF 与过期时间，顺手刷新落盘的过期时间。
+        credentials.save(profileId, accountId, jar.snapshot(), session.expiresAt)
+        return session
+    }
+
+    /** 登出：先告诉服务端（失败也不阻塞），再清本地。 */
+    suspend fun logout(target: ServerTarget, profileId: String, accountId: String) {
+        val jar = jarFor(profileId, accountId)
+        ApiClient(target, http, jar, json).logout()
+        jar.clear()
+        credentials.clear(profileId, accountId)
+    }
+
+    private fun jarFor(profileId: String, accountId: String): PersistentCookieJar =
+        PersistentCookieJar(
+            load = { credentials.load(profileId, accountId) },
+            persist = { cookies ->
+                // cookie 自己变化（滑动续期）不代表会话过期时间变了：沿用磁盘上已知的那个。
+                val expiresAt = profiles.load().account(profileId, accountId)?.credential?.expiresAt ?: 0L
+                credentials.save(profileId, accountId, cookies, expiresAt)
+            },
+        )
+}

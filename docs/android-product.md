@@ -84,7 +84,7 @@ ServerProfile 1 ── n Account ── 1 Credential
   而 Android 上**任何线程**的未捕获异常都会杀掉整个 App；所以读写线程一律就地吞掉异常，
   转入「连接已断开」状态，由上层决定重连或重建。这条在真机上踩到过，不是假想风险。
 
-## 7. 本机链路已实测（2026-11-27）
+## 7. 本机链路与数据层已实测（2026-11-29）
 
 真机（荣耀 Magic8，arm64）上跑通「APK 内的 Go 后端 ↔ Kotlin 壳」，以下均为实测结论，不是设计推断：
 
@@ -102,12 +102,19 @@ ServerProfile 1 ── n Account ── 1 Credential
 | 动态端口 | 配置写 `127.0.0.1:0`，`service.start` 回报内核分配的真实端口（实测 35417、36251），`/healthz` 与数据面都能连上；驻留期间用同机浏览器（小窗模式）直连该端口同样返回页面，说明端口是真的在监听，不是 App 内部自连接 |
 | 进程不泄漏 | 驻留后 `ps` 可见两层子进程（App → ipc → serve），`am force-stop` 后两个 `libchatd.so` 全部消失 |
 | Activity 重建 | 小窗模式反复进出触发 5 次 `onCreate`（App pid 不变），`spawn ipc` 只有 1 次；两次 `service.start` 报同一个 serve pid 与端口 → 进程级单例成立 |
+| 依赖注入 | Hilt 注入的 `LocalServer`/`OkHttpClient`/数据目录在界面与自检里都拿到同一实例；重建 3 次 `onCreate` 仍只 `spawn ipc` 1 次 |
+| 凭据加密 | Keystore AES-GCM：同一明文两次密文不同（IV 随机）；换 AAD、改动密文一位都抛 `AEADBadTagException` |
+| 数据面登录态跨进程 | 登录后加密落盘 → `am force-stop` → 重启：磁盘凭据解密成功、`/auth/me` 200；serve 端口 35981 → 39901 变了仍有效（cookie 按 host 复用，不认端口） |
 | 页对齐 | 二进制 `LOAD` 段 16 KB 对齐（`0x4000`），满足 Android 15+ 要求 |
 
 「不留孤儿」的机制是 **stdin EOF**，不是信号：父进程一死，内核关掉管道写端，ipc 读到 EOF
 走优雅退出并回收 `serve`。`Pdeathsig` 只在 ipc 自己被 `SIGKILL` 时兜底（见 `docs/ipc.md` §4.9）。
 
-本节只覆盖**本机链路**。远程服务器连接、附件上传、语音、Markdown/公式/Mermaid 渲染、
+JVM 单测 24 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+CookieJar 的同名覆盖/过期/不串味、以及用 MockWebServer 断言「登录 → 换实例恢复」与
+「CSRF 失效自动重取」的**请求序列**。
+
+本节只覆盖**本机链路与数据层鉴权**。远程服务器连接、附件上传、语音、Markdown/公式/Mermaid 渲染、
 多账号切换、升级安装、备份恢复都不在此列，不要拿它当「Android 端已可用」的依据。
 
 ## 8. 界面结构
@@ -137,8 +144,12 @@ ServerProfile 1 ── n Account ── 1 Credential
   界面基类用 `ComponentActivity`：Hilt 2.52 的注解处理器明确拒绝裸 `Activity`（实测报错），
   `lifecycleScope` 也只在这个基类上才有，异步 ipc 调用因此能随界面销毁一起取消。
 - **进程级单例只有四个**，全在 `di/AppModule.kt`：`LocalServer`（ipc 持有者）、`OkHttpClient`、
-  `@DataDir File`、`@NativeBinary File`。界面只注入、不构造——小窗反复进出实测触发 5 次
-  `onCreate`，手工 new 的单例会跟着界面重建。
+  `@DataDir File`、`@NativeBinary File`；另有 `ProfileStore` 与 `SecretBox` 两个单例。
+  界面只注入、不构造——小窗反复进出实测触发 5 次 `onCreate`，手工 new 的单例会跟着界面重建。
+- **`data/` 现状**：`profile/`（档案与账号落盘，临时文件 + fsync + rename）、
+  `crypto/`（Keystore AES-GCM，AAD 绑定账号）、`auth/`（cookie 加密落盘、登录态恢复、
+  每账号一套 CookieJar）、`net/`（ServerTarget 决议、ApiClient、CSRF 失效自动重取）。
+  会话/消息 CRUD、状态层、界面都还没开始。
 - **监听地址钉 `127.0.0.1:0` 已从界面移进 `LocalServer.connect()`**：`config.json` 会随卸载重装、
   清理数据被重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 就重钉一次（一次空转 RPC），
   而不是在某个 `onCreate` 里钉一次。
