@@ -71,4 +71,8 @@ dependencies {
     // 数据面（HTTP /api/v1）与协议解析。目前由 debug 自检真实使用，data/ 层落地后接管。
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
+
+    // JVM 单测只跑纯逻辑（档案序列化、SSE 解析这类），不碰 Android 框架，也不需要设备。
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlin.test.junit)
 }
