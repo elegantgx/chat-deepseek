@@ -1,5 +1,8 @@
 package com.elegantgx.deepseek.dev
 
+import com.elegantgx.deepseek.data.net.LocalTargetResolver
+import com.elegantgx.deepseek.ipc.LocalServer
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +35,10 @@ internal object DataPlaneCheck {
     /** 与 `src/services/chat/store.ts` 的 SYSTEM_PROMPT 保持一致，避免上游因空串行为不同。 */
     private const val SYSTEM_PROMPT = "该助手为DeepSeek，由深度求索公司创造。"
 
+    /**
+     * 跑数据面检查。**不在这里删 Key**：后面还有流式检查要用它。
+     * 调用方在所有检查跑完后调 [clearApiKey]，保证这台手机上不留测试凭据。
+     */
     fun run(base: String, apiKey: String, http: OkHttpClient, log: (String) -> Unit) {
         // 有 Key 才往下走：没注入就只是空跑，免得误以为数据面验过了。
         if (apiKey.isBlank()) {
@@ -81,13 +88,44 @@ internal object DataPlaneCheck {
         require(chats.code == 200) { "会话列表失败 HTTP ${chats.code}：${chats.excerpt()}" }
         val count = (chats.objectOrThrow()["chats"] as? JsonArray)?.size ?: 0
         log("L4 会话列表 200 条数=$count")
+    }
 
-        // 用完就清：这个 Key 只是拿来做验证，不该留在这台手机的库里。
-        val cleared = send(http, "DELETE", "$base/api/v1/settings/api-key", cookie = cookie, csrf = csrf)
-        log(
-            "L4 清除 Key → hasApiKey=" +
-                runCatching { cleared.objectOrThrow().bool("hasApiKey") }.getOrDefault(true),
-        )
+    /**
+     * 全部检查结束后清掉测试 Key——它只用来验证，不该留在这台手机的库里。
+     *
+     * **不能复用 [run] 那一轮留下的 base/cookie**：自检收尾会停掉那个 serve，
+     * 拿旧端口去删只会得到 `ConnectException`（本地实测踩过）。所以这里按产品路径
+     * 重新解析**当前活着的**服务，再登录一次，删的是「现在这台机器上」的 Key。
+     */
+    fun clearApiKey(http: OkHttpClient, local: LocalServer, log: (String) -> Unit) {
+        runCatching {
+            runBlocking {
+                val target = LocalTargetResolver(local).resolve()
+                if (target == null) {
+                    log("L4 清除 Key 跳过：没有运行中的服务（测试 Key 可能还留在本机）")
+                    return@runBlocking
+                }
+                val credentials = buildJsonObject {
+                    put("username", USERNAME)
+                    put("password", PASSWORD)
+                }.toString()
+                val login = send(http, "POST", "${target.baseUrl}/api/v1/auth/login", credentials)
+                require(login.code == 200) { "登录失败 HTTP ${login.code}：${login.excerpt()}" }
+                val loginJson = login.objectOrThrow()
+                val cookie = login.setCookies.joinToString("; ") { it.substringBefore(';').trim() }
+                val cleared = send(
+                    http,
+                    "DELETE",
+                    "${target.baseUrl}/api/v1/settings/api-key",
+                    cookie = cookie,
+                    csrf = loginJson.str("csrf"),
+                )
+                require(cleared.code == 200) { "删除 Key 失败 HTTP ${cleared.code}：${cleared.excerpt()}" }
+                log("L4 清除 Key → hasApiKey=${cleared.objectOrThrow().bool("hasApiKey")}")
+            }
+        }.onFailure {
+            log("L4 清除 Key 失败：${it.javaClass.simpleName}: ${it.message}")
+        }
     }
 
     /** 真发一轮最小对话，按事件类型统计，证明拿到的是流式正文而不是一次性 JSON。 */

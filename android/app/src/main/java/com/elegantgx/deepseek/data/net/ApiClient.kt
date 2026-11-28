@@ -1,10 +1,16 @@
 package com.elegantgx.deepseek.data.net
 
 import com.elegantgx.deepseek.data.profile.ProfileStore
+import com.elegantgx.deepseek.data.stream.StreamClient
+import com.elegantgx.deepseek.data.stream.StreamEvent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -54,7 +60,25 @@ class ApiClient(
             put("username", username)
             put("password", password)
         }
-        return execute("POST", "/api/v1/auth/login", body).let(::decodeSession).also { csrf = it.csrf }
+        // 登录本身不需要 CSRF（服务端放行），而且此时还没有会话可供取 token。
+        return execute("POST", "/api/v1/auth/login", body, needsCsrf = false)
+            .let(::decodeSession)
+            .also { csrf = it.csrf }
+    }
+
+    /**
+     * 流式回复：返回惰性 [kotlinx.coroutines.flow.Flow]，收集时才发请求。
+     *
+     * `stream` 字段由这边统一补成 true——调用方拼 body 时不该记两件事（业务字段 + 传输开关）。
+     */
+    fun streamMessage(body: JsonObject): Flow<StreamEvent> = flow {
+        // 流式是 POST，同样要 CSRF；刚恢复登录态的客户端手里还没有 token，先取。
+        ensureCsrf()
+        val payload = JsonObject(body + ("stream" to JsonPrimitive(true)))
+        val request = buildRequest("POST", "/api/v1/stream", payload).newBuilder()
+            .header("Accept", "text/event-stream")
+            .build()
+        emitAll(StreamClient(client, json).stream(request))
     }
 
     /** 登出失败（比如离线）不应该把用户卡住：本地凭据由调用方清。 */
@@ -68,7 +92,11 @@ class ApiClient(
         path: String,
         body: JsonObject? = null,
         allowCsrfRetry: Boolean = true,
+        needsCsrf: Boolean = true,
     ): JsonObject = withContext(Dispatchers.IO) {
+        if (needsCsrf && isMutating(method)) {
+            ensureCsrf()
+        }
         val request = buildRequest(method, path, body)
         val response = try {
             client.newCall(request).execute()
@@ -94,12 +122,34 @@ class ApiClient(
 
         // 会话被服务端重建后，内存里的 CSRF 立刻作废。重取一次再试，且只重试一次。
         if (code == 403 && allowCsrfRetry && errorCode == "invalid_csrf") {
-            me()
-            return@withContext execute(method, path, body, allowCsrfRetry = false)
+            refreshCsrf()
+            return@withContext execute(method, path, body, allowCsrfRetry = false, needsCsrf = needsCsrf)
         }
 
         throw ApiException(status = code, code = errorCode, message = message.ifEmpty { "HTTP $code" })
     }
+
+    /**
+     * 写请求必须先有 CSRF。它只存在于内存，所以「刚恢复登录态」「刚切换账号」时一定是空的——
+     * 这时候必须现取一次，而不是等第一次写请求被 403 打回来。
+     */
+    private suspend fun ensureCsrf() {
+        if (csrf != null) {
+            return
+        }
+        if (me() == null) {
+            throw ApiException(status = 401, code = "unauthorized", message = "未登录")
+        }
+    }
+
+    /** 403 之后强制重取（忽略内存里那个已经失效的 token）。 */
+    private suspend fun refreshCsrf() {
+        csrf = null
+        runCatching { me() }
+    }
+
+    private fun isMutating(method: String): Boolean =
+        method == "POST" || method == "PUT" || method == "PATCH" || method == "DELETE"
 
     private fun buildRequest(method: String, path: String, body: JsonObject?): Request =
         Request.Builder()

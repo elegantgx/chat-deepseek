@@ -3,6 +3,7 @@ package com.elegantgx.deepseek.dev
 import android.util.Log
 import com.elegantgx.deepseek.BuildConfig
 import com.elegantgx.deepseek.ipc.IpcClient
+import com.elegantgx.deepseek.ipc.LocalServer
 import com.elegantgx.deepseek.ipc.rpcResult
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -15,7 +16,7 @@ import java.io.File
  * 只验证「连接」本身，不承载任何产品界面；验完即删。每步都打 logcat（tag [TAG]）
  * 与界面同一份文本，失败时停在原地并保留原始协议行，避免把错误猜成结论。
  */
-object SelfCheck {
+internal object SelfCheck {
 
     private const val TAG = "DSCHECK"
 
@@ -137,6 +138,21 @@ object SelfCheck {
                 runCatching { client?.kill() }
             }
         }
+    }
+
+    /**
+     * 整轮检查的最后一步：停掉 **D/E 段**起的那个 serve，再丢弃它用的 ipc。
+     *
+     * 为什么不放在各段自己收尾：清测试 Key 需要一个活着的服务，而「谁先停」这件事一旦
+     * 分散在几段里，后排的检查就会拿着旧端口去连（本地实测踩过 `ConnectException`）。
+     * 所以服务活到全部检查跑完，由调用方统一收。
+     */
+    fun shutdown(local: LocalServer, log: (String) -> Unit) {
+        runCatching { rpcResult(local.client().call("service.stop")) }
+            .onSuccess { log("L7 服务已停止 state=${it.optString("state")}") }
+            .onFailure { log("L7 停服务失败：${it.javaClass.simpleName}: ${it.message}") }
+        // 同样硬杀：优雅退出会删掉会话文件，报告里「会话文件 存在=true」就无从复现。
+        runCatching { local.client().kill() }
     }
 
     private fun open(binary: File, dataDir: File, log: (String) -> Unit): IpcClient =

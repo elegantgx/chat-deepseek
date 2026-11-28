@@ -115,8 +115,14 @@ class SelfCheckActivity : ComponentActivity() {
             // Keystore / GCM 只能在真机上跑，这一段不属于链路自检，但同样只能在设备上验。
             CredentialCheck.run(profiles, secretBox, ::reportLine)
             // 登录态跨进程存活：第一次跑写 D1，force-stop 后再跑应看到 D2。
-            // 这一段自己经 ipc 起服务、自己解析端口：SelfCheck 收尾时已经把服务停掉了。
+            // 这一段自己经 ipc 起服务、自己解析端口：链路自检收尾时已经把它的 serve 停掉了。
             PersistentSessionCheck.run(filesDir, local, http, secretBox, ::reportLine)
+            // 流式走产品自己的 ApiClient.streamMessage：真服务端 + 真 CSRF + 真分帧。
+            StreamCheck.run(filesDir, local, http, secretBox, ::reportLine)
+            // 所有要用 Key 的检查都跑完了，才把它从这台手机上删掉；
+            // 删完再停服务，否则第二次跑会看到上一轮留下的 serve。
+            DataPlaneCheck.clearApiKey(http, local, ::reportLine)
+            SelfCheck.shutdown(local, ::reportLine)
         }.start()
     }
 

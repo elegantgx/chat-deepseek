@@ -97,7 +97,8 @@ ServerProfile 1 ── n Account ── 1 Credential
 | 服务启停 | `service.start` 拉起 `serve` 并绑定回环端口，`/healthz` 返回 200；`service.stop` 干净退出、子进程回收 |
 | 数据面登录 | `POST /api/v1/auth/login` 拿到 Cookie 与 CSRF；`GET /auth/me` 仅凭 Cookie 换回身份 |
 | CSRF 拦截 | 不带 `X-CSRF-Token` 的写请求返回 403 `invalid_csrf`；带头才 200 |
-| 流式回复 | `POST /api/v1/stream` 首事件 400ms、8 个事件走到 `message_stop`、正文「链路打通」、`stop_reason=end_turn` |
+| 流式回复 | `POST /api/v1/stream` 首事件 190–400ms，8 个事件走到 `message_stop`、正文「链路打通」、`stop_reason=end_turn`；中途会夹一个 `ping` 帧 |
+| 流式连接器 | 产品自己的 `stream/`（`SseDecoder` + `StreamEventParser` + `StreamClient`）在真机上跑通：`ping` 被丢弃、6 类事件齐全、正文 4 字、`stop_reason=END_TURN`，首事件 206ms |
 | 业务读写 | `PUT`/`DELETE /api/v1/settings/api-key`、`GET /api/v1/chats` 均 200，Key 写入后清除、`hasApiKey` 回到 false |
 | 动态端口 | 配置写 `127.0.0.1:0`，`service.start` 回报内核分配的真实端口（实测 35417、36251），`/healthz` 与数据面都能连上；驻留期间用同机浏览器（小窗模式）直连该端口同样返回页面，说明端口是真的在监听，不是 App 内部自连接 |
 | 进程不泄漏 | 驻留后 `ps` 可见两层子进程（App → ipc → serve），`am force-stop` 后两个 `libchatd.so` 全部消失 |
@@ -110,9 +111,10 @@ ServerProfile 1 ── n Account ── 1 Credential
 「不留孤儿」的机制是 **stdin EOF**，不是信号：父进程一死，内核关掉管道写端，ipc 读到 EOF
 走优雅退出并回收 `serve`。`Pdeathsig` 只在 ipc 自己被 `SIGKILL` 时兜底（见 `docs/ipc.md` §4.9）。
 
-JVM 单测 24 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
-CookieJar 的同名覆盖/过期/不串味、以及用 MockWebServer 断言「登录 → 换实例恢复」与
-「CSRF 失效自动重取」的**请求序列**。
+JVM 单测 40 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
+「CSRF 失效自动重取」的**请求序列**，以及 SSE 分帧与事件映射的宽松/严格边界
+（`ping` 与未知类型丢弃、工具块原样透传、提前 EOF 归为 `interrupted`）。
 
 本节只覆盖**本机链路与数据层鉴权**。远程服务器连接、附件上传、语音、Markdown/公式/Mermaid 渲染、
 多账号切换、升级安装、备份恢复都不在此列，不要拿它当「Android 端已可用」的依据。
@@ -148,7 +150,8 @@ CookieJar 的同名覆盖/过期/不串味、以及用 MockWebServer 断言「�
   界面只注入、不构造——小窗反复进出实测触发 5 次 `onCreate`，手工 new 的单例会跟着界面重建。
 - **`data/` 现状**：`profile/`（档案与账号落盘，临时文件 + fsync + rename）、
   `crypto/`（Keystore AES-GCM，AAD 绑定账号）、`auth/`（cookie 加密落盘、登录态恢复、
-  每账号一套 CookieJar）、`net/`（ServerTarget 决议、ApiClient、CSRF 失效自动重取）。
+  每账号一套 CookieJar）、`net/`（ServerTarget 决议、ApiClient、CSRF 失效自动重取）、
+  `stream/`（SSE 分帧、事件映射、流式客户端与失败分类）。
   会话/消息 CRUD、状态层、界面都还没开始。
 - **监听地址钉 `127.0.0.1:0` 已从界面移进 `LocalServer.connect()`**：`config.json` 会随卸载重装、
   清理数据被重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 就重钉一次（一次空转 RPC），

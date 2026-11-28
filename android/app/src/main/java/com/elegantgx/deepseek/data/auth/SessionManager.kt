@@ -56,6 +56,14 @@ class SessionManager(
         return session
     }
 
+    /**
+     * 拿一个可用客户端：用它发业务请求（会话列表、流式回复……）。
+     *
+     * cookie 仍是这个账号那一套（落盘实现），CSRF 由它自己在 `me()`/`login()` 时刷新。
+     */
+    fun client(target: ServerTarget, profileId: String, accountId: String): ApiClient =
+        ApiClient(target, http, jarFor(profileId, accountId), json)
+
     /** 登出：先告诉服务端（失败也不阻塞），再清本地。 */
     suspend fun logout(target: ServerTarget, profileId: String, accountId: String) {
         val jar = jarFor(profileId, accountId)

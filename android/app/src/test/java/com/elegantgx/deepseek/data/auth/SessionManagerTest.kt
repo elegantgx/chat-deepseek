@@ -108,7 +108,8 @@ class SessionManagerTest {
         runBlocking { manager.login(target, PROFILE, ACCOUNT, "owner", "verify-pass-2026") }
         server.takeRequest()
 
-        // 登出：先被 403 invalid_csrf 拒，再重取 me 拿到新 token，最后重试成功
+        // 新建客户端手里没有 token，登出前会先取一次；然后才被 403 拒、重取、重试成功
+        server.enqueue(meResponse(csrf = "csrf-1"))
         server.enqueue(
             MockResponse().setResponseCode(403)
                 .setHeader("Content-Type", "application/json")
@@ -125,7 +126,8 @@ class SessionManagerTest {
             .toList()
         assertEquals(
             listOf(
-                "POST /api/v1/auth/logout csrf=null",
+                "GET /api/v1/auth/me csrf=null",
+                "POST /api/v1/auth/logout csrf=csrf-1",
                 "GET /api/v1/auth/me csrf=null",
                 "POST /api/v1/auth/logout csrf=csrf-2",
             ),

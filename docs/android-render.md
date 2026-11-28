@@ -82,6 +82,12 @@ Android 端改用纯文本。两者最终定稿结果必须一致，中间过程
 
 ### 5.1 协议事实（真机实测，2026-11-27）
 
+实现落在 `data/stream/`：`SseDecoder`（分帧）、`StreamEventParser`（`parseEvent.ts` 的映射）、
+`StreamClient`（`POST /api/v1/stream` → `Flow<StreamEvent>`）。与 `src/` 的差异只有两处，都是有意的：
+1. **切行交给 okio**，不支持裸 `\r` 换行（服务端是 Go 的 SSE 写入器，只发 `\n\n`）；
+2. `server_tool_use` / `web_*_result` / `tool_use` 不逐字段校验，原样装进 `ContentBlock.Opaque`
+   ——这一阶段没有消费者，现在校验等于猜来源卡需要什么。
+
 `/api/v1/stream` 是把上游 Anthropic 方言 SSE 原样透传（`internal/server/stream.go` 只做字节泵），
 客户端侧要照 `src/services/api/parseEvent.ts` 的语义解析。真机上观测到的序列：
 

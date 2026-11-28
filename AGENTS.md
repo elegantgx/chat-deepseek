@@ -115,8 +115,9 @@ go test ./... && go vet ./...
   Hilt(KSP) 提供进程级单例（`LocalServer`/`OkHttpClient`/数据目录）、OkHttp + kotlinx-serialization
   已在自检里真实使用，界面基类是 `ComponentActivity`。
   `data/` 已有：档案与账号落盘（`profile/`）、Keystore AES-GCM 凭据（`crypto/`）、
-  登录态恢复与每账号 CookieJar（`auth/`）、ServerTarget/ApiClient/CSRF 重取（`net/`），
-  24 条 JVM 单测；会话与消息 CRUD、状态层、界面仍未开始。
+  登录态恢复与每账号 CookieJar（`auth/`）、ServerTarget/ApiClient/CSRF 重取（`net/`）、
+  SSE 分帧与事件映射 + 流式客户端（`stream/`），
+  40 条 JVM 单测；会话与消息 CRUD、状态层、界面仍未开始。
   已定但**未实现**：状态层照搬 `src/` 语义（不改 `src/`，保上游可合并）；
   正文 Compose 原生、数学 JLaTeXMath、Mermaid 离屏 WebView 出图、流式只画纯文本。
   静态界面示意 43 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：
