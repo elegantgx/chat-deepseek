@@ -29,3 +29,14 @@ coverage.out
 # Release staging (CI assembles artifacts here)
 /release/
 /*.spec
+
+# 设计稿渲染截图是派生品：由 screens/*.html 现场渲染（见 docs/android/mockups/README.md），
+# 每次改动都会重生成，提交进历史只会让仓库无谓膨胀。
+/docs/android/mockups/shots/
+
+# Android（本机工具链与构建产物；CI 自己装 SDK/NDK）
+.android-sdk/
+.gradle/
+local.properties
+/android/app/src/main/jniLibs/
+.android-home/

@@ -104,11 +104,19 @@ go test ./... && go vet ./...
   新增方法算兼容增量。登录态沿用 CLI 会话文件但归属 ipc 进程，TTL 12 小时滑动续期。
 - 桌面端视觉已定稿（`docs/desktop-visual.md`），设计系统在 `desktop/renderer/ui/`，
   四个页面（服务/账户/备份/设置）已接真实 `ipc`，浏览器里由 `app/mock-host.ts` 顶着同一份契约。
-- **Android 产品形态已钉死**（`docs/android-product.md`）：主界面是聊天（对标 DeepSeek 官方 App）；
-  服务器可选（本机 / 远程自建服务端）；业务数据一律走 HTTP `/api/v1`，本机服务另有一份
-  **Android 自己的 ipc** 管启停/账户/备份/主机参数；本机仅监听回环、不能当服务端。
-  **远程服务器只登录 + 聊天，App 不代管**（管理它要 SSH，不封装 SSH、不做远程运维面板）。
-  当前只做**静态 UI 示意**，不写产品代码。
+- **Android 是原生 Kotlin + Compose 客户端**（`docs/android-product.md`、`docs/android-render.md`）：
+  主界面是聊天（对标 DeepSeek 官方 App）；服务器可选（本机 / 远程自建服务端）；
+  业务数据一律走 HTTP `/api/v1`，本机服务另有一份 **Android 自己的 ipc** 管启停/账户/备份/主机参数；
+  本机仅监听回环、不能当服务端。**远程服务器只登录 + 聊天，App 不代管**。
+  **本机链路已在真机实测通过**：APK 内的 Go 二进制可执行、ipc 握手、登录态跨进程复用、
+  `serve` 启停、`/api/v1` 的 Cookie + CSRF 鉴权与流式回复均通（清单见产品文档 §7）。
+  连同 Activity 重建（小窗反复进出触发 5 次 `onCreate`，ipc 只拉起 1 次）都已实测。
+  界面仍是空壳：没有 Compose 界面、没有 `data/` 层。
+  已定但**未实现**：状态层照搬 `src/` 语义（不改 `src/`，保上游可合并）；
+  正文 Compose 原生、数学 JLaTeXMath、Mermaid 离屏 WebView 出图、流式只画纯文本。
+  静态界面示意 43 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：
+  有消息主界面、长按菜单、文本选中、按住说话（录音/上滑取消）、来源卡、站内浏览。
+  流式、长代码块、表格、公式、错误态等仍未出稿。
 - 打包：`electron-builder.yml` 出 Linux/macOS 便携 zip（`chat-deepseek-<ver>-linux-amd64.zip`、
   `...-macos-arm64.zip`）和 Windows 只含单文件 NSIS setup 的 zip（`...-windows-amd64.zip`）；
   Go 二进制（也是 CLI）随包放在 `resources/bin/`；Linux 另发纯服务端 `...-linux-server-amd64.zip`。
@@ -118,8 +126,10 @@ go test ./... && go vet ./...
 
 - `docs/architecture.md`：分层、数据模型、API、CLI 契约、核心流程、v1 设计、高风险点、上游同步。
 - `docs/ipc.md`：本地控制面契约（信封、错误码、方法表、事件、与 `/api/v1` 的分工）。
-- `docs/android-product.md`：Android 产品形态（服务器本机/远程、ipc 与 `/api/v1` 的分工、
-  主界面聊天、交付形式）。
+- `docs/android-product.md`：Android 产品形态（服务器与账号模型、通道分工、认证与首次使用、
+  服务生命周期、界面结构、工程形态、明确不做、待定项）。
+- `docs/android-render.md`：Android 聊天渲染（分档、七条决定、流式协议、数学与 Mermaid 管线、
+  与 `src/` 的行为对齐表、风险）。
 - `docs/desktop-visual.md`：桌面端视觉规范（层次、判据、尺寸、日志区）与核对方法。
 - `docs/operations.md`：门禁命令、手动冒烟与验收清单、发布流水线、版本规则、环境限制、历史决策。
 - `desktop/README.md`：Electron 骨架、`ipc` 桥、平台差异与已知限制。

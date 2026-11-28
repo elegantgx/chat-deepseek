@@ -1,0 +1,82 @@
+# Android 界面示意（静态稿）
+
+> 这是**静态界面示意**，不是产品代码。用途见 `docs/android-product.md` §8。
+> `screens/` 与 `mockup.css` 是唯一源；`shots/` 是渲染出来的派生品，**不进版本库**。
+
+## 目录
+
+```text
+screens/            43 个页面，每个一个自包含 HTML（共用 mockup.css）
+mockup.css          全部样式；暗色规则在 @media (prefers-color-scheme: dark)
+assets/             稿子里引用的位图（站内浏览用的真实网页截图）
+shots/              渲染结果：shots/*.png 浅色、shots/dark/*.png 深色（gitignore）
+```
+
+## 直接看
+
+浏览器打开任意 `screens/*.html` 即可，无需构建、无外部依赖（字体与样式都在本地）。
+深色版本不要另建文件，切换系统/浏览器的深色偏好即可。
+
+## 渲染成截图
+
+画布是 **390×844 CSS px、设备像素比 2**，所以输出固定 780×1688。深色靠
+`--force-dark-mode`——它让 `prefers-color-scheme: dark` 命中，从而走 `mockup.css` 里的暗色规则。
+
+```sh
+cd docs/android/mockups/screens
+
+# 浅色
+google-chrome --headless=new --disable-gpu --hide-scrollbars --no-sandbox \
+  --user-data-dir=/tmp/chrome-shot \
+  --force-device-scale-factor=2 --window-size=390,844 \
+  --screenshot=../shots/chat-main.png "file://$PWD/chat-main.html"
+
+# 深色（同一张稿）
+google-chrome --headless=new --disable-gpu --hide-scrollbars --no-sandbox \
+  --user-data-dir=/tmp/chrome-shot \
+  --force-dark-mode --force-device-scale-factor=2 --window-size=390,844 \
+  --screenshot=../shots/dark/chat-main.png "file://$PWD/chat-main.html"
+```
+
+全量重渲染（43 张 × 2）：
+
+```sh
+cd docs/android/mockups/screens
+mkdir -p ../shots/dark
+for page in *.html; do
+  name=${page%.html}
+  for mode in light dark; do
+    out="../shots/$name.png"
+    extra=""
+    if [ "$mode" = dark ]; then out="../shots/dark/$name.png"; extra="--force-dark-mode"; fi
+    google-chrome --headless=new --disable-gpu --hide-scrollbars --no-sandbox \
+      --user-data-dir=/tmp/chrome-shot $extra \
+      --force-device-scale-factor=2 --window-size=390,844 \
+      --screenshot="$out" "file://$PWD/$page"
+  done
+done
+```
+
+`--user-data-dir` 必须指向临时目录：用默认配置目录会把浏览器带着你的登录态一起写进去
+（这个坑踩过，`mockups/.cache/` 就是这么来的）。
+
+## `assets/browse-page.png` 怎么来的
+
+`screens/chat-browse.html` 里那张「真实网页」是**现场截的图**，不是画出来的：
+
+```sh
+google-chrome --headless=new --disable-gpu --hide-scrollbars --no-sandbox \
+  --user-data-dir=/tmp/chrome-browse \
+  --force-device-scale-factor=2 --window-size=390,760 --virtual-time-budget=12000 \
+  --screenshot=../assets/browse-page.png "<站点地址>"
+```
+
+站点地址见 `screens/chat-browse.html` 里 `<img>` 的 `alt`。**`--virtual-time-budget` 不能省**：
+那个站点的列表靠接口异步填充，不等待会截到「标题在、内容空的」半成品（这也是重截一次的原因）。
+截图输出 780×1520，正好对应稿子里的 390×760。
+
+## 改稿纪律
+
+- 只改 `screens/` 与 `mockup.css`；`shots/` 随时可重生成，不要手工修图。
+- 稿子里不写真实用户数据、接口地址、token；示例值用 `127.0.0.1`、占位文本。
+- 每张稿对应 `docs/android-product.md` §8 的一条结论，改动前先看那条是否已经拍板。

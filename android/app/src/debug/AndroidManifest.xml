@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 自检入口只存在于 debug 变体：release 包不会有这个 Activity，也不会有测试凭据。 -->
+    <application>
+        <activity
+            android:name=".dev.SelfCheckActivity"
+            android:exported="true"
+            android:label="自检"
+            android:theme="@style/AppTheme" />
+    </application>
+</manifest>

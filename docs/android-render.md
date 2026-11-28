@@ -1,0 +1,190 @@
+# Android 聊天渲染
+
+> 本文钉死 Android 端「内容怎么画」。产品形态与通道分工见 `docs/android-product.md`，
+> 本地控制面见 `docs/ipc.md`。
+> 当前状态：**已定方案，未实现**。
+
+## 1. 一句话
+
+正文与代码块用 Compose 原生文本排版；数学公式用 JLaTeXMath 原生排版；Mermaid 用**离屏 WebView 出 PNG**；
+**流式期间只画纯文本，定稿后整篇排版一次**。任何情况下都不把整条消息渲染成位图。
+
+## 2. 依据：三个参照系
+
+2026-11 对三家官方 App 的安装包做了结构侦察（只看文件清单、类名、字符串与资源名），
+以及 `src/`（上游开源 Web 客户端）的既有实现。侦察用的安装包**已从工作区移除**，
+仓库里不留任何官方包内容；**不复用任何代码或资源**。
+
+| | 正文 / 代码块 | 数学 | Mermaid |
+| --- | --- | --- | --- |
+| DeepSeek | Compose 自写 markdown 解析与渲染 | JLaTeXMath 原生 | 隐藏 WebView → canvas `toDataURL` |
+| Anthropic | commonmark-java + HaliLib | 自研原生排版 | artifact 沙箱 WebView（不进正文） |
+| OpenAI | commonmark-java + HaliLib（KMP） | 自研原生 + KaTeX/WebView 兜底 | WebView |
+| `src/`（Web） | micromark/mdast 自绘 | KaTeX | mermaid.js |
+
+三条共同结论，构成本文的硬约束：
+
+1. **没有一家把正文渲染成位图。** 文字要能选择、能重排、能被无障碍朗读。
+2. **数学三家都走原生排版。** 行内公式混在句子里，每次往返一个浏览器引擎不成立。
+3. **只有图走 WebView。** 图本来就不可选中、不可重排，位图零损失，还能白拿参考实现的效果。
+
+## 3. 分档
+
+| 内容 | 渲染方式 | 结果形态 | 可选中 |
+| --- | --- | --- | --- |
+| 段落、标题、列表、引用、表格 | Compose 原生文本 | 文本 | 是 |
+| 代码块 | Compose 原生文本 + 高亮 | 文本 | 是 |
+| 行内公式 | JLaTeXMath | 位图（内嵌文本流） | 否 |
+| 块级公式 | JLaTeXMath | 位图 | 否 |
+| Mermaid | 离屏 WebView → PNG | 位图 | 否 |
+| 图片、附件 | 原生图片组件 | 位图 | — |
+
+## 4. 七条决定
+
+1. **UI 栈：Compose。** 三家一致；`src/` 的视觉规范靠设计稿映射，不靠同一份代码。
+2. **Markdown 解析：commonmark-java。** 解析器是自己写就一定会写错的那部分，用库。
+3. **Markdown 渲染：HaliLib 的 `richtext-ui` 原语 + 自写 AST 遍历。**
+   HaliLib 自带渲染器只有约 170 行分派，真正值钱的是它的 `RichTextString`、`withFormat`、
+   `InlineContent`、表格与列表。遍历自己写，才能加自定义节点、才能按块给稳定 key。
+   **不直接吃它的整套渲染器**：那等于加节点必须改它源码（即 fork）；OpenAI 与 Anthropic
+   实际就是这么做的（它们的包里出现了上游没有的 `TooManyEmptyTableCells`、`DrawsMoreThanWritten`）。
+   保留「必要时薄 fork」的权力，但不把 fork 当默认。
+4. **数学：JLaTeXMath + 失败枚举 + 源码降级。** 见 §6。
+5. **Mermaid：隐藏 WebView 出 PNG。** 见 §7。
+6. **代码高亮：用库**（Prism4j 或 `dev.snipme:highlights`，实现前二选一），
+   白名单 + 懒加载 + 未知语言纯文本。不自建二进制语法表。
+7. **流式：纯文本预览 + 定稿切换。** 见 §5。
+
+## 5. 流式协议
+
+两个状态，没有第三种：
+
+```text
+streaming  纯文本逐段追加（不解析 markdown、不排版公式、不画图）
+   │       新到区间淡入；气泡保底高度；平滑跟随滚动；更新防抖
+   ▼
+settled    解析一次 → 块列表（带源偏移 key）→ 完整渲染
+```
+
+为什么不在流式过程中解析 markdown：
+
+- 手机端每次重排都是整篇文本重新测量，代价远高于桌面浏览器；
+- 中途会出现「半截表格 / 未闭合围栏 / 半个公式」这类中间态，全是视觉故障；
+- 三家官方都把它当独立状态处理（DeepSeek 的流式预览走的是纯文本渲染器），
+  上游 DSH 的 Web 实现也是「流式一份文法、定稿一份文法」。
+
+**因此不做增量冻结解析器。** 流式阶段没有 markdown 参与，定稿只解析一次；
+只有在「定稿后重新生成」时才会再跑一次，那时一次就够。
+
+与 `src/` 的差异（已知、可接受）：Web 端在流式过程中就用
+`useThrottleMarkdownRender`（按上次渲染耗时 ×2 节流，上限 2 秒）渲染 markdown；
+Android 端改用纯文本。两者最终定稿结果必须一致，中间过程允许不同。
+
+### 5.1 协议事实（真机实测，2026-11-27）
+
+`/api/v1/stream` 是把上游 Anthropic 方言 SSE 原样透传（`internal/server/stream.go` 只做字节泵），
+客户端侧要照 `src/services/api/parseEvent.ts` 的语义解析。真机上观测到的序列：
+
+```text
+message_start → content_block_start → ping → content_block_delta … → content_block_stop → message_delta → message_stop
+```
+
+由此定几条实现约束：
+
+- **未知事件一律忽略**，不是错误。`ping` 是保活事件，浏览器侧同样直接丢弃。
+- 收尾以 `message_stop` 为准；`message_delta.delta.stop_reason` 与 `usage` 在这之前到达。
+- **先看 `Content-Type` 再决定怎么读**：Key 缺失、额度不足、上游 4xx 都会在开流前以普通 JSON 返回
+  （`{"error":{"code","message"}}`），此时响应体不是事件流，不能进 SSE 解析。
+- 首事件实测约 400ms 到达；不能用「等整包读完」的读法，否则流式感会全部丢失。
+
+## 6. 数学
+
+- 渲染器：JLaTeXMath（与 DeepSeek 同路），字体资源按需打包。
+- 分隔符与 `src/` 对齐：`$…$`、`$$…$$`、`\(…\)`、`\[…\]`。
+  上游用的是 `micromark-extension-llm-math`（`singleDollarTextMath: true`），
+  **实现前必须先写一组对照用例把实际支持的写法固定下来**，不能凭印象。
+- 失败语义（任何一种都不许留白）：
+  - 解析失败、未知环境、未定义命令 → 显示**源码文本**，附一行轻提示；
+  - 公式尺寸超过气泡宽度 → 显示源码（v1 不做横向滚动，也不缩字）；
+  - 失败原因用枚举上报（对齐 OpenAI 的做法：`tex_parse_error` / `empty_expression` /
+    `layout_error` / `too_large` / `renderer_unavailable`），便于定位而不是一句「渲染失败」。
+- **v1 不做**：行内公式跨行拆分、自研排版引擎。Anthropic 做到了按行拆段绘制，
+  代价是那套失败枚举背后的工程量；我们明确接受「行内公式不换行」这个缺口，写在这里以免被当成 bug。
+
+## 7. Mermaid
+
+管线（参照 DeepSeek，但要抄的是技术路径而不是代码）：
+
+```text
+markdown ▸ ```mermaid 围栏
+   → 隐藏 WebView（不 attach 到视图树）加载自有 generator 页面（本地 assets）
+   → mermaid.js 渲染出 <svg>
+   → canvas 光栅化 → toDataURL() → base64 PNG
+   → JS 桥回传 → 原生 Image 显示
+```
+
+硬要点：
+
+- **不用 `WebView.draw()` 截图**。未 attach 的 WebView 在部分 OEM 上会出空白；
+  走 canvas `toDataURL()` 完全不依赖窗口合成。
+- 分辨率按 `viewBox` 实际尺寸与显示宽度算，单边上限 4000px。
+- 这个 WebView **必须断网**：`shouldInterceptRequest` 除自家 assets 外一律返回空响，
+  只开 JS。Mermaid 源码来自模型，属于不可信输入。
+- `securityLevel: 'strict'`、`suppressErrorRendering: true`；对 `<img>/<image>` 标签做转义，
+  与 `src/services/markdown/mermaid.ts` 的 `sanitizeMermaid` 行为一致。
+- 缓存键：`hash(源码, 主题, 显示宽度, 密度, 渲染器版本)`；磁盘 PNG + 内存有界缓存。
+- **尺寸预留**：先占位再填图，否则图下来时整段文字会跳。
+- 失败：显示原代码块 + 失败标记，可点开看源码。
+
+## 8. 与 `src/` 的行为对齐
+
+Android 渲染器必须复刻 Web 端的既有行为，包括它的「怪癖」——两端不一致比难看更难查：
+
+| 行为 | 要求 |
+| --- | --- |
+| `codeIndented` | 关闭（有前导空格的列表会被它吃掉） |
+| 删除线 `~~x~~` | 不渲染删除线，保留 `~` 定界符原样 |
+| 脚注、引用式链接/图片、链接定义 | 显示原始 markdown 文本 |
+| `[citation:N]` | 解析为角标；来源不存在则整段删除 |
+| 原始 HTML | 当字面文本，不进入视图树 |
+| 链接 | 只放行 http/https；没写协议补 `https://`；解析失败只留文字 |
+| `mailto:` | **Android 可点**（这是主动分叉：Web 端只显示文字，手机上点了直接写信） |
+| `#页内锚点` | 只显示文字，不可点 |
+| Markdown 图片 | 渲染成指向图片地址的链接文字，不内嵌 |
+| CJK 粗体 | `**注意。**后面接着写` 必须闭合（CommonMark 默认闭合不了，需自行处理；`src/` 目前也缺这条） |
+
+验收方式：**先用真机对照 + 这张行为表**。共享 golden 语料（Markdown 输入 + 期望结构）
+**暂缓**——先写测试容易为了迎合测试改动实现，等文档稳定、渲染器成型后再补；
+语料是外部文件，那时补不影响任何已写的代码。
+
+## 9. 明确不做
+
+- 正文或整条消息渲染成位图（含「离屏管线当整屏渲染核心」）。
+- 直接用 HaliLib 整套渲染器（等于默认 fork）。
+- 增量冻结 markdown 解析。
+- 自研 LaTeX 排版引擎、行内公式跨行拆分。
+- Android 端引入 KaTeX（KaTeX 只服务浏览器端）。
+- 内联 Mermaid（v1 仅块级）。
+- 暂时不做渲染 golden 语料（见 §8 的验收方式）。
+- 复制任何官方 App 的代码与资源：字体、JS bundle 一律取上游开源来源。
+
+## 10. 风险与待验证
+
+1. **HaliLib 是 alpha**（作者自述 *very experimental, roadmap is unclear*，最新 `1.0.0-alpha05`）。
+   最坏情况是薄 fork，影响范围限于渲染层。
+2. **JLaTeXMath 的排版质量与行内基线对齐**要在真机上对照，不能只看编译通过。
+3. **离屏 WebView** 的冷启动、内存与主题切换要实测（`toDataURL` 路径本身风险低）。
+4. **行内公式是位图，会切断原生文本选择**：v1 接受「公式不可选、复制取源码」；
+   DeepSeek 为此自建了一整套跨块选择系统，我们不在 v1 付这个代价。
+5. **体积**：mermaid.js 打包约 2.6MB（参照 Android 端），JLaTeXMath 字体是否全量需要称重。
+6. **两套实现会分叉**：golden 语料延后，意味着网页端与 Android 端的行为差异只能靠人眼发现。
+   改 `src/services/markdown/` 或 `src/components/markdown/` 时要顺手在真机上对一次。
+
+## 11. 实现顺序（只定形状，不排期）
+
+1. 消息区骨架：块列表 + 定稿渲染入口（先用纯文本，跑通数据流）
+2. commonmark-java 接入 + AST 遍历 + 行为对齐表
+3. 代码高亮
+4. 数学（JLaTeXMath）与失败降级
+5. Mermaid 离屏管线
+6. 流式呈现（淡入、保底高度、平滑滚动、防抖）
