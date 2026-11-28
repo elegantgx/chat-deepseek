@@ -1,6 +1,9 @@
 package com.elegantgx.deepseek.di
 
 import android.content.Context
+import com.elegantgx.deepseek.data.crypto.KeystoreSecretBox
+import com.elegantgx.deepseek.data.crypto.SecretBox
+import com.elegantgx.deepseek.data.profile.ProfileStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -46,6 +49,19 @@ object AppModule {
     @NativeBinary
     fun nativeBinary(@ApplicationContext context: Context): File =
         File(context.applicationInfo.nativeLibraryDir, "libchatd.so")
+
+    @Provides
+    @Singleton
+    fun profileStore(@ApplicationContext context: Context): ProfileStore =
+        ProfileStore(File(context.filesDir, ProfileStore.FILE_NAME))
+
+    /**
+     * 凭据加密。密钥在 Android Keystore 里，不可导出；换机或清 Keystore 后旧密文解不开，
+     * 上层据此要求重新登录（见 CredentialStore）。
+     */
+    @Provides
+    @Singleton
+    fun secretBox(): SecretBox = KeystoreSecretBox()
 
     /**
      * 数据面（HTTP `/api/v1`）共用的客户端。

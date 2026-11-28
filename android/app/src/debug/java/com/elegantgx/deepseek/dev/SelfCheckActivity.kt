@@ -9,6 +9,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import com.elegantgx.deepseek.data.crypto.SecretBox
+import com.elegantgx.deepseek.data.profile.ProfileStore
 import com.elegantgx.deepseek.di.DataDir
 import com.elegantgx.deepseek.di.NativeBinary
 import com.elegantgx.deepseek.ipc.LocalServer
@@ -57,6 +59,12 @@ class SelfCheckActivity : ComponentActivity() {
     @NativeBinary
     lateinit var binary: File
 
+    @Inject
+    lateinit var profiles: ProfileStore
+
+    @Inject
+    lateinit var secretBox: SecretBox
+
     private lateinit var logView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,12 +104,16 @@ class SelfCheckActivity : ComponentActivity() {
         // 部分定制系统（实测荣耀）把 logcat 整段加密成 (HKS)…(HKE)，日志取不出来，
         // 结果同时写进私有目录：`adb shell run-as <pkg> cat files/selfcheck.txt`。
         val report = File(filesDir, REPORT).apply { writeText("") }
+        fun reportLine(line: String) {
+            runCatching { report.appendText(line + "\n") }
+            Log.i("DSCHECK", line)
+            runOnUiThread { logView.append(line + "\n") }
+        }
+
         Thread {
-            SelfCheck.run(backendData, binary, http, keepAlive) { line ->
-                runCatching { report.appendText(line + "\n") }
-                Log.i("DSCHECK", line)
-                runOnUiThread { logView.append(line + "\n") }
-            }
+            SelfCheck.run(backendData, binary, http, keepAlive, ::reportLine)
+            // Keystore / GCM 只能在真机上跑，这一段不属于链路自检，但同样只能在设备上验。
+            CredentialCheck.run(profiles, secretBox, ::reportLine)
         }.start()
     }
 
