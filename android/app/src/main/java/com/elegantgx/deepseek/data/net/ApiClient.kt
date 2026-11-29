@@ -57,6 +57,11 @@ class ApiClient(
         if (e.isUnauthorized) null else throw e
     }
 
+    /**
+     * 登录。响应是服务端的 `sessionResponse`，字段只有 user/csrf/expiresAt，**不含 `hasApiKey`**
+     * （只有 [me] 的 `meResponse` 带这个字段）。所以这里拿到的 `hasApiKey` 一定是 false，
+     * 不能当结论；需要准确状态就接着调一次 [me]——`SessionManager.login` 正是这么做的。
+     */
     suspend fun login(username: String, password: String): Session {
         val body = buildJsonObject {
             put("username", username)

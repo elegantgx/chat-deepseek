@@ -1,6 +1,7 @@
 package com.elegantgx.deepseek.data.auth
 
 import com.elegantgx.deepseek.data.net.ApiClient
+import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.net.ServerTarget
 import com.elegantgx.deepseek.data.net.Session
 import com.elegantgx.deepseek.data.profile.ProfileStore
@@ -23,7 +24,17 @@ class SessionManager(
     private val json: Json = ProfileStore.DEFAULT_JSON,
 ) {
 
-    /** 登录成功后立刻加密落盘：cookie 与「服务端给的过期时间」一起存，进程重启还能用。 */
+    /**
+     * 登录成功后立刻加密落盘：cookie 与「服务端给的过期时间」一起存，进程重启还能用。
+     *
+     * 登录之后**必须再打一次 `/auth/me`**：`POST /auth/login` 的响应是 `sessionResponse`，
+     * 里面只有 user/csrf/expiresAt，**没有 `hasApiKey`**（只有 me 的 `meResponse` 带这个字段，
+     * 见 `internal/server/server.go`）。直接拿 login 的结果交出去，界面会把「没说」当成
+     * 「没配 Key」，用户刚登录就被要求去设置里填——而且填完这句提示还会再出现一次。
+     *
+     * 多发这一发还有第二个用处：它证明 cookie 真的进了 CookieJar（没存住就是 401），
+     * 这类错误在真机上长得像密码错，早炸比晚炸好。
+     */
     suspend fun login(
         target: ServerTarget,
         profileId: String,
@@ -32,7 +43,13 @@ class SessionManager(
         password: String,
     ): Session {
         val jar = jarFor(profileId, accountId)
-        val session = ApiClient(target, http, jar, json).login(username, password)
+        val api = ApiClient(target, http, jar, json)
+        api.login(username, password)
+        val session = api.me() ?: throw ApiException(
+            status = 401,
+            code = "unauthorized",
+            message = "登录成功但会话立刻失效（cookie 没有存进 CookieJar）",
+        )
         credentials.save(profileId, accountId, jar.snapshot(), session.expiresAt)
         return session
     }

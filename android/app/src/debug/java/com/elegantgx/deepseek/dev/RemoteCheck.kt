@@ -111,7 +111,9 @@ internal object RemoteCheck {
         val api = ApiClient(ServerTarget.Remote(origin), client, jar)
 
         runBlocking {
-            val session = api.login(user, password)
+            api.login(user, password)
+            // login 响应不带 hasApiKey（服务端 sessionResponse 如此），准确状态只能问 /auth/me。
+            val session = api.me() ?: error("登录后 /auth/me 立刻 401（cookie 没存住？）")
             log("H5 登录 200 用户=${session.user.username} hasApiKey=${session.hasApiKey}")
 
             val settings = SettingsRepository(api)

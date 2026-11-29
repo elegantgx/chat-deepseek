@@ -117,6 +117,11 @@ ServerProfile 1 ── n Account ── 1 Credential
 「不留孤儿」的机制是 **stdin EOF**，不是信号：父进程一死，内核关掉管道写端，ipc 读到 EOF
 走优雅退出并回收 `serve`。`Pdeathsig` 只在 ipc 自己被 `SIGKILL` 时兜底（见 `docs/ipc.md` §4.9）。
 
+登录还有一个容易被读错的地方：`POST /auth/login` 的响应是 `sessionResponse`，只有
+user/csrf/expiresAt，**没有 `hasApiKey`**（只有 `/auth/me` 的 `meResponse` 带）。
+所以 `SessionManager.login` 登录成功后会再打一次 `/auth/me`：既拿准确状态，也顺手证明
+cookie 真的进了 CookieJar。
+
 JVM 单测 63 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
 CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
 「CSRF 失效自动重取」的**请求序列**，SSE 分帧与事件映射的宽松/严格边界
