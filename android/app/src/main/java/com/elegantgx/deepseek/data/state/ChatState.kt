@@ -20,4 +20,6 @@ data class ChatState(
     val sessionSaveErrors: Set<String> = emptySet(),
     /** null 表示新对话（欢迎页）。 */
     val activeId: String? = null,
+    /** 正在生成回复的会话；界面据此显示「停止」，并挡掉重复提交。 */
+    val streaming: Set<String> = emptySet(),
 )

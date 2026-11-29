@@ -21,11 +21,15 @@ sealed interface StreamEvent {
     /**
      * [stopDetails] 目前只有 `{"type":"refusal","category":null,"explanation":null}` 一种，
      * 客户端不解构它，但要原样存进消息（`reply.ts` 直接搬运 `delta.stop_details`）。
+     *
+     * [title] 只在请求带 `title.enabled` 且正常结束时出现，是**会话**标题而不是消息字段；
+     * 状态层取走它写进会话头，`applyEvent` 不碰。
      */
     data class MessageDelta(
         val stopReason: StopReason,
         val stopDetails: JsonObject?,
         val usage: Usage?,
+        val title: String? = null,
     ) : StreamEvent
 
     data object MessageStop : StreamEvent

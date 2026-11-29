@@ -4,8 +4,19 @@ import com.elegantgx.deepseek.data.chat.ChatSessions
 import com.elegantgx.deepseek.data.chat.ChatSummary
 import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
+import com.elegantgx.deepseek.data.model.ReplyError
 import com.elegantgx.deepseek.data.model.ReplyStatus
+import com.elegantgx.deepseek.data.net.ApiException
+import com.elegantgx.deepseek.data.reply.GenerationSettings
+import com.elegantgx.deepseek.data.reply.LatestReminder
+import com.elegantgx.deepseek.data.reply.MODEL
+import com.elegantgx.deepseek.data.reply.ReplySource
+import com.elegantgx.deepseek.data.reply.applyEvent
+import com.elegantgx.deepseek.data.reply.generationBody
 import com.elegantgx.deepseek.data.reply.settleReply
+import com.elegantgx.deepseek.data.reply.toRequestMessages
+import com.elegantgx.deepseek.data.stream.StopReason
+import com.elegantgx.deepseek.data.stream.StreamEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -17,25 +28,38 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 会话状态层的外壳，对应 `src/services/chat/store.ts` 里「会话列表 / 打开 / 改名 / 删除 / 落盘」
- * 这一圈。这一阶段**不含生成**（流式、重新生成、编辑都在下一步），所以：
+ * 会话状态层，对应 `src/services/chat/store.ts` 里「会话列表 / 打开 / 改名 / 删除 / 落盘」
+ * 与「发送 + 流式生成」这一圈。
  *
  * - 保存链按会话串行：后一次保存排在旧保存之后，快照顺序不会倒过来；
- * - 删除期间不会再写回（`deleting`），删除前先等本会话在途的保存收尾；
+ * - 删除期间不会再写回（`deleting`），删除前先停生成、再等在途保存收尾；
  * - 打开会话时把 `pending`/`streaming` 的遗留回复按 `stopped` 收尾并落盘（`settleInterrupted`）；
- * - 缓存最多 5 条，当前会话、未保存、删除中的不淘汰。
+ * - 缓存最多 5 条，当前会话、生成中、未保存、删除中的不淘汰；
+ * - 生成中的回复**只改内存**，开始与收尾各落盘一次：每次增量都整包 PUT 会把服务端打满；
+ * - 自动标题只在会话还没有标题、用户没手动改名、且服务端正常结束时写入。
  *
  * 与 Web 的差异只有两处，都是为了不丢用户动作：改名失败会进 `sessionSaveErrors`（Web 只写控制台）；
- * 删除前等的是「保存」而不是「流」，因为流要等下一步才有。
+ * 删除前等的是「保存链」而不是动画帧。
  */
 class ChatStore(
     private val backend: ChatSessions,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** 发一个生成请求；生产实现是 `ApiClient::streamMessage`。 */
+    private val replySource: ReplySource,
+    /**
+     * 深度思考 / 智能搜索 / 语言开关。由设置层推进来而不是在这里发请求：
+     * 发送路径必须像 Web 一样同步拿到开关，网络失败留到流本身去暴露。
+     */
+    private val settings: StateFlow<GenerationSettings> = MutableStateFlow(GenerationSettings()),
+    /** 消息与会话 id 的生成器；测试固定它才能断言顺序。 */
+    private val ids: () -> String = { UUID.randomUUID().toString() },
 ) {
 
     /** 保留最近打开的详情；当前会话与尚未成功保存、正在删除的会话不淘汰。 */
@@ -57,6 +81,9 @@ class ChatStore(
 
     /** 每个会话一条保存链：新保存排在旧保存之后，保证后写的快照最后落地。 */
     private val saveJobs = ConcurrentHashMap<String, Job>()
+
+    /** 正在生成的会话：一条流一个句柄，界面点「停止」时从这里拿。 */
+    private val streams = ConcurrentHashMap<String, StreamHandle>()
 
     /** 同一会话合并并发读取。 */
     private val loads = ConcurrentHashMap<String, Job>()
@@ -101,6 +128,55 @@ class ChatStore(
         mutable.update { it.copy(activeId = id) }
         ensureSessionLoaded(id)
         trimSessionCache()
+    }
+
+    /**
+     * 发送一条消息（`store.ts` 的 `sendMessage`）：欢迎页就先建会话，然后把「提问 + 占位回复」
+     * 挂到当前路径上并开始生成。
+     *
+     * 返回 false 表示这次提交没有发生：未加载完、会话正被删除或正在生成、内容为空。
+     * 与 Web 一样**不排队**——草稿在界面手里，提交失败时文字还在输入框里。
+     */
+    fun sendMessage(text: String): Boolean {
+        val content = text.trim()
+        if (content.isEmpty() || !mutable.value.ready) {
+            return false
+        }
+        val target = mutable.value.activeId
+        if (
+            target != null &&
+            (
+                target in deleting ||
+                    streams.containsKey(target) ||
+                    !mutable.value.sessionCache.containsKey(target)
+                )
+        ) {
+            return false
+        }
+        val now = clock()
+        val sessionId = target ?: createSession(now)
+        val current = mutable.value.sessionCache[sessionId] ?: return false
+        val history = current.visibleMessages
+        val question = Message.user(ids(), content, now)
+        val reply = createReply(now)
+        updateSession(sessionId) { session ->
+            session.appendBranch(history.lastOrNull()?.id, listOf(question, reply)).withUpdatedAt(now)
+        }
+        persist(sessionId)
+        startStream(sessionId, reply, history, question)
+        return true
+    }
+
+    /** 停止生成（`stopReply`）：回复按 `stopped` 收尾。没有在生成时什么都不做。 */
+    fun stopReply(sessionId: String) {
+        val handle = streams[sessionId] ?: return
+        // 先立旗再取消：取消与「作用域整体退出」走同一个 catch，靠旗标区分。
+        handle.stopped = true
+        // 还没真正开跑时不能 cancel：取消一个未启动的协程会让协程体一行都不执行，
+        // 收尾与「从 streaming 集合里摘掉」就都丢了。交给协程体自己看旗标跳过。
+        if (handle.started) {
+            handle.job.cancel()
+        }
     }
 
     /**
@@ -157,12 +233,14 @@ class ChatStore(
 
     /**
      * 改名：已打开的会话改本地快照再落盘（整包保存）；未打开的直接改服务端一条记录，
-     * 不动消息。两者都先取消自动标题——自动标题要等生成那一步才有。
+     * 不动消息。两条路径都作废本轮自动标题——用户起的名字不能被后来到的服务端标题覆盖。
      */
     fun renameSession(id: String, title: String) {
         if (id in deleting) {
             return
         }
+        // Web 直接 abort 掉标题请求；这里只让后续到达的标题不再被采用，生成本身继续。
+        streams[id]?.autoTitle = false
         if (mutable.value.sessionCache.containsKey(id)) {
             updateSession(id) { it.withTitle(title) }
             persist(id)
@@ -184,7 +262,7 @@ class ChatStore(
     }
 
     /**
-     * 永久删除会话：先等本会话在途的保存收尾，再删服务端记录，最后清掉列表/缓存/错误标记。
+     * 永久删除会话：先停生成、等在途保存收尾，再删服务端记录，最后清掉列表/缓存/错误标记。
      * 删除失败时保留会话并重新保存（生成中的内容不能跟着丢）。
      */
     suspend fun removeSession(id: String): Boolean {
@@ -192,6 +270,8 @@ class ChatStore(
             return false
         }
         deleting += id
+        // 先停生成再等一下：否则收尾保存会和删除赛跑，删掉之后又被写回来。
+        stopReply(id)
         try {
             awaitIdle(id)
             backend.delete(id)
@@ -227,15 +307,15 @@ class ChatStore(
     }
 
     /**
-     * 等本会话（或全部会话）在途的保存与改名结束。测试与「离开页面」用；
+     * 等本会话（或全部会话）在途的生成与保存结束。测试、「离开页面」和删除前的收尾用；
      * 界面正常交互不需要等，保存失败会体现在 [ChatState.sessionSaveErrors] 里。
      */
     suspend fun awaitIdle(sessionId: String? = null) {
         while (true) {
             val pending = if (sessionId == null) {
-                saveJobs.values.toList()
+                saveJobs.values.toList() + streams.values.map { it.job }
             } else {
-                listOfNotNull(saveJobs[sessionId])
+                listOfNotNull(saveJobs[sessionId], streams[sessionId]?.job)
             }
             if (pending.isEmpty()) {
                 return
@@ -243,6 +323,166 @@ class ChatStore(
             pending.forEach { it.join() }
         }
     }
+
+    /** 欢迎页发出的第一条消息：立刻进列表并成为当前会话（`store.ts` 同处新建会话的那段）。 */
+    private fun createSession(now: Long): String {
+        val session = ChatSession.empty(ids(), "", now)
+        touch(session.id)
+        mutable.update { state ->
+            state.copy(
+                sessions = sortSessions(state.sessions + summaryOf(session)),
+                sessionCache = state.sessionCache + (session.id to session),
+                activeId = session.id,
+            )
+        }
+        return session.id
+    }
+
+    /** 按当前开关创建回复，对应 `store.ts` 的 `createReply`。 */
+    private fun createReply(now: Long): Message.Assistant {
+        val config = settings.value
+        return Message.assistant(
+            id = ids(),
+            createdAt = now,
+            model = MODEL,
+            thinking = config.thinking,
+            search = config.search,
+            prefix = true,
+            status = ReplyStatus.PENDING,
+        )
+    }
+
+    /**
+     * 消费一条流并把增量写回内存（`store.ts` 的 `streamReply`）。
+     *
+     * 落盘只在两处：拿到快照时（此时回复里已经有 `latestReminder`）与收尾时。
+     * 中间每来一个增量都整包 PUT 会把服务端打满，Web 靠动画帧合并，Android 干脆不写。
+     */
+    private fun startStream(
+        sessionId: String,
+        initial: Message.Assistant,
+        history: List<Message>,
+        question: Message.User,
+    ) {
+        val handle = StreamHandle()
+        // 标题只在会话还没有标题时请求；用户一改名就作废（见 [renameSession]）。
+        handle.autoTitle = mutable.value.sessionCache[sessionId]?.title.isNullOrEmpty()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            handle.started = true
+            var reply = initial
+            try {
+                // 在启动前就被点了停止：不发请求，直接按已停止收尾。
+                if (handle.stopped) {
+                    reply = settleReply(reply, ReplyStatus.STOPPED, clock())
+                    return@launch
+                }
+                val config = settings.value
+                val reminder = LatestReminder.create(config.locale, Instant.ofEpochMilli(clock()))
+                reply = reply.withLatestReminder(reminder)
+                updateReply(sessionId, reply)
+                persist(sessionId)
+                val body = generationBody(
+                    messages = toRequestMessages(
+                        history = history,
+                        question = question,
+                        thinking = initial.thinking ?: false,
+                        latestReminder = reminder,
+                    ),
+                    thinking = initial.thinking ?: false,
+                    search = initial.search ?: false,
+                    title = handle.autoTitle,
+                    model = initial.model ?: MODEL,
+                )
+                val blockIndexes = HashMap<Int, Int>()
+                replySource.stream(body).collect { event ->
+                    if (event is StreamEvent.MessageDelta) {
+                        takeTitle(sessionId, handle, event)
+                    }
+                    reply = applyEvent(reply, event, clock(), blockIndexes)
+                    updateReply(sessionId, reply)
+                }
+                reply = settleReply(reply, ReplyStatus.DONE, clock())
+            } catch (e: CancellationException) {
+                // 作用域整体退出（进程结束）时不要写成 stopped：下次打开由 settleInterrupted 收尾。
+                if (!handle.stopped) {
+                    throw e
+                }
+                reply = settleReply(reply, ReplyStatus.STOPPED, clock())
+            } catch (e: ApiException) {
+                // 已经收到 message_delta 的结束原因、只差结尾的 message_stop：按正常结束处理。
+                reply = if (e.code == INTERRUPTED && reply.stopReason != null) {
+                    settleReply(reply, ReplyStatus.DONE, clock())
+                } else {
+                    settleReply(reply, ReplyStatus.ERROR, clock(), errorOf(e))
+                }
+            } catch (e: Throwable) {
+                reply = settleReply(
+                    reply,
+                    ReplyStatus.ERROR,
+                    clock(),
+                    ReplyError.of("protocol", e.message ?: e.javaClass.simpleName),
+                )
+            } finally {
+                updateReply(sessionId, reply)
+                if (streams[sessionId] === handle) {
+                    streams.remove(sessionId)
+                }
+                mutable.update { it.copy(streaming = it.streaming - sessionId) }
+                persist(sessionId)
+            }
+        }
+        handle.job = job
+        streams[sessionId] = handle
+        mutable.update { it.copy(streaming = it.streaming + sessionId) }
+        job.start()
+    }
+
+    /**
+     * 自动标题：只在会话还没有标题、用户没改名、服务端正常结束时采用第一个非空标题。
+     * 服务端只在 `end_turn`/`max_tokens` 时下发标题，这里再判一次是防「被拒绝却带着标题」。
+     */
+    private fun takeTitle(
+        sessionId: String,
+        handle: StreamHandle,
+        event: StreamEvent.MessageDelta,
+    ) {
+        val title = event.title?.trim().orEmpty()
+        if (!handle.autoTitle || handle.stopped || title.isEmpty()) {
+            return
+        }
+        if (event.stopReason != StopReason.END_TURN && event.stopReason != StopReason.MAX_TOKENS) {
+            return
+        }
+        handle.autoTitle = false
+        updateSession(sessionId) { session ->
+            if (session.title.isEmpty()) session.withTitle(title) else session
+        }
+    }
+
+    /**
+     * 把流里的回复写回会话。分支字段以会话里那条为准：`applyEvent` 产出的对象只带消息内容，
+     * 不带 `parentId`/`selectedChildId`，直接覆盖会把这轮消息从树上摘下来。
+     */
+    private fun updateReply(sessionId: String, reply: Message.Assistant) {
+        updateSession(sessionId) { session ->
+            session.withMessages(
+                session.messages.map { message ->
+                    if (message.id != reply.id) {
+                        message
+                    } else {
+                        reply.withBranch(message.parent, message.selectedChildId) as Message.Assistant
+                    }
+                },
+            )
+        }
+    }
+
+    /** 错误归类与 Web 一致：没到服务端就记传输层的 kind，到了服务端一律记 `http` + 状态码。 */
+    private fun errorOf(e: ApiException): ReplyError = ReplyError.of(
+        kind = if (e.status == 0) e.code.ifEmpty { "protocol" } else "http",
+        message = e.message.orEmpty(),
+        status = e.status.takeIf { it > 0 },
+    )
 
     private fun persist(id: String) {
         val session = mutable.value.sessionCache[id] ?: return
@@ -310,7 +550,9 @@ class ChatStore(
             return
         }
         val removable = state.sessionCache.keys
-            .filter { it != state.activeId && it !in unsaved && it !in deleting }
+            .filter {
+                it != state.activeId && it !in state.streaming && it !in unsaved && it !in deleting
+            }
             .sortedBy { access[it] ?: 0L }
         val evicted = removable.take(state.sessionCache.size - SESSION_CACHE_LIMIT).toSet()
         if (evicted.isEmpty()) {
@@ -326,6 +568,24 @@ class ChatStore(
 
     private companion object {
         const val SESSION_CACHE_LIMIT = 5
+
+        /** 流在 `message_stop` 之前断开的传输层错误码（`ApiClient` 的约定）。 */
+        const val INTERRUPTED = "interrupted"
+    }
+
+    /** 一条生成流的把手：`stopped` 由 [stopReply] 立旗，`autoTitle` 由手动改名作废。 */
+    private class StreamHandle {
+        @Volatile
+        var stopped = false
+
+        @Volatile
+        var autoTitle = false
+
+        /** 协程体是否已经开始执行；见 [stopReply] 里对「未启动就取消」的处理。 */
+        @Volatile
+        var started = false
+
+        lateinit var job: Job
     }
 }
 

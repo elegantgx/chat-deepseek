@@ -87,6 +87,16 @@ class StreamParsingTest {
     }
 
     @Test
+    fun `message_delta 带自动标题且原样保留空白`() {
+        // 去空白是状态层的决定（trim 后再判空），解析层只负责搬字段。
+        val event = parser.parse(
+            """{"type":"message_delta","delta":{"stop_reason":"end_turn","title":" 潮汐是怎么形成的 "},"usage":{"input_tokens":9,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":2}}""",
+        ) as StreamEvent.MessageDelta
+
+        assertEquals(" 潮汐是怎么形成的 ", event.title)
+    }
+
+    @Test
     fun `message_delta 带拒绝细节与搜索用量`() {
         val event = parser.parse(
             """{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","category":null,"explanation":null}},"usage":{"input_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5,"server_tool_use":{"web_search_requests":2,"tool_search":1}}}""",

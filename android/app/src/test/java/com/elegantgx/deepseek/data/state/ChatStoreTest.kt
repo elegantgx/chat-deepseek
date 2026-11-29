@@ -39,7 +39,7 @@ class ChatStoreTest {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1", updatedAt = 1)
         fake.docs["s2"] = doc("s2", updatedAt = 2)
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
 
         store.init()
         store.init()
@@ -52,7 +52,7 @@ class ChatStoreTest {
     @Test
     fun `列表失败置 initError 且可以重试`() = runBlocking {
         val fake = FakeSessions().apply { listError = IOException("断网") }
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
 
         store.init()
         assertTrue(store.state.value.initError)
@@ -74,7 +74,7 @@ class ChatStoreTest {
             updatedAt = 500,
             messages = listOf(pendingReply("a1")),
         )
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
 
         store.init()
         store.selectSession("s1")
@@ -93,7 +93,7 @@ class ChatStoreTest {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1")
         fake.getGate = CompletableDeferred()
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
         store.init()
 
         store.selectSession("s1")
@@ -111,7 +111,7 @@ class ChatStoreTest {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1", title = "旧标题")
         fake.getGate = CompletableDeferred()
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
         store.init()
 
         // 读取已发起，它拿到的会是改名前的快照。
@@ -130,7 +130,7 @@ class ChatStoreTest {
     fun `已打开会话改名只走整包保存`() = runBlocking {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1")
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
         store.init()
         store.selectSession("s1")
         store.ensureSessionLoaded("s1").join()
@@ -148,7 +148,7 @@ class ChatStoreTest {
     fun `未打开会话改名直接改服务端记录`() = runBlocking {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1")
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
         store.init()
 
         store.renameSession("s1", "列表改名")
@@ -164,7 +164,7 @@ class ChatStoreTest {
     fun `保存失败保留标记并可重试`() = runBlocking {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1")
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
         store.init()
         store.selectSession("s1")
         store.ensureSessionLoaded("s1").join()
@@ -187,7 +187,7 @@ class ChatStoreTest {
     fun `删除前等本会话的保存收尾`() = runBlocking {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1")
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
         store.init()
         store.selectSession("s1")
         store.ensureSessionLoaded("s1").join()
@@ -212,7 +212,7 @@ class ChatStoreTest {
     fun `删除失败保留会话并重新保存`() = runBlocking {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1")
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
         store.init()
         store.selectSession("s1")
         store.ensureSessionLoaded("s1").join()
@@ -230,7 +230,7 @@ class ChatStoreTest {
     fun `删除期间不再写回`() = runBlocking {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1")
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
         store.init()
         store.selectSession("s1")
         store.ensureSessionLoaded("s1").join()
@@ -255,7 +255,7 @@ class ChatStoreTest {
         for (index in 0..5) {
             fake.docs["s$index"] = doc("s$index", updatedAt = index.toLong())
         }
-        val store = ChatStore(fake, this)
+        val store = newStore(fake)
         store.init()
 
         store.selectSession("s0")
@@ -285,82 +285,6 @@ class ChatStoreTest {
         blocks = listOf(Block.thinking("想", null, 100)),
     ).raw
 
-    private fun doc(
-        id: String,
-        title: String = id,
-        updatedAt: Long = 1,
-        messages: List<JsonElement> = emptyList(),
-    ): SessionDoc = SessionDoc.from(
-        buildJsonObject {
-            put("id", id)
-            put("title", title)
-            put("createdAt", 1)
-            put("updatedAt", updatedAt)
-            put("messages", JsonArray(messages))
-            put("rootMessageId", JsonNull)
-        },
-    )
-
     private fun savedReply(fake: FakeSessions): Message.Assistant =
         ChatSession.from(fake.saves.last()).messages.single() as Message.Assistant
-
-    /** 假后端：只实现状态层用到的那几个动作，并把需要卡住的时序做成 gate。 */
-    private class FakeSessions : ChatSessions {
-
-        val docs = LinkedHashMap<String, SessionDoc>()
-
-        /** 每次保存传进来的快照；`saves.size` 就是「写了几次」。 */
-        val saves = mutableListOf<SessionDoc>()
-
-        var listCalls = 0
-        var getCalls = 0
-        var renameCalls = 0
-        var deleteCalls = 0
-
-        var listError: Throwable? = null
-        var saveError: Throwable? = null
-        var deleteError: Throwable? = null
-
-        var getGate: CompletableDeferred<Unit>? = null
-        var saveGate: CompletableDeferred<Unit>? = null
-        var deleteGate: CompletableDeferred<Unit>? = null
-        val deleteStarted = CompletableDeferred<Unit>()
-
-        override suspend fun list(): List<ChatSummary> {
-            listCalls += 1
-            listError?.let { throw it }
-            return docs.values.map { ChatSummary(it.id, it.title, it.createdAt, it.updatedAt) }
-        }
-
-        override suspend fun get(id: String): SessionDoc? {
-            getCalls += 1
-            // 先取快照再等闸门：模拟「请求发出后、数据回来前」被改名。
-            val stored = docs[id]
-            getGate?.await()
-            return stored
-        }
-
-        override suspend fun save(doc: SessionDoc): Long {
-            saves += doc
-            saveGate?.await()
-            saveError?.let { throw it }
-            docs[doc.id] = doc
-            return saves.size.toLong()
-        }
-
-        override suspend fun rename(id: String, title: String, now: Long): Boolean {
-            renameCalls += 1
-            val stored = docs[id] ?: return false
-            docs[id] = stored.withTitle(title).withUpdatedAt(now)
-            return true
-        }
-
-        override suspend fun delete(id: String) {
-            deleteCalls += 1
-            deleteStarted.complete(Unit)
-            deleteGate?.await()
-            deleteError?.let { throw it }
-            docs.remove(id)
-        }
-    }
 }

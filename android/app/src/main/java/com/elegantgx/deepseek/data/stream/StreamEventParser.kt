@@ -52,7 +52,12 @@ class StreamEventParser(
         "message_delta" -> {
             val delta = payload.obj("delta") ?: return null
             val stopReason = StopReason.from(delta.str("stop_reason")) ?: return null
-            StreamEvent.MessageDelta(stopReason, delta.obj("stop_details"), usage(payload.obj("usage")))
+            StreamEvent.MessageDelta(
+                stopReason = stopReason,
+                stopDetails = delta.obj("stop_details"),
+                usage = usage(payload.obj("usage")),
+                title = delta.str("title"),
+            )
         }
 
         "message_stop" -> StreamEvent.MessageStop
