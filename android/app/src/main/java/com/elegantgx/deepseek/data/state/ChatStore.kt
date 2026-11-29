@@ -12,6 +12,7 @@ import com.elegantgx.deepseek.data.reply.LatestReminder
 import com.elegantgx.deepseek.data.reply.MODEL
 import com.elegantgx.deepseek.data.reply.ReplySource
 import com.elegantgx.deepseek.data.reply.applyEvent
+import com.elegantgx.deepseek.data.reply.canContinueReply
 import com.elegantgx.deepseek.data.reply.generationBody
 import com.elegantgx.deepseek.data.reply.settleReply
 import com.elegantgx.deepseek.data.reply.toRequestMessages
@@ -43,6 +44,11 @@ import java.util.concurrent.atomic.AtomicLong
  * - 缓存最多 5 条，当前会话、生成中、未保存、删除中的不淘汰；
  * - 生成中的回复**只改内存**，开始与收尾各落盘一次：每次增量都整包 PUT 会把服务端打满；
  * - 自动标题只在会话还没有标题、用户没手动改名、且服务端正常结束时写入。
+ * - 重新生成走 `appendBranch`，在原问题下加一条兄弟回复：旧回答与后续对话一条都不改，
+ *   版本切换仍由 `selectedChildId` 决定。
+ * - 编辑提问同样走 `appendBranch`，新提问挂在旧提问的父节点下；旧分支整棵留着，附件随提问复制。
+ * - 切版本只改选中位（`selectVersion`），不动任何消息内容；续写沿用原回复的块与快照，
+ *   把原回答当 prefill 一起发，流里的新块追加到已有块之后。
  *
  * 与 Web 的差异只有两处，都是为了不丢用户动作：改名失败会进 `sessionSaveErrors`（Web 只写控制台）；
  * 删除前等的是「保存链」而不是动画帧。
@@ -164,6 +170,130 @@ class ChatStore(
         }
         persist(sessionId)
         startStream(sessionId, reply, history, question)
+        return true
+    }
+
+    /**
+     * 重新生成（`store.ts` 的 `regenerateReply`）：在原问题下挂一条**兄弟**回复，旧的回答与
+     * 它后面的对话都不动，用户可以用 `selectedChildId` 在版本之间切回。
+     *
+     * [messageId] 默认为当前路径最后一条；只有「前一条是提问、这一条是回答」才动手。
+     * 与 Web 一致：新回复按**当前**开关生成（不是照抄上一条回答的设置），系统信息快照也重新取。
+     */
+    fun regenerateReply(sessionId: String, messageId: String? = null): Boolean {
+        if (sessionId in deleting || streams.containsKey(sessionId)) {
+            return false
+        }
+        val session = mutable.value.sessionCache[sessionId] ?: return false
+        val path = session.visibleMessages
+        val index = if (messageId == null) path.lastIndex else path.indexOfFirst { it.id == messageId }
+        if (index < 1) {
+            return false
+        }
+        val question = path[index - 1]
+        // 同上一条必须真是回答：否则会往提问下面挂第二条提问，树就断了。
+        if (question !is Message.User || path[index] !is Message.Assistant) {
+            return false
+        }
+        val now = clock()
+        val reply = createReply(now)
+        updateSession(sessionId) { current ->
+            current.appendBranch(question.id, listOf(reply)).withUpdatedAt(now)
+        }
+        persist(sessionId)
+        startStream(sessionId, reply, path.subList(0, index - 1), question)
+        return true
+    }
+
+    /**
+     * 编辑提问（`store.ts` 的 `editMessage`）：在**原地**换一条新的提问，旧提问连同它下面
+     * 已有的回答与后续对话全部保留，用户可以在两个版本之间来回切。
+     *
+     * 新提问挂在「旧提问的父节点」下（第一条提问没有父节点，就变成新的根分支），
+     * 并复制旧提问的附件——附件属于服务端文件，不是文本的一部分，不能因为改字就丢掉。
+     * 只有文字、没有附件的提问不允许被清空。
+     */
+    fun editMessage(sessionId: String, messageId: String, content: String): Boolean {
+        if (sessionId in deleting || streams.containsKey(sessionId)) {
+            return false
+        }
+        val session = mutable.value.sessionCache[sessionId] ?: return false
+        val path = session.visibleMessages
+        val index = path.indexOfFirst { it.id == messageId }
+        if (index < 0) {
+            return false
+        }
+        val previous = path[index] as? Message.User ?: return false
+        val text = content.trim()
+        if (text.isEmpty() && previous.files.isEmpty()) {
+            return false
+        }
+        val now = clock()
+        val question = Message.user(ids(), text, now, files = previous.files)
+        val reply = createReply(now)
+        updateSession(sessionId) { current ->
+            current
+                .appendBranch(path.getOrNull(index - 1)?.id, listOf(question, reply))
+                .withUpdatedAt(now)
+        }
+        persist(sessionId)
+        // 上下文取到被编辑的那条**之前**为止：既不重复带旧提问，也不带旧提问的回答。
+        startStream(sessionId, reply, path.subList(0, index), question)
+        return true
+    }
+
+    /**
+     * 切换版本（`store.ts` 的 `selectMessageVersion`）：只改「选中的下一条」，消息内容一个字不动。
+     *
+     * 只允许切当前路径上某条消息的兄弟——这是 `branches.ts` 的规则，越界的请求原样返回。
+     * 与 Web 一样不碰 `updatedAt`：翻版本不该把会话顶到列表最前面。
+     */
+    fun selectMessageVersion(sessionId: String, messageId: String): Boolean {
+        if (sessionId in deleting || streams.containsKey(sessionId)) {
+            return false
+        }
+        val session = mutable.value.sessionCache[sessionId] ?: return false
+        if (session.selectVersion(messageId) === session) {
+            return false
+        }
+        updateSession(sessionId) { it.selectVersion(messageId) }
+        persist(sessionId)
+        return true
+    }
+
+    /**
+     * 续写（`store.ts` 的 `continueReply`）：把被停止/被截断的最后一条回答接着写完。
+     *
+     * 不新建消息，只把**同一条回复**重新置为 `pending`，并把原回答当 prefill 一起发，
+     * 流回来的新块追加到已有块之后。快照沿用原回复的那一份（它们属于同一轮对话），
+     * 请求开关与模型沿用原回复，缺失时才回落到当前设置。
+     */
+    fun continueReply(sessionId: String, messageId: String): Boolean {
+        if (sessionId in deleting || streams.containsKey(sessionId)) {
+            return false
+        }
+        val session = mutable.value.sessionCache[sessionId] ?: return false
+        val path = session.visibleMessages
+        val previous = path.lastOrNull() as? Message.Assistant ?: return false
+        // 只能续写路径上最后一条：中间那些后面已经有对话，接上去会串轮次。
+        if (previous.id != messageId || !canContinueReply(previous)) {
+            return false
+        }
+        val question = path.getOrNull(path.size - 2) as? Message.User ?: return false
+        val config = settings.value
+        val now = clock()
+        val reply = previous
+            .withModel(previous.model ?: MODEL)
+            .withThinking(previous.thinking ?: config.thinking)
+            .withSearch(previous.search ?: config.search)
+            .withStatus(ReplyStatus.PENDING)
+            .withStopReason(null)
+            .withStopDetails(null)
+            .withError(null)
+        updateReply(sessionId, reply)
+        updateSession(sessionId) { it.withUpdatedAt(now) }
+        persist(sessionId)
+        startStream(sessionId, reply, path.subList(0, path.size - 2), question, prefix = previous)
         return true
     }
 
@@ -363,6 +493,8 @@ class ChatStore(
         initial: Message.Assistant,
         history: List<Message>,
         question: Message.User,
+        /** 续写时把原回答作为 prefill 一起发；发送/重新生成/编辑提问都传 null。 */
+        prefix: Message.Assistant? = null,
     ) {
         val handle = StreamHandle()
         // 标题只在会话还没有标题时请求；用户一改名就作废（见 [renameSession]）。
@@ -377,7 +509,12 @@ class ChatStore(
                     return@launch
                 }
                 val config = settings.value
-                val reminder = LatestReminder.create(config.locale, Instant.ofEpochMilli(clock()))
+                // 续写沿用原回答的快照：它们属于同一轮对话；其它路径每轮各取一次。
+                val reminder = if (prefix != null) {
+                    prefix.latestReminder
+                } else {
+                    LatestReminder.create(config.locale, Instant.ofEpochMilli(clock()))
+                }
                 reply = reply.withLatestReminder(reminder)
                 updateReply(sessionId, reply)
                 persist(sessionId)
@@ -385,6 +522,7 @@ class ChatStore(
                     messages = toRequestMessages(
                         history = history,
                         question = question,
+                        prefix = prefix,
                         thinking = initial.thinking ?: false,
                         latestReminder = reminder,
                     ),

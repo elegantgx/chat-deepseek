@@ -11,6 +11,7 @@ import com.elegantgx.deepseek.data.crypto.SecretBox
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
+import com.elegantgx.deepseek.data.model.Ref
 import com.elegantgx.deepseek.data.model.ReplyStatus
 import com.elegantgx.deepseek.data.net.ApiClient
 import com.elegantgx.deepseek.data.net.LocalTargetResolver
@@ -41,15 +42,21 @@ import java.util.concurrent.TimeUnit
  * - J：真版本锁下这些动作能落地，打开时会话被规范化/收尾要真的一次 PUT 写回去；
  * - K1–K4：真发一轮 → 服务端认我们拼的请求体（含 `latest_reminder`）→ 流真的回来 →
  *   归并、标题、第二轮上下文、停止、删除逐条可查；
- * - K5（可选）：远程测试账号上再发一轮，**故意保留**，供 Web 端核对两边写的是同一份数据。
+ * - K5（可选）：远程测试账号上再发一轮，**故意保留**，供 Web 端核对两边写的是同一份数据；
+ * - K6（可选）：在同一会话上真做一次重新生成，留下两个版本，Web 端应能切回第一版；
+ * - K7（可选）：另起一条会话编辑首条提问，旧问答整棵留着，Web 端应能切回原始提问；
+ * - K8（可选）：在同一会话上来回切换版本，两个方向都要对得上；
+ * - K9（可选）：另起一条会话「说一半停掉 → 续写」，新内容要接在原正文之后。
  */
 internal object ChatStoreCheck {
 
     private const val PROFILE = "local"
     private const val ACCOUNT = "owner"
 
-    /** K5 固定标题：下一次自检据此清掉上一轮留下的会话，避免越跑越多。 */
+    /** K5/K7 固定标题：下一次自检据此清掉上一轮留下的会话，避免越跑越多。 */
     private const val REMOTE_TITLE = "Android 自检-远程收发"
+    private const val EDIT_TITLE = "Android 自检-编辑提问"
+    private const val CONTINUE_TITLE = "Android 自检-续写"
 
     fun run(
         filesDir: File,
@@ -259,7 +266,8 @@ internal object ChatStoreCheck {
         val repo = ChatRepository(api)
 
         // 清上一轮留下的同名会话，避免自检越跑越多。
-        for (stale in repo.list().filter { it.title == REMOTE_TITLE }) {
+        val titles = setOf(REMOTE_TITLE, EDIT_TITLE, CONTINUE_TITLE)
+        for (stale in repo.list().filter { it.title in titles }) {
             runCatching { repo.delete(stale.id) }
         }
 
@@ -290,7 +298,180 @@ internal object ChatStoreCheck {
                 "K5 远程收发通过：会话 id=$sessionId，标题=「$REMOTE_TITLE」，" +
                     "正文 ${reply.text.length} 字；**故意保留**，请用 Web 打开核对",
             )
+
+            // K6：在原问题下真加一个兄弟版本。这是「Web 的 1/2」在 Android 侧的唯一来源，
+            // 写坏一个分支字段就会表现为「旧回答消失」或「版本数对不上」。
+            val question = store.session(sessionId)!!.visibleMessages[0]
+            require(store.regenerateReply(sessionId)) { "远程重新生成被拒" }
+            withTimeout(180_000) { store.awaitIdle() }
+            val sessionAfter = store.session(sessionId) ?: error("重新生成后会话不在缓存")
+            require(sessionAfter.messages.size == 3) {
+                "重新生成后应有 3 条消息（提问 + 两个回答），实际 ${sessionAfter.messages.size}"
+            }
+            val fresh = sessionAfter.visibleMessages[1] as? Message.Assistant
+                ?: error("重新生成后可见路径上不是回答")
+            require(fresh.id != reply.id) { "重新生成没有产生新版本" }
+            require(fresh.parent == Ref.Id(question.id)) { "新回答没挂在原问题下：${fresh.parent}" }
+            require(fresh.status == ReplyStatus.DONE) {
+                "新版本状态=${fresh.status}，错误=${fresh.error?.json}"
+            }
+            require(fresh.text.isNotBlank()) { "新版本没有正文" }
+            require(fresh.latestReminder?.contains(",App,") == true) { "新版本没取本轮快照" }
+            val oldKept = sessionAfter.messages.first { it.id == reply.id } as Message.Assistant
+            require(oldKept.text == reply.text) { "旧回答被改动了" }
+            // 落盘后版本组才算真的成立：Web 读的是服务端那份，不是我们的内存。
+            val rebuilt = ChatSession.from(repo.get(sessionId) ?: error("重新生成后读不回来"))
+            require(rebuilt.messages.size == 3) { "落盘消息数=${rebuilt.messages.size}" }
+            val versions = rebuilt.versionGroups()[fresh.id] ?: error("版本组里没有新回答")
+            require(versions.ids.toSet() == setOf(reply.id, fresh.id)) {
+                "同一提问下的版本=${versions.ids}"
+            }
+            require(versions.index == 1) { "选中位=${versions.index}，应为第 2 个版本" }
+            log(
+                "K6 重新生成：同一提问下 ${versions.ids.size} 个版本（选中第 ${versions.index + 1} 个），" +
+                    "旧回答一字未改，新版本 ${fresh.text.length} 字；Web 端应出现版本切换（当前第 2 个，共 2 个）",
+            )
+            editRemotely(store, repo, log)
+            continueRemotely(store, repo, log)
         }
+    }
+
+    /**
+     * K7：编辑首条提问（`editMessage`）。首条提问没有父节点，新版本就是新的根分支——
+     * 这是分支字段最容易写错的一处：写错要么旧问答消失，要么根指错导致打开就空白。
+     */
+    private suspend fun editRemotely(store: ChatStore, repo: ChatRepository, log: (String) -> Unit) {
+        store.newChat()
+        require(store.sendMessage("太阳为什么发光？")) { "编辑前发送被拒" }
+        val sessionId = store.state.value.activeId ?: error("编辑前没有当前会话")
+        withTimeout(180_000) { store.awaitIdle() }
+        val original = store.session(sessionId)?.visibleMessages ?: error("原始会话不在缓存")
+        val oldQuestion = original[0] as? Message.User ?: error("第一条不是提问")
+        val oldAnswer = original[1] as? Message.Assistant ?: error("第二条不是回答")
+        require(oldAnswer.status == ReplyStatus.DONE) { "编辑前回答状态=${oldAnswer.status}" }
+
+        val content = "用一句话说明太阳发光的原理"
+        require(store.editMessage(sessionId, oldQuestion.id, content)) { "编辑提问被拒" }
+        withTimeout(180_000) { store.awaitIdle() }
+
+        val session = store.session(sessionId) ?: error("编辑后会话不在缓存")
+        require(session.messages.size == 4) {
+            "编辑后应有 4 条消息（旧问答 + 新问答），实际 ${session.messages.size}"
+        }
+        val edited = session.visibleMessages[0] as? Message.User ?: error("编辑后可见路径不是提问")
+        require(edited.id != oldQuestion.id) { "编辑没有产生新提问" }
+        require(edited.content == content) { "新提问内容=${edited.content}" }
+        require(edited.parent == Ref.Null) { "首条提问编辑后应是新根分支，实际 ${edited.parent}" }
+        require(session.root == Ref.Id(edited.id)) { "根没切到新提问：${session.root}" }
+        val answer = session.visibleMessages[1] as? Message.Assistant ?: error("新分支没有回答")
+        require(answer.status == ReplyStatus.DONE) {
+            "编辑后的回答状态=${answer.status}，错误=${answer.error?.json}"
+        }
+        require(answer.text.isNotBlank()) { "编辑后的回答没有正文" }
+        val keptAnswer = session.messages.firstOrNull { it.id == oldAnswer.id } as? Message.Assistant
+        require(keptAnswer?.text == oldAnswer.text) { "旧回答被改动了" }
+
+        // 服务端那份：两条提问互为版本、当前选中第 2 个，旧回答整条还在。
+        val rebuilt = ChatSession.from(repo.get(sessionId) ?: error("编辑后读不回来"))
+        require(rebuilt.messages.size == 4) { "落盘消息数=${rebuilt.messages.size}" }
+        val versions = rebuilt.versionGroups()[edited.id] ?: error("版本组里没有新提问")
+        require(versions.ids.toSet() == setOf(oldQuestion.id, edited.id)) {
+            "同一层级的提问版本=${versions.ids}"
+        }
+        require(versions.index == 1) { "选中位=${versions.index}，应为第 2 个版本" }
+        require((rebuilt.messages.first { it.id == oldAnswer.id } as Message.Assistant).text == oldAnswer.text)
+
+        store.renameSession(sessionId, EDIT_TITLE)
+        store.awaitIdle()
+        require(ChatSession.from(repo.get(sessionId)!!).title == EDIT_TITLE) { "编辑会话改名没落盘" }
+        log(
+            "K7 编辑提问：旧问答整棵保留，新提问挂在原父节点下（根分支），" +
+                "旧回答 ${oldAnswer.text.length} 字 / 新回答 ${answer.text.length} 字；" +
+                "Web 端应能切回原始提问",
+        )
+        switchRemotely(store, repo, sessionId, oldQuestion, oldAnswer, edited, log)
+    }
+
+    /**
+     * K8：切版本。来回切一遍，证明「选中位」真的驱动可见路径，而不是只改了内存里的某个字段。
+     */
+    private suspend fun switchRemotely(
+        store: ChatStore,
+        repo: ChatRepository,
+        sessionId: String,
+        oldQuestion: Message.User,
+        oldAnswer: Message.Assistant,
+        edited: Message.User,
+        log: (String) -> Unit,
+    ) {
+        require(store.selectMessageVersion(sessionId, oldQuestion.id)) { "切回原始提问被拒" }
+        val back = store.session(sessionId) ?: error("切回后被踢出缓存")
+        require(back.visibleMessages[0].id == oldQuestion.id) { "切回后第一条不是原始提问" }
+        require((back.visibleMessages[1] as? Message.Assistant)?.text == oldAnswer.text) {
+            "切回后回答不是原来那条"
+        }
+        withTimeout(60_000) { store.awaitIdle() }
+        val backWritten = ChatSession.from(repo.get(sessionId) ?: error("切回后读不回来"))
+        require(backWritten.root == Ref.Id(oldQuestion.id)) { "落盘根=${backWritten.root}" }
+        require(backWritten.versionGroups()[oldQuestion.id]?.index == 0) { "落盘选中位不对" }
+
+        require(store.selectMessageVersion(sessionId, edited.id)) { "切回新提问被拒" }
+        withTimeout(60_000) { store.awaitIdle() }
+        val again = ChatSession.from(repo.get(sessionId) ?: error("切回后读不回来"))
+        require(again.root == Ref.Id(edited.id)) { "落盘根没切回新提问：${again.root}" }
+        log(
+            "K8 切版本：根在两条提问间来回切换，旧回答 ${oldAnswer.text.length} 字逐字一致，" +
+                "落盘选中位同步（切回新提问后共 ${again.messages.size} 条消息）",
+        )
+    }
+
+    /**
+     * K9：续写。先让流停下来（此时回复是 `stopped`、`prefix=true`），再接着写；
+     * 断言新内容**追加**在原正文之后、快照不换、消息 id 不变。
+     */
+    private suspend fun continueRemotely(
+        store: ChatStore,
+        repo: ChatRepository,
+        log: (String) -> Unit,
+    ) {
+        store.newChat()
+        require(store.sendMessage("请用四百字说明季风是怎么形成的")) { "续写前发送被拒" }
+        val sessionId = store.state.value.activeId ?: error("续写前没有当前会话")
+        withTimeout(120_000) { waitForText(store, sessionId) }
+        store.stopReply(sessionId)
+        withTimeout(120_000) { store.awaitIdle() }
+        val stopped = store.session(sessionId)?.visibleMessages?.last() as? Message.Assistant
+            ?: error("停止后没有回复")
+        require(stopped.status == ReplyStatus.STOPPED) { "没停下来：${stopped.status}" }
+        val before = stopped.text
+        require(before.isNotEmpty()) { "停止时还没有正文，续写没意义" }
+        val reminder = stopped.latestReminder
+
+        require(store.continueReply(sessionId, stopped.id)) { "续写被拒" }
+        withTimeout(180_000) { store.awaitIdle() }
+        val resumed = store.session(sessionId)?.visibleMessages?.last() as? Message.Assistant
+            ?: error("续写后没有回复")
+        require(resumed.id == stopped.id) { "续写不该新建消息" }
+        require(resumed.status == ReplyStatus.DONE) {
+            "续写后状态=${resumed.status}，错误=${resumed.error?.json}"
+        }
+        require(resumed.text.length > before.length) {
+            "续写没有追加内容：${before.length} → ${resumed.text.length}"
+        }
+        require(resumed.text.startsWith(before)) { "续写把原文改掉了" }
+        require(resumed.blocks.size >= 2) { "续写应该是新块，实际 ${resumed.blocks.size} 个" }
+        require(resumed.latestReminder == reminder) {
+            "续写换了快照：$reminder → ${resumed.latestReminder}"
+        }
+
+        val written = ChatSession.from(repo.get(sessionId) ?: error("续写后读不回来"))
+        require((written.messages.last() as Message.Assistant).text == resumed.text) { "续写结果没落盘" }
+        store.renameSession(sessionId, CONTINUE_TITLE)
+        store.awaitIdle()
+        log(
+            "K9 续写：停在第 ${before.length} 字后接着写完（共 ${resumed.text.length} 字、" +
+                "${resumed.blocks.size} 个块），快照沿用原回复；Web 端应是一段连续正文",
+        )
     }
 
     /** 等到回复里出现第一个正文字符；用于「流已经真的开始了」再点停止。 */

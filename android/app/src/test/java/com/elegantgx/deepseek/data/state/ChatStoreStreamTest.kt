@@ -10,13 +10,9 @@ import com.elegantgx.deepseek.data.stream.Delta
 import com.elegantgx.deepseek.data.stream.StopReason
 import com.elegantgx.deepseek.data.stream.StreamEvent
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -255,7 +251,7 @@ class ChatStoreStreamTest {
         val store = newStore(
             fake,
             source,
-            settings = GenerationSettings(thinking = true, search = true, locale = "en-US"),
+            settings = settingsOf(GenerationSettings(thinking = true, search = true, locale = "en-US")),
         )
         store.init()
         store.newChat()
@@ -324,30 +320,4 @@ class ChatStoreStreamTest {
         store.awaitIdle()
         assertEquals(2, store.session(id)!!.visibleMessages.size, "被拒的提交不能留下半条消息")
     }
-
-    private fun textEvents(
-        vararg parts: String,
-        title: String? = null,
-        stop: StopReason = StopReason.END_TURN,
-    ): List<StreamEvent> {
-        val events = mutableListOf<StreamEvent>(
-            StreamEvent.BlockStart(0, ContentBlock.Text("", emptyList())),
-        )
-        parts.forEach { events += StreamEvent.BlockDelta(0, Delta.Text(it)) }
-        events += StreamEvent.BlockStop(0)
-        events += StreamEvent.MessageDelta(stop, null, null, title)
-        events += StreamEvent.MessageStop
-        return events
-    }
-
-    private suspend fun awaitCondition(predicate: () -> Boolean) {
-        withTimeout(5_000) {
-            while (!predicate()) {
-                delay(1)
-            }
-        }
-    }
-
-    private fun JsonObject.str(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull
 }

@@ -5,6 +5,9 @@ import com.elegantgx.deepseek.data.chat.ChatSummary
 import com.elegantgx.deepseek.data.chat.SessionDoc
 import com.elegantgx.deepseek.data.reply.GenerationSettings
 import com.elegantgx.deepseek.data.reply.ReplySource
+import com.elegantgx.deepseek.data.stream.ContentBlock
+import com.elegantgx.deepseek.data.stream.Delta
+import com.elegantgx.deepseek.data.stream.StopReason
 import com.elegantgx.deepseek.data.stream.StreamEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -12,12 +15,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /** 状态层测试共用的假后端与假流；时序闸门都做成 `CompletableDeferred`，由测试逐个放行。 */
@@ -117,15 +123,19 @@ internal class FakeReplySource : ReplySource {
 internal fun CoroutineScope.newStore(
     fake: ChatSessions,
     source: ReplySource = ReplySource { emptyFlow() },
-    settings: GenerationSettings = GenerationSettings(),
+    settings: MutableStateFlow<GenerationSettings> = MutableStateFlow(GenerationSettings()),
     ids: () -> String = { "id-${counter.incrementAndGet()}" },
 ): ChatStore = ChatStore(
     backend = fake,
     scope = this,
     replySource = source,
-    settings = kotlinx.coroutines.flow.MutableStateFlow(settings),
+    settings = settings,
     ids = ids,
 )
+
+/** 默认开关的一次性快照；测试中途要改开关就直接传 `MutableStateFlow`。 */
+internal fun settingsOf(value: GenerationSettings): MutableStateFlow<GenerationSettings> =
+    MutableStateFlow(value)
 
 private val counter = java.util.concurrent.atomic.AtomicInteger()
 
@@ -156,3 +166,47 @@ internal fun doc(
         put("rootMessageId", JsonNull)
     },
 )
+
+/**
+ * 线性会话（没有 `rootMessageId`）：老数据与 Web 建的部分会话都是这个形状。
+ * 注意别用 [doc]——它显式写 `rootMessageId: null`，那是「空的分支树」，可见路径会是空的。
+ */
+internal fun linearDoc(id: String, messages: List<JsonElement>, title: String = id): SessionDoc =
+    SessionDoc.from(
+        buildJsonObject {
+            put("id", id)
+            put("title", title)
+            put("createdAt", 1)
+            put("updatedAt", 1)
+            put("messages", JsonArray(messages))
+        },
+    )
+
+/** 回放一段最常见的流：一个文本块、若干增量、可选标题，正常结束。 */
+internal fun textEvents(
+    vararg parts: String,
+    title: String? = null,
+    stop: StopReason = StopReason.END_TURN,
+): List<StreamEvent> {
+    val events = mutableListOf<StreamEvent>(
+        StreamEvent.BlockStart(0, ContentBlock.Text("", emptyList())),
+    )
+    parts.forEach { events += StreamEvent.BlockDelta(0, Delta.Text(it)) }
+    events += StreamEvent.BlockStop(0)
+    events += StreamEvent.MessageDelta(stop, null, null, title)
+    events += StreamEvent.MessageStop
+    return events
+}
+
+/** 等到条件成立；流是异步的，断言前必须等它跑到。 */
+internal suspend fun awaitCondition(timeoutMs: Long = 5_000, predicate: () -> Boolean) {
+    withTimeout(timeoutMs) {
+        while (!predicate()) {
+            delay(1)
+        }
+    }
+}
+
+/** 读 JSON 里的字符串（`content` 可能是对象/数组，调用方自己保证类型）。 */
+internal fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
