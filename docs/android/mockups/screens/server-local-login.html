@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
-    <title>15 添加远程服务器（连接失败）</title>
+    <title>46 登录（本机）</title>
     <link rel="stylesheet" href="../mockup.css" />
   </head>
   <body>
@@ -11,6 +11,21 @@
       <defs>
         <symbol id="i-back" viewBox="0 0 24 24">
           <path d="M14.8 5.6 9.2 12l5.6 6.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+        </symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" stroke-width="1.9">
+            <circle cx="12" cy="12" r="8.7" />
+            <path d="M3.4 12h17.2M12 3.3c2.5 2.4 3.8 5.4 3.8 8.7s-1.3 6.3-3.8 8.7c-2.5-2.4-3.8-5.4-3.8-8.7s1.3-6.3 3.8-8.7z" />
+          </g>
+        </symbol>
+        <symbol id="i-server" viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" stroke-width="1.9">
+            <rect x="3.1" y="4.1" width="17.8" height="6.6" rx="2.1" />
+            <rect x="3.1" y="13.3" width="17.8" height="6.6" rx="2.1" />
+            <path d="M11.2 7.4h5.6M11.2 16.6h5.6" stroke-linecap="round" />
+            <circle cx="7.1" cy="7.4" r="1.05" fill="currentColor" stroke="none" />
+            <circle cx="7.1" cy="16.6" r="1.05" fill="currentColor" stroke="none" />
+          </g>
         </symbol>
         <symbol id="i-signal" viewBox="0 0 18 12">
           <rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor" />
@@ -30,7 +45,7 @@
       </defs>
     </svg>
 
-    <div class="phone settings-page">
+    <div class="phone login-page is-white">
       <div class="statusbar">
         <span>9:41</span>
         <span class="sb-icons">
@@ -40,33 +55,29 @@
         </span>
       </div>
 
-      <header class="settings-appbar">
+      <header class="auth-appbar">
         <button class="back-btn" aria-label="返回">
           <svg width="18" height="18"><use href="#i-back" /></svg>
         </button>
-        <h1 class="settings-title">远程</h1>
-        <span></span>
       </header>
 
-      <div class="form-content">
-        <div class="form-card">
-          <div class="field-label">服务器地址</div>
-          <div class="field is-error">
-            <span class="mono">https://chat.example.com</span>
-          </div>
-          <p class="field-hint">填完整地址，不要带 /api/v1</p>
-          <p class="field-hint is-danger">连不上这个地址，检查地址和网络。</p>
+      <div class="login-body">
+        <h1 class="auth-title">登录</h1>
+
+        <div class="login-server">
+          <svg class="login-server-icon" width="20" height="20"><use href="#i-server" /></svg>
+          <span class="login-server-name">内置后端</span>
+          <span class="login-server-status"><span class="dot"></span>已连接</span>
         </div>
 
-        <button class="btn btn-primary btn-block form-submit" type="button">测试连接</button>
-
-        <div class="settings-group">
-          <div class="settings-label">需要准备</div>
-          <div class="settings-card">
-            <div class="prep-row"><span class="dot"></span>一台部署好 chat-deepseek 的服务器</div>
-            <div class="prep-row"><span class="dot"></span>服务器上的用户名和密码</div>
-          </div>
+        <div class="login-fields">
+          <div class="login-field">owner</div>
+          <div class="login-field"><span class="pw">●●●●●●●●</span></div>
         </div>
+
+        <button class="btn btn-primary btn-block login-submit" type="button">登录并进入聊天</button>
+
+        <p class="login-note">用本机服务上的账户登录，登录后直接进入聊天。</p>
       </div>
     </div>
   </body>

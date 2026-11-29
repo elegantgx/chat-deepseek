@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=390, initial-scale=1, viewport-fit=cover" />
-    <title>14 添加远程服务器</title>
+    <title>45 远程服务器详情（连接失败）</title>
     <link rel="stylesheet" href="../mockup.css" />
   </head>
   <body>
@@ -11,6 +11,21 @@
       <defs>
         <symbol id="i-back" viewBox="0 0 24 24">
           <path d="M14.8 5.6 9.2 12l5.6 6.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+        </symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24">
+          <path d="M9.6 5.8 15.9 12l-6.3 6.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+        </symbol>
+        <symbol id="i-swap" viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 8.5h14.5M15 4.5l4 4-4 4" />
+            <path d="M20 15.5H5.5M9 11.5l-4 4 4 4" />
+          </g>
+        </symbol>
+        <symbol id="i-logout" viewBox="0 0 24 24">
+          <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 4H5.8A1.8 1.8 0 0 0 4 5.8v12.4A1.8 1.8 0 0 0 5.8 20h8.7" />
+            <path d="M12.5 12H21M17.5 8.5 21 12l-3.5 3.5" />
+          </g>
         </symbol>
         <symbol id="i-signal" viewBox="0 0 18 12">
           <rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor" />
@@ -48,24 +63,42 @@
         <span></span>
       </header>
 
-      <div class="form-content">
-        <div class="form-card">
-          <div class="field-label">服务器地址</div>
-          <div class="field">
-            <span class="mono">https://chat.example.com</span>
+      <div class="server-content">
+        <div class="status-card">
+          <div class="status-head">
+            <span class="status-dot is-failed"></span>
+            <span class="status-text">连接断开</span>
+            <span class="pill is-muted">远程</span>
           </div>
-          <p class="field-hint">填完整地址，不要带 /api/v1</p>
+
+          <div class="kv-list">
+            <div class="kv">
+              <span class="kv-label">地址</span>
+              <span class="kv-value">https://chat.example.com</span>
+            </div>
+            <div class="kv">
+              <span class="kv-label">账户</span>
+              <span class="kv-value is-text">owner</span>
+            </div>
+          </div>
+
+          <div class="status-actions">
+            <button class="btn btn-primary" type="button">重连</button>
+          </div>
         </div>
 
-        <button class="btn btn-primary btn-block form-submit" type="button">测试连接</button>
+        <p class="loop-note is-danger">连不上这台服务器，检查网络后重试。</p>
 
-        <div class="settings-group">
-          <div class="settings-label">需要准备</div>
-          <div class="settings-card">
-            <div class="prep-row"><span class="dot"></span>一台部署好 chat-deepseek 的服务器</div>
-            <div class="prep-row"><span class="dot"></span>服务器上的用户名和密码</div>
+        <div class="settings-card is-standalone">
+          <div class="settings-row">
+            <span class="s-icon"><svg width="22" height="22"><use href="#i-swap" /></svg></span>
+            <span class="s-main">切换或添加服务器</span>
+            <svg class="s-chevron"><use href="#i-chevron" /></svg>
           </div>
         </div>
+
+        <p class="loop-note">远程服务器需要自行部署和维护。</p>
+
       </div>
     </div>
   </body>
