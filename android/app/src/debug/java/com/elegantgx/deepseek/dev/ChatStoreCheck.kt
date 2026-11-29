@@ -7,6 +7,9 @@ import com.elegantgx.deepseek.data.auth.SessionManager
 import com.elegantgx.deepseek.data.auth.StoredCookies
 import com.elegantgx.deepseek.data.chat.ChatRepository
 import com.elegantgx.deepseek.data.chat.SessionDoc
+import com.elegantgx.deepseek.data.files.DirLocalFiles
+import com.elegantgx.deepseek.data.files.FileUploader
+import com.elegantgx.deepseek.data.files.OutgoingFile
 import com.elegantgx.deepseek.data.crypto.SecretBox
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.ChatSession
@@ -30,7 +33,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import android.graphics.Bitmap
+import android.graphics.Color
 import okhttp3.OkHttpClient
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -46,7 +52,8 @@ import java.util.concurrent.TimeUnit
  * - K6（可选）：在同一会话上真做一次重新生成，留下两个版本，Web 端应能切回第一版；
  * - K7（可选）：另起一条会话编辑首条提问，旧问答整棵留着，Web 端应能切回原始提问；
  * - K8（可选）：在同一会话上来回切换版本，两个方向都要对得上；
- * - K9（可选）：另起一条会话「说一半停掉 → 续写」，新内容要接在原正文之后。
+ * - K9（可选）：另起一条会话「说一半停掉 → 续写」，新内容要接在原正文之后；
+ * - K10（可选）：现画一张 PNG 走真实上传，带上 image 块发出去，服务端要能存原件。
  */
 internal object ChatStoreCheck {
 
@@ -57,6 +64,7 @@ internal object ChatStoreCheck {
     private const val REMOTE_TITLE = "Android 自检-远程收发"
     private const val EDIT_TITLE = "Android 自检-编辑提问"
     private const val CONTINUE_TITLE = "Android 自检-续写"
+    private const val UPLOAD_TITLE = "Android 自检-附件"
 
     fun run(
         filesDir: File,
@@ -89,6 +97,8 @@ internal object ChatStoreCheck {
                     replySource = ReplySource(api::streamMessage),
                     settings = settings,
                     ids = { UUID.randomUUID().toString() },
+                    uploads = FileUploader(api::uploadFile),
+                    localFiles = DirLocalFiles(File(filesDir, "files/attachments")),
                 )
                 val now = System.currentTimeMillis()
                 val id = "store-" + UUID.randomUUID().toString()
@@ -157,7 +167,7 @@ internal object ChatStoreCheck {
                 log("J5 删除：读回 404，列表已移除")
 
                 sendLocally(store, settings, repo, log)
-                sendRemotely(http, log)
+                sendRemotely(http, filesDir, log)
                 log("状态层检查通过")
             }
         } catch (e: Throwable) {
@@ -242,7 +252,7 @@ internal object ChatStoreCheck {
      * 本机服务只监听回环，PC 的浏览器连不上；要证明「Android 写的会话 Web 能原样打开」，
      * 只能写远程账号。下次自检按固定标题清上一轮，不需要人工收拾。
      */
-    private suspend fun sendRemotely(http: OkHttpClient, log: (String) -> Unit) {
+    private suspend fun sendRemotely(http: OkHttpClient, filesDir: File, log: (String) -> Unit) {
         val origin = BuildConfig.VERIFY_REMOTE_ORIGIN.trim().trimEnd('/')
         val user = BuildConfig.VERIFY_REMOTE_USER
         val password = BuildConfig.VERIFY_REMOTE_PASS
@@ -266,7 +276,7 @@ internal object ChatStoreCheck {
         val repo = ChatRepository(api)
 
         // 清上一轮留下的同名会话，避免自检越跑越多。
-        val titles = setOf(REMOTE_TITLE, EDIT_TITLE, CONTINUE_TITLE)
+        val titles = setOf(REMOTE_TITLE, EDIT_TITLE, CONTINUE_TITLE, UPLOAD_TITLE)
         for (stale in repo.list().filter { it.title in titles }) {
             runCatching { repo.delete(stale.id) }
         }
@@ -278,6 +288,8 @@ internal object ChatStoreCheck {
                 replySource = ReplySource(api::streamMessage),
                 settings = MutableStateFlow(GenerationSettings(locale = "zh-CN")),
                 ids = { UUID.randomUUID().toString() },
+                uploads = FileUploader(api::uploadFile),
+                localFiles = DirLocalFiles(File(filesDir, "files/attachments")),
             )
             store.init()
             store.newChat()
@@ -333,6 +345,7 @@ internal object ChatStoreCheck {
             )
             editRemotely(store, repo, log)
             continueRemotely(store, repo, log)
+            uploadRemotely(store, repo, api, log)
         }
     }
 
@@ -472,6 +485,69 @@ internal object ChatStoreCheck {
             "K9 续写：停在第 ${before.length} 字后接着写完（共 ${resumed.text.length} 字、" +
                 "${resumed.blocks.size} 个块），快照沿用原回复；Web 端应是一段连续正文",
         )
+    }
+
+    /**
+     * K10：附件。现画一张 PNG（不依赖设备上的任何文件），走真实 `POST /api/v1/files`，
+     * 再带 image 块发出去。断言：上传拿到 id、消息里 serverId 写回并落盘、原件能下载、
+     * 模型真的看到了图（回答里出现颜色）。
+     */
+    private suspend fun uploadRemotely(
+        store: ChatStore,
+        repo: ChatRepository,
+        api: ApiClient,
+        log: (String) -> Unit,
+    ) {
+        val bytes = pngBytes()
+        val fileId = "android-check-" + UUID.randomUUID().toString()
+        store.newChat()
+        require(
+            store.sendMessage(
+                "这张图是什么颜色？只回答颜色",
+                listOf(OutgoingFile(fileId, "自检.png", isImage = true, mimeType = "image/png", bytes = bytes)),
+            ),
+        ) { "带附件的发送被拒" }
+        val sessionId = store.state.value.activeId ?: error("附件会话没有当前会话")
+        withTimeout(180_000) { store.awaitIdle() }
+
+        val session = store.session(sessionId) ?: error("附件会话不在缓存")
+        val question = session.visibleMessages[0] as? Message.User ?: error("第一条不是提问")
+        require(question.files.size == 1) { "提问里应带 1 个附件，实际 ${question.files.size}" }
+        val serverId = question.files[0].serverId
+        require(!serverId.isNullOrBlank()) { "上传后没有写回 serverId" }
+        require(question.files[0].imageSizeChecked == true) { "上传成功的图片应标记已检查" }
+        val reply = session.visibleMessages[1] as? Message.Assistant ?: error("没有回答")
+        require(reply.status == ReplyStatus.DONE) {
+            "附件轮次状态=${reply.status}，错误=${reply.error?.json}"
+        }
+        require(reply.text.isNotBlank()) { "附件轮次没有正文" }
+
+        // 服务端那份：serverId 落盘 + 原件真的在（能读到元数据）。
+        val written = ChatSession.from(repo.get(sessionId) ?: error("附件会话读不回来"))
+        val writtenQuestion = written.visibleMessages[0] as Message.User
+        require(writtenQuestion.files[0].serverId == serverId) { "附件 serverId 没落盘" }
+        // 原件接口回的是字节，不是 JSON 信封：直接比对内容，顺便证明「不是只有元数据」。
+        val download = api.downloadFile(serverId)
+        require(download.contentEquals(bytes)) {
+            "原件内容与上传的不一致：上传 ${bytes.size} 字节，下载 ${download.size} 字节"
+        }
+
+        store.renameSession(sessionId, UPLOAD_TITLE)
+        store.awaitIdle()
+        log(
+            "K10 附件上传：${bytes.size} 字节 PNG 上传成功（id=$serverId），" +
+                "原件可下载，回答「${reply.text.take(20)}」；Web 端应能看到图片",
+        )
+    }
+
+    /** 现画一张纯色 PNG：不依赖设备里已有的文件，也避免 1x1 被上游当坏图。 */
+    private fun pngBytes(): ByteArray {
+        val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.rgb(32, 120, 200))
+        val output = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+        bitmap.recycle()
+        return output.toByteArray()
     }
 
     /** 等到回复里出现第一个正文字符；用于「流已经真的开始了」再点停止。 */

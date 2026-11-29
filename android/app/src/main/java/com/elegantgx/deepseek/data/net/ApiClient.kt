@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.data.net
 
+import com.elegantgx.deepseek.data.files.UploadRequest
 import com.elegantgx.deepseek.data.profile.ProfileStore
 import com.elegantgx.deepseek.data.stream.StreamClient
 import com.elegantgx.deepseek.data.stream.StreamEvent
@@ -18,6 +19,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -82,10 +85,29 @@ class ApiClient(
         // 流式是 POST，同样要 CSRF；刚恢复登录态的客户端手里还没有 token，先取。
         ensureCsrf()
         val payload = JsonObject(body + ("stream" to JsonPrimitive(true)))
-        val request = buildRequest("POST", "/api/v1/stream", payload).newBuilder()
+        val request = buildRequest("POST", "/api/v1/stream", requestBody("POST", payload)).newBuilder()
             .header("Accept", "text/event-stream")
             .build()
         emitAll(StreamClient(client, json).stream(request))
+    }
+
+    /**
+     * 上传一个附件（`POST /api/v1/files`）：multipart 字段与服务端 handler 一一对应。
+     *
+     * 服务端用请求里的 `id` 保存原件（`internal/server/files.go`），所以返回的 id 与本地附件 id
+     * 相同；万一响应里没有 id，就沿用手上这个——消息里的附件 id 必须与原件对得上，不能留空。
+     */
+    suspend fun uploadFile(file: UploadRequest): String {
+        val media = runCatching { file.mimeType.toMediaTypeOrNull() }.getOrNull()
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("id", file.id)
+            .apply { file.purpose?.let { addFormDataPart("purpose", it) } }
+            .addFormDataPart("isImage", file.isImage.toString())
+            .addFormDataPart("file", file.name, file.bytes.toRequestBody(media))
+            .build()
+        val response = send("POST", "/api/v1/files", body)
+        return response["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: file.id
     }
 
     /** 登出失败（比如离线）不应该把用户卡住：本地凭据由调用方清。 */
@@ -112,6 +134,20 @@ class ApiClient(
         body: JsonObject? = null,
         allowCsrfRetry: Boolean = true,
         needsCsrf: Boolean = true,
+    ): JsonObject = send(method, path, requestBody(method, body), allowCsrfRetry, needsCsrf)
+
+    /**
+     * 真正的传输：CSRF、Cookie、错误归一、403 重取一次。
+     *
+     * body 传现成的 [RequestBody]，因为附件是 multipart、JSON 接口是字符串——两者只在这里汇合，
+     * 重试时会把同一个 body 再发一次（内存里的字节可重读）。
+     */
+    private suspend fun send(
+        method: String,
+        path: String,
+        body: RequestBody?,
+        allowCsrfRetry: Boolean = true,
+        needsCsrf: Boolean = true,
     ): JsonObject = withContext(Dispatchers.IO) {
         if (needsCsrf && isMutating(method)) {
             ensureCsrf()
@@ -135,17 +171,53 @@ class ApiClient(
             return@withContext if (text.isBlank()) JsonObject(emptyMap()) else parseObject(text)
         }
 
+        val error = errorOf(code, text)
+
+        // 会话被服务端重建后，内存里的 CSRF 立刻作废。重取一次再试，且只重试一次。
+        if (code == 403 && allowCsrfRetry && error.code == "invalid_csrf") {
+            refreshCsrf()
+            return@withContext send(method, path, body, allowCsrfRetry = false, needsCsrf = needsCsrf)
+        }
+
+        throw error
+    }
+
+    /**
+     * 下载附件原件（`GET /api/v1/files/<id>`）。这个接口回的是**字节**而不是 JSON 信封，
+     * 所以不能走 [send]——拿图片字节去反序列化会得到「响应不是 JSON 对象」。
+     * 失败时错误体仍是 JSON 信封，按同一套规则归一。
+     */
+    suspend fun downloadFile(id: String): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(target.baseUrl + "/api/v1/files/" + id)
+            .header("Accept", "*/*")
+            .get()
+            .build()
+        val response = try {
+            client.newCall(request).execute()
+        } catch (e: IOException) {
+            throw ApiException.network(e)
+        }
+        val code: Int
+        val bytes: ByteArray
+        try {
+            code = response.code
+            bytes = response.body?.bytes() ?: ByteArray(0)
+        } finally {
+            response.close()
+        }
+        if (code in 200..299) {
+            return@withContext bytes
+        }
+        throw errorOf(code, bytes.toString(Charsets.UTF_8))
+    }
+
+    /** 把服务端的 `{"error":{code,message}}` 信封翻成 [ApiException]；读不懂就带上状态码。 */
+    private fun errorOf(code: Int, text: String): ApiException {
         val error = runCatching { parseObject(text)["error"]?.jsonObject }.getOrNull()
         val errorCode = error?.get("code")?.jsonPrimitive?.contentOrNull.orEmpty()
         val message = error?.get("message")?.jsonPrimitive?.contentOrNull.orEmpty()
-
-        // 会话被服务端重建后，内存里的 CSRF 立刻作废。重取一次再试，且只重试一次。
-        if (code == 403 && allowCsrfRetry && errorCode == "invalid_csrf") {
-            refreshCsrf()
-            return@withContext execute(method, path, body, allowCsrfRetry = false, needsCsrf = needsCsrf)
-        }
-
-        throw ApiException(status = code, code = errorCode, message = message.ifEmpty { "HTTP $code" })
+        return ApiException(status = code, code = errorCode, message = message.ifEmpty { "HTTP $code" })
     }
 
     /**
@@ -170,7 +242,7 @@ class ApiClient(
     private fun isMutating(method: String): Boolean =
         method == "POST" || method == "PUT" || method == "PATCH" || method == "DELETE"
 
-    private fun buildRequest(method: String, path: String, body: JsonObject?): Request =
+    private fun buildRequest(method: String, path: String, body: RequestBody?): Request =
         Request.Builder()
             .url(target.baseUrl + path)
             .header("Accept", "application/json")
@@ -181,7 +253,7 @@ class ApiClient(
                     header("X-CSRF-Token", token)
                 }
             }
-            .method(method, requestBody(method, body))
+            .method(method, body)
             .build()
 
     /**

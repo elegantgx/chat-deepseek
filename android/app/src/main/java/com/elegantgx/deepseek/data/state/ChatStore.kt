@@ -2,17 +2,27 @@ package com.elegantgx.deepseek.data.state
 
 import com.elegantgx.deepseek.data.chat.ChatSessions
 import com.elegantgx.deepseek.data.chat.ChatSummary
+import com.elegantgx.deepseek.data.files.FileUploader
+import com.elegantgx.deepseek.data.files.LocalFiles
+import com.elegantgx.deepseek.data.files.OutgoingFile
+import com.elegantgx.deepseek.data.files.UploadRequest
+import com.elegantgx.deepseek.data.files.uploadPurpose
+import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.model.ReplyError
 import com.elegantgx.deepseek.data.model.ReplyStatus
 import com.elegantgx.deepseek.data.net.ApiException
+import com.elegantgx.deepseek.data.net.extractFileIds
+import com.elegantgx.deepseek.data.net.fileErrorCode
+import com.elegantgx.deepseek.data.net.isRetryableUploadError
 import com.elegantgx.deepseek.data.reply.GenerationSettings
 import com.elegantgx.deepseek.data.reply.LatestReminder
 import com.elegantgx.deepseek.data.reply.MODEL
 import com.elegantgx.deepseek.data.reply.ReplySource
 import com.elegantgx.deepseek.data.reply.applyEvent
 import com.elegantgx.deepseek.data.reply.canContinueReply
+import com.elegantgx.deepseek.data.reply.contextRounds
 import com.elegantgx.deepseek.data.reply.generationBody
 import com.elegantgx.deepseek.data.reply.settleReply
 import com.elegantgx.deepseek.data.reply.toRequestMessages
@@ -21,6 +31,10 @@ import com.elegantgx.deepseek.data.stream.StreamEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +80,10 @@ class ChatStore(
     private val settings: StateFlow<GenerationSettings> = MutableStateFlow(GenerationSettings()),
     /** 消息与会话 id 的生成器；测试固定它才能断言顺序。 */
     private val ids: () -> String = { UUID.randomUUID().toString() },
+    /** 附件上传；生产实现是 `ApiClient::uploadFile`。 */
+    private val uploads: FileUploader,
+    /** 待补传的原件（对标网页端的 IndexedDB）；导入的、只有元数据的附件不在这里。 */
+    private val localFiles: LocalFiles,
 ) {
 
     /** 保留最近打开的详情；当前会话与尚未成功保存、正在删除的会话不淘汰。 */
@@ -93,6 +111,9 @@ class ChatStore(
 
     /** 同一会话合并并发读取。 */
     private val loads = ConcurrentHashMap<String, Job>()
+
+    /** 刚选中、还没来得及落盘的原件；[ensureServerId] 会先存一份再上传。 */
+    private val pendingSources = ConcurrentHashMap<String, ByteArray>()
 
     fun session(id: String): ChatSession? = mutable.value.sessionCache[id]
 
@@ -143,9 +164,10 @@ class ChatStore(
      * 返回 false 表示这次提交没有发生：未加载完、会话正被删除或正在生成、内容为空。
      * 与 Web 一样**不排队**——草稿在界面手里，提交失败时文字还在输入框里。
      */
-    fun sendMessage(text: String): Boolean {
+    fun sendMessage(text: String, files: List<OutgoingFile> = emptyList()): Boolean {
         val content = text.trim()
-        if (content.isEmpty() || !mutable.value.ready) {
+        // 只有附件、没有文字的提问是合法的（网页端同样允许），所以空文本只在没有附件时拒绝。
+        if ((content.isEmpty() && files.isEmpty()) || !mutable.value.ready) {
             return false
         }
         val target = mutable.value.activeId
@@ -163,7 +185,26 @@ class ChatStore(
         val sessionId = target ?: createSession(now)
         val current = mutable.value.sessionCache[sessionId] ?: return false
         val history = current.visibleMessages
-        val question = Message.user(ids(), content, now)
+        for (file in files) {
+            pendingSources[file.id] = file.bytes
+        }
+        val question = Message.user(
+            id = ids(),
+            content = content,
+            createdAt = now,
+            // 与 `store.ts` 一致：草稿阶段已经按尺寸限制检查过图片，这里直接标 true。
+            files = files.map { file ->
+                Attachment.of(
+                    id = file.id,
+                    serverId = null,
+                    name = file.name,
+                    size = file.size,
+                    isImage = file.isImage,
+                    mimeType = file.mimeType,
+                    imageSizeChecked = file.isImage,
+                )
+            },
+        )
         val reply = createReply(now)
         updateSession(sessionId) { session ->
             session.appendBranch(history.lastOrNull()?.id, listOf(question, reply)).withUpdatedAt(now)
@@ -499,6 +540,7 @@ class ChatStore(
         val handle = StreamHandle()
         // 标题只在会话还没有标题时请求；用户一改名就作废（见 [renameSession]）。
         handle.autoTitle = mutable.value.sessionCache[sessionId]?.title.isNullOrEmpty()
+        val request = StreamRequest(history, question, prefix)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             handle.started = true
             var reply = initial
@@ -508,51 +550,99 @@ class ChatStore(
                     reply = settleReply(reply, ReplyStatus.STOPPED, clock())
                     return@launch
                 }
-                val config = settings.value
-                // 续写沿用原回答的快照：它们属于同一轮对话；其它路径每轮各取一次。
-                val reminder = if (prefix != null) {
-                    prefix.latestReminder
-                } else {
-                    LatestReminder.create(config.locale, Instant.ofEpochMilli(clock()))
-                }
-                reply = reply.withLatestReminder(reminder)
-                updateReply(sessionId, reply)
-                persist(sessionId)
-                val body = generationBody(
-                    messages = toRequestMessages(
-                        history = history,
-                        question = question,
-                        prefix = prefix,
-                        thinking = initial.thinking ?: false,
-                        latestReminder = reminder,
-                    ),
-                    thinking = initial.thinking ?: false,
-                    search = initial.search ?: false,
-                    title = handle.autoTitle,
-                    model = initial.model ?: MODEL,
-                )
-                val blockIndexes = HashMap<Int, Int>()
-                replySource.stream(body).collect { event ->
-                    if (event is StreamEvent.MessageDelta) {
-                        takeTitle(sessionId, handle, event)
+                var attempt = 0
+                while (true) {
+                    // 附件补齐前失败算「上传失败」：请求还没发出去，与「回答失败」不是一回事。
+                    var preparing = true
+                    // 已经收到内容块后不再自动重发：重发会让用户看到两段拼接的回答。
+                    var receivedContent = false
+                    try {
+                        val prepared = prepareFiles(sessionId, request)
+                        preparing = false
+                        val config = settings.value
+                        // 续写沿用原回答的快照（同一轮对话）；其它路径每轮各取一次。
+                        val reminder = if (prepared.prefix != null) {
+                            prepared.prefix.latestReminder
+                        } else {
+                            LatestReminder.create(config.locale, Instant.ofEpochMilli(clock()))
+                        }
+                        reply = reply.withLatestReminder(reminder)
+                        updateReply(sessionId, reply)
+                        persist(sessionId)
+                        val body = generationBody(
+                            messages = toRequestMessages(
+                                history = prepared.history,
+                                question = prepared.question,
+                                prefix = prepared.prefix,
+                                thinking = initial.thinking ?: false,
+                                latestReminder = reminder,
+                            ),
+                            thinking = initial.thinking ?: false,
+                            search = initial.search ?: false,
+                            title = handle.autoTitle,
+                            model = initial.model ?: MODEL,
+                        )
+                        val blockIndexes = HashMap<Int, Int>()
+                        replySource.stream(body).collect { event ->
+                            if (event is StreamEvent.BlockStart) {
+                                receivedContent = true
+                            }
+                            if (event is StreamEvent.MessageDelta) {
+                                takeTitle(sessionId, handle, event)
+                            }
+                            reply = applyEvent(reply, event, clock(), blockIndexes)
+                            updateReply(sessionId, reply)
+                        }
+                        reply = settleReply(reply, ReplyStatus.DONE, clock())
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ApiException) {
+                        if (handle.stopped) {
+                            reply = settleReply(reply, ReplyStatus.STOPPED, clock())
+                            break
+                        }
+                        if (preparing) {
+                            reply = settleReply(reply, ReplyStatus.ERROR, clock(), uploadErrorOf(e))
+                            break
+                        }
+                        // 附件 file_id 失效（上游 400）：清掉 serverId，退避后重发，最多两次。
+                        if (
+                            attempt < FILE_RETRY_LIMIT &&
+                            !receivedContent &&
+                            reuploadInvalidatedFiles(sessionId, request, e)
+                        ) {
+                            delay(FILE_RETRY_BASE_DELAY * (1L shl attempt))
+                            attempt += 1
+                            continue
+                        }
+                        // 已经收到 message_delta 的结束原因、只差结尾的 message_stop：按正常结束处理。
+                        reply = if (e.code == INTERRUPTED && reply.stopReason != null) {
+                            settleReply(reply, ReplyStatus.DONE, clock())
+                        } else {
+                            settleReply(reply, ReplyStatus.ERROR, clock(), errorOf(e))
+                        }
+                        break
+                    } catch (e: Throwable) {
+                        reply = if (preparing) {
+                            settleReply(reply, ReplyStatus.ERROR, clock(), uploadErrorOf(e))
+                        } else {
+                            settleReply(
+                                reply,
+                                ReplyStatus.ERROR,
+                                clock(),
+                                ReplyError.of("protocol", e.message ?: e.javaClass.simpleName),
+                            )
+                        }
+                        break
                     }
-                    reply = applyEvent(reply, event, clock(), blockIndexes)
-                    updateReply(sessionId, reply)
                 }
-                reply = settleReply(reply, ReplyStatus.DONE, clock())
             } catch (e: CancellationException) {
                 // 作用域整体退出（进程结束）时不要写成 stopped：下次打开由 settleInterrupted 收尾。
                 if (!handle.stopped) {
                     throw e
                 }
                 reply = settleReply(reply, ReplyStatus.STOPPED, clock())
-            } catch (e: ApiException) {
-                // 已经收到 message_delta 的结束原因、只差结尾的 message_stop：按正常结束处理。
-                reply = if (e.code == INTERRUPTED && reply.stopReason != null) {
-                    settleReply(reply, ReplyStatus.DONE, clock())
-                } else {
-                    settleReply(reply, ReplyStatus.ERROR, clock(), errorOf(e))
-                }
             } catch (e: Throwable) {
                 reply = settleReply(
                     reply,
@@ -574,6 +664,233 @@ class ChatStore(
         mutable.update { it.copy(streaming = it.streaming + sessionId) }
         job.start()
     }
+
+    /** 一次生成请求的快照；附件重传前会用它从会话里重新取最新消息（见 [refreshRequest]）。 */
+    private class StreamRequest(
+        val history: List<Message>,
+        val question: Message.User,
+        val prefix: Message.Assistant?,
+    )
+
+    /**
+     * 发送前补齐附件的 serverId（`store.ts` 的 `prepareFiles`）。
+     *
+     * - 本轮提问的附件**并行**补齐，任一失败整体失败；已经成功的照常写回，用户点重试时直接复用；
+     * - 历史轮次（只有进入上下文的那些）里没有 serverId 的附件逐张补传，失败静默跳过——
+     *   它们多半是导入的历史，本地没有原件，补不上就不进本次请求；
+     * - 最后从会话里重新取一遍消息，保证请求里带的是补齐后的 serverId。
+     */
+    private suspend fun prepareFiles(sessionId: String, request: StreamRequest): StreamRequest {
+        val current = refreshRequest(sessionId, request)
+        val serverIds = LinkedHashMap<String, String>()
+        val failures = ArrayList<Throwable>()
+        val results = coroutineScope {
+            current.question.files.map { file ->
+                async { runCatching { ensureServerId(file) } }
+            }.awaitAll()
+        }
+        results.forEachIndexed { index, result ->
+            val file = current.question.files[index]
+            result.onSuccess { serverId ->
+                if (serverId != null && serverId != file.serverId) {
+                    serverIds[file.id] = serverId
+                }
+            }
+            result.onFailure { failures += it }
+        }
+        if (serverIds.isNotEmpty()) {
+            saveServerIds(sessionId, serverIds)
+        }
+        failures.firstOrNull()?.let { throw it }
+
+        val pending = LinkedHashMap<String, Attachment>()
+        for ((user, _) in contextRounds(current.history).asReversed()) {
+            for (file in user.files) {
+                if (file.serverId == null && !serverIds.containsKey(file.id)) {
+                    pending.putIfAbsent(file.id, file)
+                }
+            }
+        }
+        for (file in pending.values) {
+            runCatching { ensureServerId(file) }.onSuccess { serverId ->
+                if (serverId != null) {
+                    serverIds[file.id] = serverId
+                    saveServerIds(sessionId, mapOf(file.id to serverId))
+                }
+            }
+        }
+        return refreshRequest(sessionId, current)
+    }
+
+    /**
+     * 用会话里的最新消息替换请求快照：重传前会清掉失效的 serverId，
+     * 不刷新的话快照里还是旧 id，补传会直接复用它。
+     */
+    private fun refreshRequest(sessionId: String, request: StreamRequest): StreamRequest {
+        val session = mutable.value.sessionCache[sessionId] ?: return request
+        val byId = session.messages.associateBy { it.id }
+        fun <T : Message> pick(message: T): T = (byId[message.id] as? T) ?: message
+        return StreamRequest(
+            history = request.history.map { pick(it) },
+            question = pick(request.question),
+            prefix = request.prefix,
+        )
+    }
+
+    /**
+     * 附件的服务端 id：已有直接用；内存里刚选中的原件先落一份再上传；
+     * 本地也没有原件（导入的文档附件只有元数据）返回 null，该附件只展示、不进入请求。
+     */
+    private suspend fun ensureServerId(file: Attachment): String? {
+        file.serverId?.let { return it }
+        val inMemory = pendingSources[file.id]
+        if (inMemory != null) {
+            localFiles.save(file.id, inMemory)
+            pendingSources.remove(file.id)
+        }
+        val bytes = inMemory ?: localFiles.load(file.id) ?: return null
+        return uploads.upload(
+            UploadRequest(
+                id = file.id,
+                name = file.name,
+                isImage = file.isImage,
+                mimeType = file.mimeType,
+                purpose = uploadPurpose(file.name, file.isImage),
+                bytes = bytes,
+            ),
+        )
+    }
+
+    /**
+     * 把 serverId 写回所有引用同一附件的消息；传 null 表示清除（失效重传用）。
+     * `imageSizeChecked` 跟着有效 id 走：只有上传成功、且确实是图片，才算检查过。
+     */
+    private fun saveServerIds(sessionId: String, serverIds: Map<String, String?>) {
+        if (serverIds.isEmpty()) {
+            return
+        }
+        updateSession(sessionId) { session ->
+            session.withMessages(
+                session.messages.map { message ->
+                    if (message !is Message.User || message.files.none { it.id in serverIds }) {
+                        message
+                    } else {
+                        message.withFiles(
+                            message.files.map { file ->
+                                if (file.id !in serverIds) {
+                                    file
+                                } else {
+                                    val serverId = serverIds.getValue(file.id)
+                                    file
+                                        .withServerId(serverId)
+                                        .withImageSizeChecked(file.isImage && serverId != null)
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        persist(sessionId)
+    }
+
+    /** 本次请求实际会用到的服务端 file_id。 */
+    private fun collectServerFileIds(request: StreamRequest): Set<String> {
+        val ids = LinkedHashSet<String>()
+        request.question.files.forEach { file -> file.serverId?.let(ids::add) }
+        for ((user, _) in contextRounds(request.history)) {
+            user.files.forEach { file -> file.serverId?.let(ids::add) }
+        }
+        return ids
+    }
+
+    /**
+     * 服务端判定 file_id 失效时，清掉对应附件的 serverId，下一次补齐会重新上传。
+     *
+     * 报错里点名了 file_id 就只重置这些；没点名（代理模式下点名的是上游 id，匹配不到本地附件）
+     * 就退化为重置本次请求用到的全部附件。返回 true 表示值得重发一次。
+     */
+    private fun reuploadInvalidatedFiles(
+        sessionId: String,
+        request: StreamRequest,
+        error: Throwable,
+    ): Boolean {
+        val api = error as? ApiException ?: return false
+        if (fileErrorCode(api) == null) {
+            return false
+        }
+        val mentioned = extractFileIds(api.message.orEmpty())
+        // 重试时原始快照里还是上一轮已被清掉的 serverId，先换成会话里的最新消息。
+        val current = refreshRequest(sessionId, request)
+        val requested = collectServerFileIds(current)
+        val mentionedLocal = mentioned.filter { it in requested }.toSet()
+        val targets = if (mentionedLocal.isNotEmpty()) mentionedLocal else requested
+        val session = mutable.value.sessionCache[sessionId] ?: return false
+        if (targets.isEmpty()) {
+            return false
+        }
+        var changed = false
+        val messages = session.messages.map { message ->
+            if (message !is Message.User) {
+                return@map message
+            }
+            var touched = false
+            val files = message.files.map { file ->
+                val serverId = file.serverId
+                if (serverId == null || serverId !in targets) {
+                    file
+                } else {
+                    touched = true
+                    file.withServerId(null)
+                }
+            }
+            if (touched) {
+                changed = true
+                message.withFiles(files)
+            } else {
+                message
+            }
+        }
+        if (!changed) {
+            return false
+        }
+        updateSession(sessionId) { it.withMessages(messages) }
+        persist(sessionId)
+        return true
+    }
+
+    /**
+     * 上传失败后重试（`retryUpload`）：保留原回答的位置，重新补传附件并请求。
+     * 只有 `kind == "upload"` 的失败才给这个入口，其它错误重试也是同样结果。
+     */
+    fun retryUpload(sessionId: String, messageId: String): Boolean {
+        if (sessionId in deleting || streams.containsKey(sessionId)) {
+            return false
+        }
+        val session = mutable.value.sessionCache[sessionId] ?: return false
+        val path = session.visibleMessages
+        val index = path.indexOfFirst { it.id == messageId }
+        if (index < 1) {
+            return false
+        }
+        val question = path[index - 1] as? Message.User ?: return false
+        val previous = path[index] as? Message.Assistant ?: return false
+        if (previous.error?.kind != UPLOAD) {
+            return false
+        }
+        val reply = previous.withStatus(ReplyStatus.PENDING).withError(null)
+        updateReply(sessionId, reply)
+        persist(sessionId)
+        startStream(sessionId, reply, path.subList(0, index - 1), question)
+        return true
+    }
+
+    /** 上传失败的归类：与 Web 一致，文案留空（界面显示「上传失败」），只记能否重试。 */
+    private fun uploadErrorOf(error: Throwable): ReplyError = ReplyError.of(
+        kind = UPLOAD,
+        message = "",
+        retryable = (error as? ApiException)?.let(::isRetryableUploadError) ?: true,
+    )
 
     /**
      * 自动标题：只在会话还没有标题、用户没改名、服务端正常结束时采用第一个非空标题。
@@ -709,6 +1026,15 @@ class ChatStore(
 
         /** 流在 `message_stop` 之前断开的传输层错误码（`ApiClient` 的约定）。 */
         const val INTERRUPTED = "interrupted"
+
+        /** 附件失效后自动重发的次数上限（`store.ts` 的 `FILE_RETRY_LIMIT`）。 */
+        const val FILE_RETRY_LIMIT = 2
+
+        /** 第一次重发前等 1s，之后翻倍（`FILE_RETRY_BASE_DELAY`）。 */
+        const val FILE_RETRY_BASE_DELAY = 1000L
+
+        /** 上传失败的错误类型。 */
+        const val UPLOAD = "upload"
     }
 
     /** 一条生成流的把手：`stopped` 由 [stopReply] 立旗，`autoTitle` 由手动改名作废。 */

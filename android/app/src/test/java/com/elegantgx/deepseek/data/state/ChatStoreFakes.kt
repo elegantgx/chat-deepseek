@@ -1,6 +1,9 @@
 package com.elegantgx.deepseek.data.state
 
 import com.elegantgx.deepseek.data.chat.ChatSessions
+import com.elegantgx.deepseek.data.files.FileUploader
+import com.elegantgx.deepseek.data.files.LocalFiles
+import com.elegantgx.deepseek.data.files.UploadRequest
 import com.elegantgx.deepseek.data.chat.ChatSummary
 import com.elegantgx.deepseek.data.chat.SessionDoc
 import com.elegantgx.deepseek.data.reply.GenerationSettings
@@ -111,9 +114,13 @@ internal class FakeReplySource : ReplySource {
     /** 事件发完后挂住不结束：用来测停止与删除。 */
     var hold: CompletableDeferred<Unit>? = null
 
+    /** 按请求顺序各抛一个错（先于事件抛出）；用完即弃，用来模拟「第一发失败、重发成功」。 */
+    val queue = mutableListOf<Throwable>()
+
     override fun stream(body: JsonObject): Flow<StreamEvent> = flow {
         bodies += body
         startGate?.await()
+        queue.removeFirstOrNull()?.let { throw it }
         events.forEach { emit(it) }
         hold?.await()
         failure?.let { throw it }
@@ -125,13 +132,49 @@ internal fun CoroutineScope.newStore(
     source: ReplySource = ReplySource { emptyFlow() },
     settings: MutableStateFlow<GenerationSettings> = MutableStateFlow(GenerationSettings()),
     ids: () -> String = { "id-${counter.incrementAndGet()}" },
+    uploads: FileUploader = FakeUploads(),
+    localFiles: LocalFiles = MemoryFiles(),
 ): ChatStore = ChatStore(
     backend = fake,
     scope = this,
     replySource = source,
     settings = settings,
     ids = ids,
+    uploads = uploads,
+    localFiles = localFiles,
 )
+
+/** 可编排的上传：记录每次请求，可以让它失败，也可以把 id 改写成别的值。 */
+internal class FakeUploads : FileUploader {
+
+    val requests = mutableListOf<UploadRequest>()
+    var failure: Throwable? = null
+
+    /** 服务端给的 id；默认与本地 id 相同（服务端就是按这个 id 保存的）。 */
+    var serverId: (UploadRequest) -> String = { it.id }
+
+    override suspend fun upload(request: UploadRequest): String {
+        requests += request
+        failure?.let { throw it }
+        return serverId(request)
+    }
+}
+
+/** 内存版原件存储，替代网页端的 IndexedDB。 */
+internal class MemoryFiles : LocalFiles {
+
+    val saved = LinkedHashMap<String, ByteArray>()
+
+    override suspend fun save(id: String, bytes: ByteArray) {
+        saved[id] = bytes
+    }
+
+    override suspend fun load(id: String): ByteArray? = saved[id]
+
+    override suspend fun delete(id: String) {
+        saved.remove(id)
+    }
+}
 
 /** 默认开关的一次性快照；测试中途要改开关就直接传 `MutableStateFlow`。 */
 internal fun settingsOf(value: GenerationSettings): MutableStateFlow<GenerationSettings> =
