@@ -122,6 +122,9 @@ class SelfCheckActivity : ComponentActivity() {
             // 会话 CRUD 走产品自己的 ChatRepository：证明 Go 的 parseSession 认这份 JSON，
             // 且整包往返不丢 Kotlin 还没建模的字段（Web 与 Android 共用同一份数据）。
             ChatCheck.run(filesDir, local, http, secretBox, ::reportLine)
+            // 消息模型：类型化视图改过的会话整包往返一字不差，Android 没建模的键（四层）都还在。
+            // 会留一条会话给 Web 端核对，下次自检先清旧的。
+            ModelCheck.run(filesDir, local, http, secretBox, ::reportLine)
             // 设置与 Key：偏好往返（含未知键）、服务端 verify 真的去请求一次 DeepSeek、清除后 hasApiKey=false。
             SettingsCheck.run(filesDir, local, http, secretBox, ::reportLine)
             // 远程 HTTPS：不需要账号，也不需要 ipc——只验名字解析、证书信任与本机之外的明文拦截。

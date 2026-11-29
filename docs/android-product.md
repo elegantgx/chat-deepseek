@@ -103,6 +103,7 @@ ServerProfile 1 ── n Account ── 1 Credential
 | 流式连接器 | 产品自己的 `stream/`（`SseDecoder` + `StreamEventParser` + `StreamClient`）在真机上跑通：`ping` 被丢弃、6 类事件齐全、正文 4 字、`stop_reason=END_TURN`，首事件 206ms |
 | 业务读写 | `PUT`/`DELETE /api/v1/settings/api-key`、`GET /api/v1/chats` 均 200，Key 写入后清除、`hasApiKey` 回到 false |
 | 会话版本锁 | 建会话 201/v1 → 整包重读与提交的 JSON 完全一致（含客户端未建模的字段）→ 改名保留消息 → 用旧版本 PUT 拿到 409 `version_conflict` → 列表显示新标题 → 删除 204、再读 404 |
+| 消息模型 | 类型化视图读写真机会话：合成数据在会话/消息/附件/块四层各塞一个未知键，整包往返后逐键保留；读 Web 端真实会话（含「重新生成」的版本）解析出 2 个兄弟版本、选中位与界面的 `1/2` 对得上，原样写回后 JSON 零改动 |
 | 设置与 Key | `GET/PUT /settings` 往返：服务端不认识的自定义键原样存活；Key 写入后 `hasApiKey=true`；服务端拿它请求一次 DeepSeek 的 verify 返回 204；清除后立即 `false` |
 | 远程 HTTPS | `https://<host>.ts.net/healthz` 200、HTTP/2、TLS 1.3（Let's Encrypt 证书被系统信任）；同一域名的明文请求被网络安全策略拦截（`CLEARTEXT … not permitted`）；登录、设置、写 Key、verify、流式、会话列表全通 |
 | 跨客户端一致 | App 写入的 Key 在同一测试账号上活过进程重启（再跑一次 `hasApiKey=true`）；Web 端建的会话在 App 的远程列表里以 `条数=1` 出现 |
@@ -122,12 +123,14 @@ user/csrf/expiresAt，**没有 `hasApiKey`**（只有 `/auth/me` 的 `meResponse
 所以 `SessionManager.login` 登录成功后会再打一次 `/auth/me`：既拿准确状态，也顺手证明
 cookie 真的进了 CookieJar。
 
-JVM 单测 63 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+JVM 单测 77 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
 CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
 「CSRF 失效自动重取」的**请求序列**，SSE 分帧与事件映射的宽松/严格边界
 （`ping` 与未知类型丢弃、工具块原样透传、提前 EOF 归为 `interrupted`），
 会话 CRUD 的版本语义（串行保存、409 不覆盖、创建冲突回退、删除 404 视同成功）、
-「Web 写的会话整包往返不丢字段」，以及设置的整包偏好语义（改一个键不丢别的键、
+「Web 写的会话整包往返不丢字段」、消息模型的读-改-写保真（会话/消息/块/附件各层的未知键、
+未知角色与未知块原样保留，只读一遍不改任何键）、分支算法的逐条对齐（线性规范化、中间插分支、
+根分支切换、只允许切当前路径上的兄弟、版本分组），以及设置的整包偏好语义（改一个键不丢别的键、
 verify 的 401 不被当成会话过期、空白 Key 在本地就被挡住）。
 
 本节覆盖**鉴权与数据面**（本机与远程）。附件上传、语音、Markdown/公式/Mermaid 渲染、
@@ -168,9 +171,11 @@ verify 的 401 不被当成会话过期、空白 Key 在本地就被挡住）。
   `crypto/`（Keystore AES-GCM，AAD 绑定账号）、`auth/`（cookie 加密落盘、登录态恢复、
   每账号一套 CookieJar）、`net/`（ServerTarget 决议、ApiClient、CSRF 失效自动重取）、
   `stream/`（SSE 分帧、事件映射、流式客户端与失败分类）、
-  `chat/`（会话 CRUD、内存版本簿与串行保存；会话本体按原样 JSON 搬运，消息模型留给状态层）、
+  `chat/`（会话 CRUD、内存版本簿与串行保存；会话本体按原样 JSON 搬运）、
+  `model/`（消息/块/附件/引用/用量的类型化视图，持有原始 JSON、未知键不丢；
+  分支算法照搬 `branches.ts`）、
   `settings/`（偏好白名单视图、Key 增删校验、verify 的错误归类）。
-  状态层、界面都还没开始。
+  状态层（`store.ts` 语义）与界面都还没开始。
 - **监听地址钉 `127.0.0.1:0` 已从界面移进 `LocalServer.connect()`**：`config.json` 会随卸载重装、
   清理数据被重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 就重钉一次（一次空转 RPC），
   而不是在某个 `onCreate` 里钉一次。

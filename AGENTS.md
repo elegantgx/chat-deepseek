@@ -118,8 +118,9 @@ go test ./... && go vet ./...
   登录态恢复与每账号 CookieJar（`auth/`）、ServerTarget/ApiClient/CSRF 重取（`net/`）、
   SSE 分帧与事件映射 + 流式客户端（`stream/`）、
   会话 CRUD 与版本锁（`chat/`，会话本体按原样 JSON 搬运）、
+  消息与分支（`model/`，类型化视图持有原始 JSON、未知键不丢；`branches.ts` 逐条移植）、
   设置与 API Key（`settings/`，偏好未知键原样保留），
-  63 条 JVM 单测；状态层、界面仍未开始。
+  77 条 JVM 单测；状态层、界面仍未开始。
   **远程 HTTPS 也已实测**：tailnet 域名证书（系统信任）、HTTP/2、登录/设置/写 Key/流式/会话全通，
   非回环明文被网络安全策略拦掉（清单见产品文档 §7）。
   已定但**未实现**：状态层照搬 `src/` 语义（不改 `src/`，保上游可合并）；
