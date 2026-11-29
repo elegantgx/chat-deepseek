@@ -137,7 +137,7 @@ go test ./... && go vet ./...
   （现在只会建不会撤，真机上表现为「连远程时本机服务还在跑」）；
   正文 Compose 原生、数学 JLaTeXMath、Mermaid 离屏 WebView 出图、流式只画纯文本。
   状态层照搬 `src/` 语义，不改 `src/`，保上游可合并。
-  静态界面示意 46 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：
+  静态界面示意 47 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：
   有消息主界面、长按菜单、文本选中、按住说话（录音/上滑取消）、来源卡、站内浏览。
   流式过程中的样子仍未出稿。
 - 打包：`electron-builder.yml` 出 Linux/macOS 便携 zip（`chat-deepseek-<ver>-linux-amd64.zip`、

@@ -6,13 +6,13 @@
 ## 目录
 
 ```text
-screens/            46 个页面，每个一个自包含 HTML（共用 mockup.css）
+screens/            47 个页面，每个一个自包含 HTML（共用 mockup.css）
 mockup.css          全部样式；暗色规则在 @media (prefers-color-scheme: dark)
 assets/             稿子里引用的位图（站内浏览用的真实网页截图）
 shots/              渲染结果：shots/*.png 浅色、shots/dark/*.png 深色（gitignore）
 ```
 
-> 编号 44–46 是后补的页面（测试成功 / 连接失败 / 本机登录），按追加顺序编号，
+> 编号 44–47 是后补的页面（测试成功 / 连接失败 / 本机登录 / 退出登录确认），按追加顺序编号，
 > 前 43 张不重排，免得动到文档里所有「37–43」这类引用。
 
 ## 直接看
@@ -41,7 +41,7 @@ google-chrome --headless=new --disable-gpu --hide-scrollbars --no-sandbox \
   --screenshot=../shots/dark/chat-main.png "file://$PWD/chat-main.html"
 ```
 
-全量重渲染（46 张 × 2）：
+全量重渲染（47 张 × 2）：
 
 ```sh
 cd docs/android/mockups/screens
