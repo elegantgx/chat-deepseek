@@ -109,7 +109,7 @@ class ChatStoreHistoryTest {
         }
         val store = newStore(fake, source)
         store.init()
-        assertTrue(store.sendMessage("问"))
+        assertTrue(store.send("问"))
         awaitCondition { store.state.value.streaming.isNotEmpty() }
         val progress = store.state.value
 
@@ -144,7 +144,7 @@ class ChatStoreHistoryTest {
         fake.importStarted.await()
 
         assertTrue(store.state.value.importingHistory)
-        assertFalse(store.sendMessage("新消息"))
+        assertFalse(store.send("新消息"))
         assertFalse(store.removeSession("old"))
         store.renameSession("old", "改名")
         store.selectSession("old")

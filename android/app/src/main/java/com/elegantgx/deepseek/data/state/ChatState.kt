@@ -27,4 +27,9 @@ data class ChatState(
      * 或者把导入的内容覆盖回去。界面据此禁用输入与侧栏操作。
      */
     val importingHistory: Boolean = false,
+    /**
+     * 输入框草稿：键是会话 id，`null` 是「新对话」的草稿（对应 `drafts.ts` 的 `useDrafts`）。
+     * 只活在内存里——网页端刷新即丢，Android 进程重来也一样，不落盘、不进会话 JSON。
+     */
+    val drafts: Map<String?, Draft> = emptyMap(),
 )

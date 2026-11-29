@@ -3,6 +3,7 @@ package com.elegantgx.deepseek.data.state
 import com.elegantgx.deepseek.data.chat.ChatSessions
 import com.elegantgx.deepseek.data.files.FileUploader
 import com.elegantgx.deepseek.data.files.LocalFiles
+import com.elegantgx.deepseek.data.files.OutgoingFile
 import com.elegantgx.deepseek.data.files.UploadRequest
 import com.elegantgx.deepseek.data.chat.ChatSummary
 import com.elegantgx.deepseek.data.chat.SessionDoc
@@ -272,6 +273,23 @@ internal fun textEvents(
     events += StreamEvent.MessageDelta(stop, null, null, title)
     events += StreamEvent.MessageStop
     return events
+}
+
+/**
+ * 测试里的「打字 + 发送」：先把文字放进当前会话的草稿再提交，与界面走同一条路径。
+ * 带附件时等上传收尾——界面这时发送按钮还是灰的；上传失败就直接发不出去。
+ */
+internal suspend fun ChatStore.send(text: String, files: List<OutgoingFile> = emptyList()): Boolean {
+    val target = state.value.activeId
+    setDraftText(target, text)
+    if (files.isNotEmpty()) {
+        addDraftFiles(target, files)?.let { return false }
+        awaitState {
+            val uploads = getDraft(target).attachments.map { it.upload }
+            uploads.all { it is DraftUpload.Done } || uploads.any { it is DraftUpload.Failed }
+        }
+    }
+    return sendMessage(target)
 }
 
 /** 等到条件成立；流是异步的，断言前必须等它跑到。 */

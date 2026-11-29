@@ -50,7 +50,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -71,9 +73,12 @@ import java.util.concurrent.atomic.AtomicLong
  * - 编辑提问同样走 `appendBranch`，新提问挂在旧提问的父节点下；旧分支整棵留着，附件随提问复制。
  * - 切版本只改选中位（`selectVersion`），不动任何消息内容；续写沿用原回复的块与快照，
  *   把原回答当 prefill 一起发，流里的新块追加到已有块之后。
+ * - 草稿（`Drafts.kt`）也归这里管：按会话（`null` 是新对话）存文字与附件，选中附件即上传，
+ *   传完才允许发送；删除会话与整库替换历史会连同未发送的附件一起丢掉。
  *
  * 与 Web 的差异只有两处，都是为了不丢用户动作：改名失败会进 `sessionSaveErrors`（Web 只写控制台）；
- * 删除前等的是「保存链」而不是动画帧。
+ * 删除前等的是「保存链」而不是动画帧。草稿也并进同一个快照（Web 是独立的 zustand store），
+ * 界面只需要订阅一个 `StateFlow`。
  */
 class ChatStore(
     private val backend: ChatSessions,
@@ -124,6 +129,12 @@ class ChatStore(
 
     /** 刚选中、还没来得及落盘的原件；[ensureServerId] 会先存一份再上传。 */
     private val pendingSources = ConcurrentHashMap<String, ByteArray>()
+
+    /** 草稿附件的上传任务：移除草稿、删除会话或整库替换时从这里取消。 */
+    private val draftUploads = ConcurrentHashMap<String, Job>()
+
+    /** 同时上传的附件数上限（`attachments.ts` 的 `MAX_CONCURRENT`），排队顺序按选中顺序。 */
+    private val uploadSlots = Semaphore(MAX_CONCURRENT_UPLOADS)
 
     /** 导入暂存（对标 `db.ts` 的模块级 staging）。 */
     private val staging = HistoryStaging(stagingFiles, ids)
@@ -190,22 +201,18 @@ class ChatStore(
     }
 
     /**
-     * 发送一条消息（`store.ts` 的 `sendMessage`）：欢迎页就先建会话，然后把「提问 + 占位回复」
-     * 挂到当前路径上并开始生成。
+     * 提交指定会话的最新草稿（`store.ts` 的 `sendMessage`）：欢迎页就先建会话，然后把
+     * 「提问 + 占位回复」挂到当前路径上并开始生成；[target] 为 null 表示新对话。
      *
-     * 返回 false 表示这次提交没有发生：未加载完、会话正被删除或正在生成、内容为空。
-     * 与 Web 一样**不排队**——草稿在界面手里，提交失败时文字还在输入框里。
+     * 返回 false 表示这次提交没有发生：未加载完、内容为空、附件还没传完、会话正被删除或
+     * 正在生成。与 Web 一样**不排队**——草稿这时还在，用户点一下重试就行。
      */
-    fun sendMessage(text: String, files: List<OutgoingFile> = emptyList()): Boolean {
-        val content = text.trim()
-        // 只有附件、没有文字的提问是合法的（网页端同样允许），所以空文本只在没有附件时拒绝。
-        if ((content.isEmpty() && files.isEmpty()) || !mutable.value.ready) {
+    fun sendMessage(target: String?): Boolean {
+        if (!mutable.value.ready || mutable.value.importingHistory) {
             return false
         }
-        if (mutable.value.importingHistory) {
-            return false
-        }
-        val target = mutable.value.activeId
+        // 与界面按钮同一判据：有内容，且附件全部上传成功。
+        val prepared = getDraft(target).prepare() ?: return false
         if (
             target != null &&
             (
@@ -220,23 +227,27 @@ class ChatStore(
         val sessionId = target ?: createSession(now)
         val current = mutable.value.sessionCache[sessionId] ?: return false
         val history = current.visibleMessages
-        for (file in files) {
-            pendingSources[file.id] = file.bytes
+        // 草稿在上传阶段就拿到了 serverId，原件这时还没落盘：先记在内存里，
+        // 等这次请求真正用到附件时（[ensureServerId]）再写一份到本地。
+        for (file in prepared.files) {
+            pendingSources[file.id] = file.file.bytes
         }
         val question = Message.user(
             id = ids(),
-            content = content,
+            content = prepared.text,
             createdAt = now,
-            // 与 `store.ts` 一致：草稿阶段已经按尺寸限制检查过图片，这里直接标 true。
-            files = files.map { file ->
+            // `store.ts` 这里写 `isImage`，因为它上传前会按长边缩放（`resizeUploadImage`），
+            // 「已检查」是事实。Android 还没做缩放（产品文档的「已定未实现」），写 false 才不撒谎；
+            // 缩放落地后把它改回 `isImage`，否则旧图永远不会被重新检查。
+            files = prepared.files.map { file ->
                 Attachment.of(
                     id = file.id,
-                    serverId = null,
-                    name = file.name,
-                    size = file.size,
-                    isImage = file.isImage,
-                    mimeType = file.mimeType,
-                    imageSizeChecked = file.isImage,
+                    serverId = file.serverId,
+                    name = file.file.name,
+                    size = file.file.size,
+                    isImage = file.file.isImage,
+                    mimeType = file.file.mimeType,
+                    imageSizeChecked = false,
                 )
             },
         )
@@ -245,8 +256,162 @@ class ChatStore(
             session.appendBranch(history.lastOrNull()?.id, listOf(question, reply)).withUpdatedAt(now)
         }
         persist(sessionId)
+        // 原件与 serverId 已经交给会话，附件不能再被草稿当成「未发送」删掉。
+        clearSentDraft(target)
         startStream(sessionId, reply, history, question)
         return true
+    }
+
+    /** 当前草稿；没有就是空草稿（`drafts.ts` 的 `getDraft`）。 */
+    fun getDraft(target: String?): Draft = mutable.value.drafts[target] ?: Draft()
+
+    /** 改文字。空草稿不占位子：清空后这个键就从表里消失。 */
+    fun setDraftText(target: String?, text: String) {
+        updateDraft(target) { it.copy(text = text) }
+    }
+
+    /**
+     * 选中文件（`addDraftFiles`）：先整批校验，通过后加进草稿并**立刻**开始上传——
+     * 用户还在打字的时候附件就已经传完了，点发送时不用等。
+     *
+     * 返回 null 表示已加入；否则是拒绝原因，草稿一个字节都不动。
+     */
+    fun addDraftFiles(target: String?, files: List<OutgoingFile>): DraftError? {
+        if (files.isEmpty()) {
+            return null
+        }
+        val current = getDraft(target)
+        validateDraftFiles(files, current.attachments.size)?.let { return it }
+        // 附件 id 用调用方给的（就是服务端保存原件用的那个），不再另生成一个。
+        val added = files.map { DraftAttachment(id = it.id, file = it) }
+        updateDraft(target) { it.copy(attachments = it.attachments + added) }
+        added.forEach { startDraftUpload(target, it) }
+        return null
+    }
+
+    /** 上传失败后重试某张草稿附件（`retryDraftAttachment`）。 */
+    fun retryDraftAttachment(target: String?, attachmentId: String) {
+        val attachment = getDraft(target).attachments.firstOrNull { it.id == attachmentId } ?: return
+        if (attachment.upload is DraftUpload.Uploading) {
+            return
+        }
+        setDraftUpload(target, attachmentId, DraftUpload.Uploading)
+        startDraftUpload(target, attachment)
+    }
+
+    /**
+     * 移除一张草稿附件（`removeDraftAttachment`）：取消还没传完的上传；已经传成功的，
+     * 连同服务端原件一起删掉——否则草稿删了、附件永远留在服务端。
+     */
+    fun removeDraftAttachment(target: String?, attachmentId: String) {
+        val attachment = getDraft(target).attachments.firstOrNull { it.id == attachmentId } ?: return
+        discardDraftUpload(attachment)
+        updateDraft(target) { draft ->
+            draft.copy(attachments = draft.attachments.filterNot { it.id == attachmentId })
+        }
+    }
+
+    private fun startDraftUpload(target: String?, attachment: DraftAttachment) {
+        draftUploads.remove(attachment.id)?.cancel()
+        val job = scope.launch {
+            val result = runCatching {
+                uploadSlots.withPermit {
+                    uploads.upload(
+                        UploadRequest(
+                            id = attachment.id,
+                            name = attachment.file.name,
+                            isImage = attachment.file.isImage,
+                            mimeType = attachment.file.mimeType,
+                            purpose = uploadPurpose(attachment.file.name, attachment.file.isImage),
+                            bytes = attachment.file.bytes,
+                        ),
+                    )
+                }
+            }
+            result.fold(
+                onSuccess = { serverId ->
+                    setDraftUpload(target, attachment.id, DraftUpload.Done(serverId))
+                },
+                onFailure = { error ->
+                    // 取消是「用户把附件删了」，不是失败：状态已经跟着草稿一起没了。
+                    if (error is CancellationException) {
+                        throw error
+                    }
+                    setDraftUpload(
+                        target,
+                        attachment.id,
+                        DraftUpload.Failed(
+                            retryable = (error as? ApiException)
+                                ?.let(::isRetryableUploadError)
+                                ?: true,
+                        ),
+                    )
+                },
+            )
+        }
+        draftUploads[attachment.id] = job
+        job.invokeOnCompletion { draftUploads.remove(attachment.id, job) }
+    }
+
+    /**
+     * 取消上传；传成功过的顺手删掉服务端原件（`drafts.ts` 的 `discardUpload`）。
+     * 删原件是尽力而为：失败也就留一个没人引用的附件，不该挡住用户的动作。
+     */
+    private fun discardDraftUpload(attachment: DraftAttachment) {
+        draftUploads.remove(attachment.id)?.cancel()
+        if (attachment.upload is DraftUpload.Done) {
+            scope.launch { runCatching { backend.deleteFile(attachment.id) } }
+        }
+    }
+
+    private fun setDraftUpload(target: String?, attachmentId: String, upload: DraftUpload) {
+        updateDraft(target) { draft ->
+            if (draft.attachments.none { it.id == attachmentId }) {
+                draft
+            } else {
+                draft.copy(
+                    attachments = draft.attachments.map { attachment ->
+                        if (attachment.id == attachmentId) {
+                            attachment.copy(upload = upload)
+                        } else {
+                            attachment
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    /** 写一个键的草稿；结果为空就把这个键删掉，与 `drafts.ts` 的 `updateDraft` 一致。 */
+    private fun updateDraft(target: String?, update: (Draft) -> Draft) {
+        mutable.update { state ->
+            val draft = update(state.drafts[target] ?: Draft())
+            state.copy(
+                drafts = if (draft.isEmpty) {
+                    state.drafts - target
+                } else {
+                    state.drafts + (target to draft)
+                },
+            )
+        }
+    }
+
+    /** 发送成功：文字与附件已交给会话，只清空键，**不**删服务端原件。 */
+    private fun clearSentDraft(target: String?) {
+        updateDraft(target) { Draft() }
+    }
+
+    /** 释放一个键上的草稿（删除会话、整库替换历史时用）。 */
+    private fun clearDraft(target: String?) {
+        getDraft(target).attachments.forEach(::discardDraftUpload)
+        updateDraft(target) { Draft() }
+    }
+
+    private fun clearAllDrafts() {
+        mutable.value.drafts.values.forEach { draft ->
+            draft.attachments.forEach(::discardDraftUpload)
+        }
+        mutable.update { it.copy(drafts = emptyMap()) }
     }
 
     /**
@@ -497,6 +662,8 @@ class ChatStore(
             loads.remove(id)
             access.remove(id)
             unsaved.remove(id)
+            // 会话没了，它那份没发出去的草稿也没地方可去；传成功的附件一并删掉。
+            clearDraft(id)
             mutable.update { state ->
                 state.copy(
                     sessions = state.sessions.filterNot { it.id == id },
@@ -586,6 +753,8 @@ class ChatStore(
             access.clear()
             unsaved.clear()
             pendingSources.clear()
+            // 旧历史整库换成新的，挂在旧会话上的草稿（和刚传上去的附件）全都失去归属。
+            clearAllDrafts()
             mutable.update { state ->
                 state.copy(
                     ready = true,
@@ -966,12 +1135,13 @@ class ChatStore(
      * 本地也没有原件（导入的文档附件只有元数据）返回 null，该附件只展示、不进入请求。
      */
     private suspend fun ensureServerId(file: Attachment): String? {
-        file.serverId?.let { return it }
-        val inMemory = pendingSources[file.id]
+        // 草稿在上传阶段就拿到了 serverId，原件到这时候才第一次被用到：先落一份再返回。
+        // 少了这一步，之后上游判定 file_id 失效要重传时就没有原件可用了。
+        val inMemory = pendingSources.remove(file.id)
         if (inMemory != null) {
             localFiles.save(file.id, inMemory)
-            pendingSources.remove(file.id)
         }
+        file.serverId?.let { return it }
         // 本地没有原件时问服务端要：导入的图片只上传到了自建服务端（附件 id 就是服务端 id），
         // 第一次用它发请求时才需要换成 DeepSeek 的 file_id——与网页端 `db.loadFile` 的行为一致。
         val bytes = inMemory ?: localFiles.load(file.id) ?: backend.downloadFile(file.id) ?: return null
@@ -989,7 +1159,10 @@ class ChatStore(
 
     /**
      * 把 serverId 写回所有引用同一附件的消息；传 null 表示清除（失效重传用）。
-     * `imageSizeChecked` 跟着有效 id 走：只有上传成功、且确实是图片，才算检查过。
+     *
+     * `imageSizeChecked` 一律写 false：它表示「上传前读过尺寸、超限的已缩小」，而上传前缩放
+     * 还没移植（`resizeUploadImage` / `checkImageFileIds` 在 `attachments.ts` 里）。
+     * 网页端这一行写的是 `isImage && serverId !== null`，同样以缩放为前提。
      */
     private fun saveServerIds(sessionId: String, serverIds: Map<String, String?>) {
         if (serverIds.isEmpty()) {
@@ -1009,7 +1182,7 @@ class ChatStore(
                                     val serverId = serverIds.getValue(file.id)
                                     file
                                         .withServerId(serverId)
-                                        .withImageSizeChecked(file.isImage && serverId != null)
+                                        .withImageSizeChecked(false)
                                 }
                             },
                         )

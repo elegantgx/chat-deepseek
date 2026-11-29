@@ -32,7 +32,7 @@ class ChatStoreRegenerateTest {
         store.init()
         store.newChat()
 
-        assertTrue(store.sendMessage("潮汐为什么涨落"))
+        assertTrue(store.send("潮汐为什么涨落"))
         store.awaitIdle()
         val id = store.state.value.activeId!!
         val first = store.session(id)!!.visibleMessages
@@ -74,11 +74,11 @@ class ChatStoreRegenerateTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("第一问")
+        store.send("第一问")
         store.awaitIdle()
         val id = store.state.value.activeId!!
         source.events = textEvents("第二答")
-        store.sendMessage("第二问")
+        store.send("第二问")
         store.awaitIdle()
 
         source.events = textEvents("第二问的另一个回答")
@@ -107,7 +107,7 @@ class ChatStoreRegenerateTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("第一问")
+        store.send("第一问")
         store.awaitIdle()
         val id = store.state.value.activeId!!
 
@@ -134,7 +134,7 @@ class ChatStoreRegenerateTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("潮汐是什么")
+        store.send("潮汐是什么")
         store.awaitIdle()
         val id = store.state.value.activeId!!
         assertEquals("潮汐", store.session(id)!!.title)
@@ -157,7 +157,7 @@ class ChatStoreRegenerateTest {
 
         assertFalse(store.regenerateReply("没有这个会话"), "会话不在缓存里不能动手")
 
-        store.sendMessage("一个问题")
+        store.send("一个问题")
         store.awaitIdle()
         val id = store.state.value.activeId!!
         val question = store.session(id)!!.visibleMessages[0]

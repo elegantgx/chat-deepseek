@@ -28,6 +28,8 @@ import com.elegantgx.deepseek.data.profile.ProfileStore
 import com.elegantgx.deepseek.data.reply.GenerationSettings
 import com.elegantgx.deepseek.data.reply.ReplySource
 import com.elegantgx.deepseek.data.state.ChatStore
+import com.elegantgx.deepseek.data.state.DraftError
+import com.elegantgx.deepseek.data.state.DraftUpload
 import com.elegantgx.deepseek.ipc.LocalServer
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -60,7 +62,8 @@ import java.util.concurrent.TimeUnit
  * - K9（可选）：另起一条会话「说一半停掉 → 续写」，新内容要接在原正文之后；
  * - K10（可选）：现画一张 PNG 走真实上传，带上 image 块发出去，服务端要能存原件；
  * - K11–K13（可选）：导出全部历史 → 清空 → 再导入回来，会话 id/标题/消息要原样，附件换新 id
- *   但原件仍可下载。这三步顺带证明「清空后账号能被自己导出的包完全还原」。
+ *   但原件仍可下载。这三步顺带证明「清空后账号能被自己导出的包完全还原」；
+ * - K14（可选）：草稿的文字按会话分开，附件没传完不许发，删附件要连带删服务端原件。
  */
 internal object ChatStoreCheck {
 
@@ -194,7 +197,7 @@ internal object ChatStoreCheck {
         log: (String) -> Unit,
     ) {
         store.newChat()
-        require(store.sendMessage("用一句话介绍你自己")) { "第一次发送被拒" }
+        require(store.say("用一句话介绍你自己")) { "第一次发送被拒" }
         withTimeout(120_000) { store.awaitIdle() }
         val sessionId = store.state.value.activeId ?: error("发送后没有当前会话")
         val session = store.session(sessionId) ?: error("会话不在缓存")
@@ -222,7 +225,7 @@ internal object ChatStoreCheck {
 
         // 第二轮：带上思考开关，同时验证多轮上下文是「提问 + 回答」成对进请求的。
         settings.value = GenerationSettings(thinking = true, locale = "zh-CN")
-        require(store.sendMessage("2 加 3 等于几？只回复数字")) { "第二次发送被拒" }
+        require(store.say("2 加 3 等于几？只回复数字")) { "第二次发送被拒" }
         withTimeout(120_000) { store.awaitIdle() }
         val second = store.session(sessionId)?.visibleMessages.orEmpty()
         require(second.size == 4) { "两轮对话应有 4 条消息，实际 ${second.size}" }
@@ -237,7 +240,7 @@ internal object ChatStoreCheck {
         )
 
         // 在流中间停：等到第一个正文字符再停，才真的走到「取消在途读流」这条路径。
-        require(store.sendMessage("请用三百字说明海洋潮汐的成因")) { "第三次发送被拒" }
+        require(store.say("请用三百字说明海洋潮汐的成因")) { "第三次发送被拒" }
         withTimeout(120_000) { waitForText(store, sessionId) }
         store.stopReply(sessionId)
         withTimeout(60_000) { store.awaitIdle() }
@@ -302,7 +305,7 @@ internal object ChatStoreCheck {
             )
             store.init()
             store.newChat()
-            require(store.sendMessage("用一句话说明银河系的直径")) { "远程发送被拒" }
+            require(store.say("用一句话说明银河系的直径")) { "远程发送被拒" }
             // 会话 id 在发送时就生成了；标题要等流回来，先拿 id 记录。
             val sessionId = store.state.value.activeId ?: error("远程发送后没有当前会话")
             withTimeout(180_000) { store.awaitIdle() }
@@ -356,6 +359,7 @@ internal object ChatStoreCheck {
             continueRemotely(store, repo, log)
             uploadRemotely(store, repo, api, log)
             historyRemotely(store, repo, api, filesDir, log)
+            draftsRemotely(store, repo, log)
         }
     }
 
@@ -365,7 +369,7 @@ internal object ChatStoreCheck {
      */
     private suspend fun editRemotely(store: ChatStore, repo: ChatRepository, log: (String) -> Unit) {
         store.newChat()
-        require(store.sendMessage("太阳为什么发光？")) { "编辑前发送被拒" }
+        require(store.say("太阳为什么发光？")) { "编辑前发送被拒" }
         val sessionId = store.state.value.activeId ?: error("编辑前没有当前会话")
         withTimeout(180_000) { store.awaitIdle() }
         val original = store.session(sessionId)?.visibleMessages ?: error("原始会话不在缓存")
@@ -458,7 +462,7 @@ internal object ChatStoreCheck {
         log: (String) -> Unit,
     ) {
         store.newChat()
-        require(store.sendMessage("请用四百字说明季风是怎么形成的")) { "续写前发送被拒" }
+        require(store.say("请用四百字说明季风是怎么形成的")) { "续写前发送被拒" }
         val sessionId = store.state.value.activeId ?: error("续写前没有当前会话")
         withTimeout(120_000) { waitForText(store, sessionId) }
         store.stopReply(sessionId)
@@ -501,6 +505,8 @@ internal object ChatStoreCheck {
      * K10：附件。现画一张 PNG（不依赖设备上的任何文件），走真实 `POST /api/v1/files`，
      * 再带 image 块发出去。断言：上传拿到 id、消息里 serverId 写回并落盘、原件能下载、
      * 模型真的看到了图（回答里出现颜色）。
+     *
+     * 走的是界面的路径：选中即上传，**没传完不许发**，发出去之后草稿清空。
      */
     private suspend fun uploadRemotely(
         store: ChatStore,
@@ -511,12 +517,17 @@ internal object ChatStoreCheck {
         val bytes = pngBytes()
         val fileId = "android-check-" + UUID.randomUUID().toString()
         store.newChat()
+        store.setDraftText(null, "这张图是什么颜色？只回答颜色")
         require(
-            store.sendMessage(
-                "这张图是什么颜色？只回答颜色",
+            store.addDraftFiles(
+                null,
                 listOf(OutgoingFile(fileId, "自检.png", isImage = true, mimeType = "image/png", bytes = bytes)),
-            ),
-        ) { "带附件的发送被拒" }
+            ) == null,
+        ) { "选中附件被拒" }
+        require(!store.sendMessage(null)) { "附件还没传完就不该发出去" }
+        store.awaitDraftUploaded(null)
+        require(store.sendMessage(null)) { "带附件的发送被拒" }
+        require(store.getDraft(null).isEmpty) { "发送成功后草稿应清空" }
         val sessionId = store.state.value.activeId ?: error("附件会话没有当前会话")
         withTimeout(180_000) { store.awaitIdle() }
 
@@ -525,7 +536,8 @@ internal object ChatStoreCheck {
         require(question.files.size == 1) { "提问里应带 1 个附件，实际 ${question.files.size}" }
         val serverId = question.files[0].serverId
         require(!serverId.isNullOrBlank()) { "上传后没有写回 serverId" }
-        require(question.files[0].imageSizeChecked == true) { "上传成功的图片应标记已检查" }
+        // 上传前缩放还没移植，所以这条标记必须是 false：不能声称「读过尺寸」。
+        require(question.files[0].imageSizeChecked != true) { "缩放没做，不该标记已检查" }
         val reply = session.visibleMessages[1] as? Message.Assistant ?: error("没有回答")
         require(reply.status == ReplyStatus.DONE) {
             "附件轮次状态=${reply.status}，错误=${reply.error?.json}"
@@ -635,6 +647,97 @@ internal object ChatStoreCheck {
                 "${restoredFile.id}，原件 ${restoredBytes.size} 字节可下载；" +
                 "Web 端应看到与导出前相同的会话（附件 id 不同属正常）",
         )
+    }
+
+    /**
+     * K14：草稿（`drafts.ts`）。判据是界面能看到的那些状态：文字按会话分开、选中附件立刻开始上传
+     * 且**没传完发不出去**、删附件时服务端原件跟着删、空草稿不占位子。
+     */
+    private suspend fun draftsRemotely(
+        store: ChatStore,
+        repo: ChatRepository,
+        log: (String) -> Unit,
+    ) {
+        val text = "草稿自检".toByteArray()
+        val fileId = "android-check-" + UUID.randomUUID().toString()
+        val draftFile = OutgoingFile(fileId, "草稿.txt", isImage = false, mimeType = "text/plain", bytes = text)
+        val other = store.state.value.sessions.firstOrNull()?.id ?: error("账号里没有会话，无法验证草稿按会话分开")
+        val sessions = store.state.value.sessions.size
+
+        store.newChat()
+        store.setDraftText(null, "打一半的字")
+        // 表外后缀整批拒绝，草稿一个字节都不动。
+        val rejected = store.addDraftFiles(
+            null,
+            listOf(OutgoingFile("bad", "自检.heic", isImage = true, mimeType = "image/heic", bytes = byteArrayOf(1))),
+        )
+        require(rejected is DraftError.UnsupportedFormat) { "heic 应该被拒，实际 $rejected" }
+        require(store.getDraft(null).attachments.isEmpty()) { "被拒的文件不该进草稿" }
+
+        require(store.addDraftFiles(null, listOf(draftFile)) == null) { "选中文本附件被拒" }
+        require(!store.sendMessage(null)) { "附件没传完就被发出去了" }
+        require(store.state.value.sessions.size == sessions) { "被拒的发送不该建会话" }
+        store.awaitDraftUploaded(null)
+        val done = store.getDraft(null).attachments.single().upload as? DraftUpload.Done
+            ?: error("草稿附件没有拿到服务端 id")
+        require(done.serverId == fileId) { "服务端 id=${done.serverId}，期望=$fileId" }
+        require(repo.downloadFile(fileId)?.contentEquals(text) == true) { "草稿附件原件没有上传" }
+
+        // 文字按会话分开：在别的会话里打的字不能串到新对话上。
+        store.selectSession(other)
+        store.setDraftText(other, "另一个会话的草稿")
+        require(store.getDraft(null).text == "打一半的字") {
+            "新对话的草稿被串了：${store.getDraft(null).text}"
+        }
+        store.newChat()
+        require(store.getDraft(null).text == "打一半的字") { "切回来文字丢了" }
+
+        // 删附件：上传任务停掉，服务端原件跟着删，文字不动。
+        store.removeDraftAttachment(null, fileId)
+        withTimeout(10_000) {
+            while (repo.downloadFile(fileId) != null) {
+                delay(50)
+            }
+        }
+        require(store.getDraft(null).text == "打一半的字") { "删附件不该动文字" }
+        store.setDraftText(null, "")
+        store.setDraftText(other, "")
+        require(store.state.value.drafts.isEmpty()) { "空草稿不该占位子：${store.state.value.drafts.keys}" }
+        log(
+            "K14 草稿：文字按会话分开、附件未传完时拒绝发送（不建会话）、" +
+                "传完可发、删附件连带删服务端原件",
+        )
+    }
+
+    /**
+     * 自检里的「打字 + 发送」：把文字放进当前会话的草稿再提交，走与界面完全相同的路径。
+     * 带附件时先等上传收尾——界面这时发送按钮还是灰的。
+     */
+    private suspend fun ChatStore.say(
+        text: String,
+        files: List<OutgoingFile> = emptyList(),
+    ): Boolean {
+        val target = state.value.activeId
+        setDraftText(target, text)
+        if (files.isNotEmpty()) {
+            addDraftFiles(target, files)?.let { return false }
+            awaitDraftUploaded(target)
+        }
+        return sendMessage(target)
+    }
+
+    /** 等一个键上的草稿附件全部上传成功；任何一张失败就立刻报错，别空等到超时。 */
+    private suspend fun ChatStore.awaitDraftUploaded(target: String?, timeoutMs: Long = 60_000) {
+        withTimeout(timeoutMs) {
+            while (true) {
+                val uploads = getDraft(target).attachments.map { it.upload }
+                if (uploads.all { it is DraftUpload.Done }) {
+                    return@withTimeout
+                }
+                check(uploads.none { it is DraftUpload.Failed }) { "草稿附件上传失败" }
+                delay(50)
+            }
+        }
     }
 
     /** 现画一张纯色 PNG：不依赖设备里已有的文件，也避免 1x1 被上游当坏图。 */

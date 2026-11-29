@@ -33,7 +33,7 @@ class ChatStoreVersionTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("一个问题")
+        store.send("一个问题")
         store.awaitIdle()
         val id = store.state.value.activeId!!
         val oldReply = store.session(id)!!.visibleMessages[1] as Message.Assistant
@@ -66,7 +66,7 @@ class ChatStoreVersionTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("原始提问")
+        store.send("原始提问")
         store.awaitIdle()
         val id = store.state.value.activeId!!
         val oldReply = store.session(id)!!.visibleMessages[1] as Message.Assistant
@@ -156,14 +156,14 @@ class ChatStoreVersionTest {
 
         assertFalse(store.continueReply("没有这个会话", "a1"))
 
-        store.sendMessage("第一问")
+        store.send("第一问")
         store.awaitIdle()
         val id = store.state.value.activeId!!
         val done = store.session(id)!!.visibleMessages[1] as Message.Assistant
         assertFalse(store.continueReply(id, done.id), "正常结束的回答没有可续写的东西")
 
         source.events = textEvents("第二答")
-        store.sendMessage("第二问")
+        store.send("第二问")
         store.awaitIdle()
         val firstAnswer = store.session(id)!!.visibleMessages[1] as Message.Assistant
         assertFalse(store.continueReply(id, firstAnswer.id), "只续写最后一条")
@@ -172,7 +172,7 @@ class ChatStoreVersionTest {
         // 生成中：最后一条还在写，不能续写（也不能把别的回复当目标）。
         source.events = textEvents("慢慢写")
         source.hold = CompletableDeferred()
-        assertTrue(store.sendMessage("第三问"))
+        assertTrue(store.send("第三问"))
         awaitCondition { id in store.state.value.streaming }
         val streamingId = store.session(id)!!.visibleMessages.last().id
         assertFalse(store.continueReply(id, streamingId), "生成中不续写")

@@ -36,7 +36,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        assertTrue(store.sendMessage("  你好  "))
+        assertTrue(store.send("  你好  "))
         val id = store.state.value.activeId ?: error("没有当前会话")
         awaitCondition { source.bodies.isNotEmpty() }
 
@@ -76,7 +76,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        assertTrue(store.sendMessage("潮汐是什么"))
+        assertTrue(store.send("潮汐是什么"))
         store.awaitIdle()
 
         val id = store.state.value.activeId!!
@@ -105,7 +105,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("试试")
+        store.send("试试")
         store.awaitIdle()
 
         val session = store.session(store.state.value.activeId!!)!!
@@ -124,7 +124,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("问题")
+        store.send("问题")
         val id = store.state.value.activeId!!
         awaitCondition { source.bodies.isNotEmpty() }
         store.renameSession(id, "我自己起的")
@@ -147,7 +147,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("写点什么")
+        store.send("写点什么")
         val id = store.state.value.activeId!!
         store.awaitState { (it.sessionCache[id]?.visibleMessages?.lastOrNull() as? Message.Assistant)?.text == "写到一半" }
 
@@ -173,7 +173,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("会被删掉的问题")
+        store.send("会被删掉的问题")
         val id = store.state.value.activeId!!
         store.awaitState { (it.sessionCache[id]?.visibleMessages?.lastOrNull() as? Message.Assistant)?.text == "正在写" }
 
@@ -193,7 +193,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("在吗")
+        store.send("在吗")
         store.awaitIdle()
 
         val reply = store.session(store.state.value.activeId!!)!!.visibleMessages[1] as Message.Assistant
@@ -211,7 +211,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("在吗")
+        store.send("在吗")
         store.awaitIdle()
 
         val error = (store.session(store.state.value.activeId!!)!!.visibleMessages[1] as Message.Assistant).error!!
@@ -235,7 +235,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("一个问题")
+        store.send("一个问题")
         store.awaitIdle()
 
         val reply = store.session(store.state.value.activeId!!)!!.visibleMessages[1] as Message.Assistant
@@ -256,7 +256,7 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("hi")
+        store.send("hi")
         awaitCondition { source.bodies.isNotEmpty() }
 
         val body = source.bodies.single()
@@ -280,11 +280,11 @@ class ChatStoreStreamTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("第一问")
+        store.send("第一问")
         store.awaitIdle()
         val id = store.state.value.activeId!!
         source.events = textEvents("第二答")
-        store.sendMessage("第二问")
+        store.send("第二问")
         store.awaitIdle()
 
         assertEquals(2, source.bodies.size)
@@ -307,14 +307,14 @@ class ChatStoreStreamTest {
         val source = FakeReplySource().apply { hold = CompletableDeferred() }
         val store = newStore(fake, source)
 
-        assertFalse(store.sendMessage("还没加载完"), "列表没加载完不能发")
+        assertFalse(store.send("还没加载完"), "列表没加载完不能发")
         store.init()
         store.newChat()
-        assertFalse(store.sendMessage("   "), "空白内容不能发")
+        assertFalse(store.send("   "), "空白内容不能发")
 
-        assertTrue(store.sendMessage("第一条"))
+        assertTrue(store.send("第一条"))
         val id = store.state.value.activeId!!
-        assertFalse(store.sendMessage("第二条"), "生成中不排队，直接拒绝")
+        assertFalse(store.send("第二条"), "生成中不排队，直接拒绝")
 
         store.stopReply(id)
         store.awaitIdle()

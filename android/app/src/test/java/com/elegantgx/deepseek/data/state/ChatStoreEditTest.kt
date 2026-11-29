@@ -31,7 +31,7 @@ class ChatStoreEditTest {
         store.init()
         store.newChat()
 
-        assertTrue(store.sendMessage("原始问题"))
+        assertTrue(store.send("原始问题"))
         store.awaitIdle()
         val id = store.state.value.activeId!!
         val original = store.session(id)!!.visibleMessages
@@ -81,11 +81,11 @@ class ChatStoreEditTest {
         store.init()
         store.newChat()
 
-        store.sendMessage("第一问")
+        store.send("第一问")
         store.awaitIdle()
         val id = store.state.value.activeId!!
         source.events = textEvents("第二答")
-        store.sendMessage("第二问")
+        store.send("第二问")
         store.awaitIdle()
         val second = store.session(id)!!.visibleMessages[2] as Message.User
         val oldAnswerId = (store.session(id)!!.visibleMessages[3] as Message.Assistant).id
@@ -177,7 +177,7 @@ class ChatStoreEditTest {
 
         assertFalse(store.editMessage("没有这个会话", "q", "x"))
 
-        store.sendMessage("一个问题")
+        store.send("一个问题")
         store.awaitIdle()
         val id = store.state.value.activeId!!
         val path = store.session(id)!!.visibleMessages
