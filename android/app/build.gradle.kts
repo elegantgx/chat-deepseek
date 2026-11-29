@@ -11,6 +11,13 @@ plugins {
 // 不传就是空串，自检会跳过数据面那一段；仓库里不留任何 Key。
 val verifyApiKey = providers.gradleProperty("verifyApiKey").getOrElse("")
 
+// 远程 HTTPS 联调：-PverifyRemoteOrigin=https://<host>。同样只进 debug 变体，
+// 参数里不写账号密码——登录用的凭据由调用方决定，代码里不硬编码。
+val verifyRemoteOrigin = providers.gradleProperty("verifyRemoteOrigin").getOrElse("")
+// 远程登录用的**测试账号**（不是 owner）：留空就只验 TLS，不碰登录与 Key。
+val verifyRemoteUser = providers.gradleProperty("verifyRemoteUser").getOrElse("")
+val verifyRemotePass = providers.gradleProperty("verifyRemotePass").getOrElse("")
+
 android {
     namespace = "com.elegantgx.deepseek"
     compileSdk = 35
@@ -36,6 +43,9 @@ android {
         getByName("debug") {
             // 自检用的 Key 只进 debug 变体；release 连这个字段都不存在，也就无从泄漏。
             buildConfigField("String", "VERIFY_API_KEY", "\"$verifyApiKey\"")
+            buildConfigField("String", "VERIFY_REMOTE_ORIGIN", "\"$verifyRemoteOrigin\"")
+            buildConfigField("String", "VERIFY_REMOTE_USER", "\"$verifyRemoteUser\"")
+            buildConfigField("String", "VERIFY_REMOTE_PASS", "\"$verifyRemotePass\"")
         }
     }
 

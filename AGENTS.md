@@ -117,13 +117,16 @@ go test ./... && go vet ./...
   `data/` 已有：档案与账号落盘（`profile/`）、Keystore AES-GCM 凭据（`crypto/`）、
   登录态恢复与每账号 CookieJar（`auth/`）、ServerTarget/ApiClient/CSRF 重取（`net/`）、
   SSE 分帧与事件映射 + 流式客户端（`stream/`）、
-  会话 CRUD 与版本锁（`chat/`，会话本体按原样 JSON 搬运），
-  51 条 JVM 单测；状态层、界面仍未开始。
+  会话 CRUD 与版本锁（`chat/`，会话本体按原样 JSON 搬运）、
+  设置与 API Key（`settings/`，偏好未知键原样保留），
+  63 条 JVM 单测；状态层、界面仍未开始。
+  **远程 HTTPS 也已实测**：tailnet 域名证书（系统信任）、HTTP/2、登录/设置/写 Key/流式/会话全通，
+  非回环明文被网络安全策略拦掉（清单见产品文档 §7）。
   已定但**未实现**：状态层照搬 `src/` 语义（不改 `src/`，保上游可合并）；
   正文 Compose 原生、数学 JLaTeXMath、Mermaid 离屏 WebView 出图、流式只画纯文本。
   静态界面示意 43 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：
   有消息主界面、长按菜单、文本选中、按住说话（录音/上滑取消）、来源卡、站内浏览。
-  流式、长代码块、表格、公式、错误态等仍未出稿。
+  流式过程中的样子仍未出稿。
 - 打包：`electron-builder.yml` 出 Linux/macOS 便携 zip（`chat-deepseek-<ver>-linux-amd64.zip`、
   `...-macos-arm64.zip`）和 Windows 只含单文件 NSIS setup 的 zip（`...-windows-amd64.zip`）；
   Go 二进制（也是 CLI）随包放在 `resources/bin/`；Linux 另发纯服务端 `...-linux-server-amd64.zip`。

@@ -84,9 +84,11 @@ ServerProfile 1 ── n Account ── 1 Credential
   而 Android 上**任何线程**的未捕获异常都会杀掉整个 App；所以读写线程一律就地吞掉异常，
   转入「连接已断开」状态，由上层决定重连或重建。这条在真机上踩到过，不是假想风险。
 
-## 7. 本机链路与数据层已实测（2026-11-29）
+## 7. 本机与远程链路已实测（2026-11-29）
 
-真机（荣耀 Magic8，arm64）上跑通「APK 内的 Go 后端 ↔ Kotlin 壳」，以下均为实测结论，不是设计推断：
+真机（荣耀 Magic8，arm64）上用内置自检（debug 变体，验完即删）跑通两条路：
+「APK 内的 Go 后端 ↔ Kotlin 壳」与「Kotlin 壳 ↔ 远程 HTTPS 服务端」。
+以下均为实测结论，不是设计推断：
 
 | 验证项 | 结果 |
 | --- | --- |
@@ -101,6 +103,9 @@ ServerProfile 1 ── n Account ── 1 Credential
 | 流式连接器 | 产品自己的 `stream/`（`SseDecoder` + `StreamEventParser` + `StreamClient`）在真机上跑通：`ping` 被丢弃、6 类事件齐全、正文 4 字、`stop_reason=END_TURN`，首事件 206ms |
 | 业务读写 | `PUT`/`DELETE /api/v1/settings/api-key`、`GET /api/v1/chats` 均 200，Key 写入后清除、`hasApiKey` 回到 false |
 | 会话版本锁 | 建会话 201/v1 → 整包重读与提交的 JSON 完全一致（含客户端未建模的字段）→ 改名保留消息 → 用旧版本 PUT 拿到 409 `version_conflict` → 列表显示新标题 → 删除 204、再读 404 |
+| 设置与 Key | `GET/PUT /settings` 往返：服务端不认识的自定义键原样存活；Key 写入后 `hasApiKey=true`；服务端拿它请求一次 DeepSeek 的 verify 返回 204；清除后立即 `false` |
+| 远程 HTTPS | `https://<host>.ts.net/healthz` 200、HTTP/2、TLS 1.3（Let's Encrypt 证书被系统信任）；同一域名的明文请求被网络安全策略拦截（`CLEARTEXT … not permitted`）；登录、设置、写 Key、verify、流式、会话列表全通 |
+| 跨客户端一致 | App 写入的 Key 在同一测试账号上活过进程重启（再跑一次 `hasApiKey=true`）；Web 端建的会话在 App 的远程列表里以 `条数=1` 出现 |
 | 动态端口 | 配置写 `127.0.0.1:0`，`service.start` 回报内核分配的真实端口（实测 35417、36251），`/healthz` 与数据面都能连上；驻留期间用同机浏览器（小窗模式）直连该端口同样返回页面，说明端口是真的在监听，不是 App 内部自连接 |
 | 进程不泄漏 | 驻留后 `ps` 可见两层子进程（App → ipc → serve），`am force-stop` 后两个 `libchatd.so` 全部消失 |
 | Activity 重建 | 小窗模式反复进出触发 5 次 `onCreate`（App pid 不变），`spawn ipc` 只有 1 次；两次 `service.start` 报同一个 serve pid 与端口 → 进程级单例成立 |
@@ -112,15 +117,18 @@ ServerProfile 1 ── n Account ── 1 Credential
 「不留孤儿」的机制是 **stdin EOF**，不是信号：父进程一死，内核关掉管道写端，ipc 读到 EOF
 走优雅退出并回收 `serve`。`Pdeathsig` 只在 ipc 自己被 `SIGKILL` 时兜底（见 `docs/ipc.md` §4.9）。
 
-JVM 单测 51 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+JVM 单测 63 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
 CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
 「CSRF 失效自动重取」的**请求序列**，SSE 分帧与事件映射的宽松/严格边界
 （`ping` 与未知类型丢弃、工具块原样透传、提前 EOF 归为 `interrupted`），
-以及会话 CRUD 的版本语义（串行保存、409 不覆盖、创建冲突回退、删除 404 视同成功）与
-「Web 写的会话整包往返不丢字段」。
+会话 CRUD 的版本语义（串行保存、409 不覆盖、创建冲突回退、删除 404 视同成功）、
+「Web 写的会话整包往返不丢字段」，以及设置的整包偏好语义（改一个键不丢别的键、
+verify 的 401 不被当成会话过期、空白 Key 在本地就被挡住）。
 
-本节只覆盖**本机链路与数据层鉴权**。远程服务器连接、附件上传、语音、Markdown/公式/Mermaid 渲染、
+本节覆盖**鉴权与数据面**（本机与远程）。附件上传、语音、Markdown/公式/Mermaid 渲染、
 多账号切换、升级安装、备份恢复都不在此列，不要拿它当「Android 端已可用」的依据。
+远程的实测环境是用户自建服务端 + tailnet 域名证书；公网 VPS、自签证书、反向代理前缀
+这些变体没有验过。
 
 ## 8. 界面结构
 
@@ -137,7 +145,7 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
   - **40/41 按住说话**：底部升起渐变（录音蓝 `#76a2f5`、取消红 `#f3b4b4` 为底），白色/红色提示语 + 波形刻度；按住期间输入卡隐藏。
   - **42 来源卡**：底部抽屉，标题「搜索结果」+ 关闭，三条来源（站点/日期/标题/摘要）带序号角标，**不给任何一条加选中态**。
   - **43 站内浏览**：只有 App 顶栏（关闭 / 网页标题 / 用外部浏览器打开），内容就是网页本身。
-- **未出的状态**：流式、长代码块、表格、公式、错误与重试等，见 §11。本批稿只定结构，像素细节实现时按真机再调。
+- **未出的状态**：流式过程中（逐字增长的那几秒）还没有稿子，见 §11。本批稿只定结构，像素细节实现时按真机再调。
 
 ## 9. 工程形态
 
@@ -155,7 +163,8 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
   `crypto/`（Keystore AES-GCM，AAD 绑定账号）、`auth/`（cookie 加密落盘、登录态恢复、
   每账号一套 CookieJar）、`net/`（ServerTarget 决议、ApiClient、CSRF 失效自动重取）、
   `stream/`（SSE 分帧、事件映射、流式客户端与失败分类）、
-  `chat/`（会话 CRUD、内存版本簿与串行保存；会话本体按原样 JSON 搬运，消息模型留给状态层）。
+  `chat/`（会话 CRUD、内存版本簿与串行保存；会话本体按原样 JSON 搬运，消息模型留给状态层）、
+  `settings/`（偏好白名单视图、Key 增删校验、verify 的错误归类）。
   状态层、界面都还没开始。
 - **监听地址钉 `127.0.0.1:0` 已从界面移进 `LocalServer.connect()`**：`config.json` 会随卸载重装、
   清理数据被重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 就重钉一次（一次空转 RPC），

@@ -122,6 +122,10 @@ class SelfCheckActivity : ComponentActivity() {
             // 会话 CRUD 走产品自己的 ChatRepository：证明 Go 的 parseSession 认这份 JSON，
             // 且整包往返不丢 Kotlin 还没建模的字段（Web 与 Android 共用同一份数据）。
             ChatCheck.run(filesDir, local, http, secretBox, ::reportLine)
+            // 设置与 Key：偏好往返（含未知键）、服务端 verify 真的去请求一次 DeepSeek、清除后 hasApiKey=false。
+            SettingsCheck.run(filesDir, local, http, secretBox, ::reportLine)
+            // 远程 HTTPS：不需要账号，也不需要 ipc——只验名字解析、证书信任与本机之外的明文拦截。
+            RemoteCheck.run(http, ::reportLine)
             // 所有要用 Key 的检查都跑完了，才把它从这台手机上删掉；
             // 删完再停服务，否则第二次跑会看到上一轮留下的 serve。
             DataPlaneCheck.clearApiKey(http, local, ::reportLine)

@@ -28,7 +28,9 @@ import java.io.IOException
  * 一个账号的 `/api/v1` 客户端。
  *
  * 三件事在这里收口：
- * 1. **cookie 由 CookieJar 管**（[cookies] 是落盘实现），所以进程重启后登录态还在；
+ * 1. **cookie 由 CookieJar 管**（[cookies] 是落盘实现），所以进程重启后登录态还在。
+ *    必须传真的 jar：`CookieJar.NO_COOKIES` 会丢掉登录响应的 `Set-Cookie`，下一个请求
+ *    就变成匿名请求（服务端回「请先登录」，看着像密码错——远程自检里踩过）；
  * 2. **CSRF 只在内存**，每次 `me()`/`login()` 刷新；写请求遇到 `403 invalid_csrf` 会自动
  *    重取一次再重试——服务端会话重建后旧 token 立刻失效，这是唯一不打扰用户的做法；
  * 3. **错误归一**成 [ApiException]，401 由 `me()` 翻译成「未登录」而不是异常。
