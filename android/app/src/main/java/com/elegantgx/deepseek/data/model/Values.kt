@@ -100,6 +100,23 @@ class Citation internal constructor(val json: JsonObject) {
     override fun equals(other: Any?): Boolean = other is Citation && other.json == json
 
     override fun hashCode(): Int = json.hashCode()
+
+    companion object {
+
+        /**
+         * 新建引用，键与 `TextCitation` 完全一致：`encrypted_index` 按协议恒为空串，
+         * 写出来 Web 端读到的结构与流里下发的一样。
+         */
+        fun of(url: String, title: String?, citedText: String): Citation = Citation(
+            buildJsonObject {
+                put("type", "web_search_result_location")
+                put("url", url)
+                put("title", title?.let(::JsonPrimitive) ?: JsonNull)
+                put("cited_text", citedText)
+                put("encrypted_index", "")
+            },
+        )
+    }
 }
 
 /** 本轮请求的用量，对应 `MessageUsage`；字段缺失按未知处理，不补 0。 */

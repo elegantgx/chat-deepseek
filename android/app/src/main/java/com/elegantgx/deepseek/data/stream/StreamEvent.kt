@@ -18,36 +18,45 @@ sealed interface StreamEvent {
 
     data class BlockStop(val index: Int) : StreamEvent
 
-    data class MessageDelta(val stopReason: StopReason, val usage: Usage?) : StreamEvent
+    /**
+     * [stopDetails] 目前只有 `{"type":"refusal","category":null,"explanation":null}` 一种，
+     * 客户端不解构它，但要原样存进消息（`reply.ts` 直接搬运 `delta.stop_details`）。
+     */
+    data class MessageDelta(
+        val stopReason: StopReason,
+        val stopDetails: JsonObject?,
+        val usage: Usage?,
+    ) : StreamEvent
 
     data object MessageStop : StreamEvent
 }
 
-enum class StopReason {
-    END_TURN,
-    MAX_TOKENS,
-    TOOL_USE,
-    REFUSAL,
+enum class StopReason(val wire: String) {
+    END_TURN("end_turn"),
+    MAX_TOKENS("max_tokens"),
+    TOOL_USE("tool_use"),
+    REFUSAL("refusal"),
     ;
 
     companion object {
         /** 白名单之外的 `stop_reason` 视为不合法帧（与 web 一致，宁可不认也不猜）。 */
-        fun from(raw: String?): StopReason? = when (raw) {
-            "end_turn" -> END_TURN
-            "max_tokens" -> MAX_TOKENS
-            "tool_use" -> TOOL_USE
-            "refusal" -> REFUSAL
-            else -> null
-        }
+        fun from(raw: String?): StopReason? = entries.firstOrNull { it.wire == raw }
     }
 }
 
-/** 四个计数字段必须齐全才是合法 usage；缺一个就当没有（不要拿 0 冒充）。 */
+/**
+ * 四个计数字段必须齐全才是合法 usage；缺一个就当没有（不要拿 0 冒充）。
+ *
+ * [webSearchRequests] / [toolSearch] 来自可选的 `server_tool_use`，只有本轮对外输出过搜索结果块
+ * 才出现；缺省时写回消息也不补 0（与 Web 存的 usage 对象一致）。
+ */
 data class Usage(
     val inputTokens: Int,
     val cacheCreationInputTokens: Int,
     val cacheReadInputTokens: Int,
     val outputTokens: Int,
+    val webSearchRequests: Int? = null,
+    val toolSearch: Int? = null,
 )
 
 /** 正文里的来源标注，服务端把模型的引用标记还原成这个结构。 */

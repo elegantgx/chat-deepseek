@@ -50,8 +50,9 @@ class StreamEventParser(
         "content_block_stop" -> payload.index()?.let { StreamEvent.BlockStop(it) }
 
         "message_delta" -> {
-            val stopReason = StopReason.from(payload.obj("delta")?.str("stop_reason")) ?: return null
-            StreamEvent.MessageDelta(stopReason, usage(payload.obj("usage")))
+            val delta = payload.obj("delta") ?: return null
+            val stopReason = StopReason.from(delta.str("stop_reason")) ?: return null
+            StreamEvent.MessageDelta(stopReason, delta.obj("stop_details"), usage(payload.obj("usage")))
         }
 
         "message_stop" -> StreamEvent.MessageStop
@@ -111,11 +112,15 @@ class StreamEventParser(
             return null
         }
         // 四个计数缺一个就当没有：拿 0 冒充会让统计悄悄错。
+        val serverToolUse = payload.obj("server_tool_use")
         return Usage(
             inputTokens = payload.int("input_tokens") ?: return null,
             cacheCreationInputTokens = payload.int("cache_creation_input_tokens") ?: return null,
             cacheReadInputTokens = payload.int("cache_read_input_tokens") ?: return null,
             outputTokens = payload.int("output_tokens") ?: return null,
+            // 子字段各自缺省，缺哪个就不写哪个；整个对象缺失同上。
+            webSearchRequests = serverToolUse?.int("web_search_requests"),
+            toolSearch = serverToolUse?.int("tool_search"),
         )
     }
 

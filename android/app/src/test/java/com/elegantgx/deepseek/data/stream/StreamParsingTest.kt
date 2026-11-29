@@ -87,6 +87,23 @@ class StreamParsingTest {
     }
 
     @Test
+    fun `message_delta 带拒绝细节与搜索用量`() {
+        val event = parser.parse(
+            """{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","category":null,"explanation":null}},"usage":{"input_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5,"server_tool_use":{"web_search_requests":2,"tool_search":1}}}""",
+        ) as StreamEvent.MessageDelta
+
+        assertEquals(StopReason.REFUSAL, event.stopReason)
+        assertEquals(
+            """{"type":"refusal","category":null,"explanation":null}""",
+            event.stopDetails?.toString(),
+            "拒绝细节原样保存，不在解析层解释",
+        )
+        assertEquals(2, event.usage?.webSearchRequests)
+        assertEquals(1, event.usage?.toolSearch)
+        assertEquals(5, event.usage?.outputTokens)
+    }
+
+    @Test
     fun `非法帧一律丢弃而不是传半个下去`() {
         assertNull(parser.parse("""{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}"""), "缺 index")
         assertNull(parser.parse("""{"type":"content_block_delta","index":-1,"delta":{"type":"text_delta","text":"x"}}"""), "负 index")

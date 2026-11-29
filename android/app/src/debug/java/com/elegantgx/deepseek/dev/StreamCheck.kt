@@ -3,15 +3,25 @@ package com.elegantgx.deepseek.dev
 import com.elegantgx.deepseek.data.auth.CredentialStore
 import com.elegantgx.deepseek.data.auth.SessionManager
 import com.elegantgx.deepseek.data.crypto.SecretBox
+import com.elegantgx.deepseek.data.model.Block
+import com.elegantgx.deepseek.data.model.Message
+import com.elegantgx.deepseek.data.model.ReplyStatus
 import com.elegantgx.deepseek.data.net.LocalTargetResolver
 import com.elegantgx.deepseek.data.profile.Account
 import com.elegantgx.deepseek.data.profile.ProfileStore
 import com.elegantgx.deepseek.data.profile.ServerProfile
+import com.elegantgx.deepseek.data.reply.applyEvent
+import com.elegantgx.deepseek.data.reply.canContinueReply
+import com.elegantgx.deepseek.data.reply.getThinkingSeconds
+import com.elegantgx.deepseek.data.reply.settleReply
+import com.elegantgx.deepseek.data.reply.toRequestMessages
 import com.elegantgx.deepseek.data.stream.Delta
 import com.elegantgx.deepseek.data.stream.StreamEvent
 import com.elegantgx.deepseek.ipc.LocalServer
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -35,6 +45,8 @@ internal object StreamCheck {
 
     /** 与 `src/services/chat/store.ts` 的 SYSTEM_PROMPT 一致；空串会让上游行为不同。 */
     private const val SYSTEM_PROMPT = "该助手为DeepSeek，由深度求索公司创造。"
+
+    private const val QUESTION = "只回复四个字：链路打通"
 
     fun run(
         filesDir: File,
@@ -70,7 +82,7 @@ internal object StreamCheck {
                         buildJsonArray {
                             addJsonObject {
                                 put("role", "user")
-                                put("content", "只回复四个字：链路打通")
+                                put("content", QUESTION)
                             }
                         },
                     )
@@ -86,11 +98,23 @@ internal object StreamCheck {
                 var stopReason = ""
                 var usage = ""
 
+                // 归并走的是产品自己的 `applyEvent`：这里同时验证「真流 → 消息」这一段，
+                // 而不是再写一份「把正文拼起来」的影子实现。
+                var reply = Message.assistant(
+                    id = "selfcheck",
+                    createdAt = started,
+                    model = "deepseek-flash",
+                    thinking = false,
+                    search = false,
+                )
+                val blockIndexes = mutableMapOf<Int, Int>()
+
                 api.streamMessage(body).collect { event ->
                     if (firstEventMs < 0) {
                         firstEventMs = System.currentTimeMillis() - started
                     }
                     kinds += event.kind()
+                    reply = applyEvent(reply, event, System.currentTimeMillis(), blockIndexes)
                     when (event) {
                         is StreamEvent.BlockDelta -> when (val delta = event.delta) {
                             is Delta.Text -> text.append(delta.text)
@@ -106,11 +130,35 @@ internal object StreamCheck {
                     }
                 }
 
+                reply = settleReply(reply, ReplyStatus.DONE, System.currentTimeMillis())
+
                 log("E1 事件数=${kinds.size} 类型=${kinds.joinToString(",")}")
                 log("E2 首个事件 ${firstEventMs}ms 正文 ${text.length} 字：「${text.toString().take(40)}」")
                 log("E3 stop_reason=$stopReason $usage 用时=${System.currentTimeMillis() - started}ms")
+                log(
+                    "E4 归并：块=${reply.blocks.size} 正文=${reply.text.length} 字 " +
+                        "状态=${reply.status} 可续写=${canContinueReply(reply)}",
+                )
+                val params = toRequestMessages(
+                    history = emptyList(),
+                    question = Message.user(id = "q", content = QUESTION, createdAt = started),
+                )
+                val roles = params.joinToString(",") { (it.json()["role"] as JsonPrimitive).content }
+                log("E5 请求上下文：${params.size} 条，角色=$roles")
                 require(text.isNotEmpty()) { "一个正文字符都没收到" }
                 require(stopReason.isNotEmpty()) { "没有收到 stop_reason" }
+                require(reply.text == text.toString()) { "归并后的正文与逐字拼出来的不一致" }
+                require(params.size == 1) { "空历史时请求上下文应只有本轮提问" }
+                require(body["messages"] == JsonArray(params.map { it.json() })) {
+                    "组装的请求上下文与实发的 messages 不一致"
+                }
+                // 思考块只在开启深度思考时出现；这一轮没开就跳过，不打印假数据。
+                val thinking = reply.blocks.filterIsInstance<Block.Thinking>().firstOrNull()
+                val from = thinking?.startedAt
+                val to = thinking?.endedAt
+                if (from != null && to != null) {
+                    log("E6 思考用时=${getThinkingSeconds(from, to)}s")
+                }
                 log("流式检查通过")
             }
         } catch (e: Throwable) {

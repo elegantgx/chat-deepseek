@@ -18,6 +18,9 @@ sealed class Block(open val raw: JsonElement) {
 
     val type: String get() = (raw as? JsonObject)?.string("type").orEmpty()
 
+    /** 原始 JSON；认不出的块可能不是对象，此时为 null。 */
+    val json: JsonObject? get() = raw as? JsonObject
+
     override fun toString(): String = raw.toString()
 
     override fun equals(other: Any?): Boolean = other is Block && other.raw == raw
