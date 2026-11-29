@@ -1,9 +1,15 @@
 package com.elegantgx.deepseek.di
 
 import android.content.Context
+import com.elegantgx.deepseek.data.auth.CredentialStore
+import com.elegantgx.deepseek.data.auth.SessionManager
 import com.elegantgx.deepseek.data.crypto.KeystoreSecretBox
 import com.elegantgx.deepseek.data.crypto.SecretBox
+import com.elegantgx.deepseek.data.files.DirLocalFiles
+import com.elegantgx.deepseek.data.files.LocalFiles
+import com.elegantgx.deepseek.data.net.LocalTargetResolver
 import com.elegantgx.deepseek.data.profile.ProfileStore
+import com.elegantgx.deepseek.ipc.LocalServer
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -28,11 +34,29 @@ annotation class DataDir
 @Qualifier
 annotation class NativeBinary
 
+/** 附件原件（对标网页端的 IndexedDB）；导入暂存用 [StagingDir]，两者不能混。 */
+@Qualifier
+annotation class AttachmentsDir
+
+/** 历史导入的暂存目录：导入失败/取消只清这里，正式原件不受影响。 */
+@Qualifier
+annotation class StagingDir
+
 /**
- * 进程级单例的提供者。
+ * 手写的诊断日志（`files/client.log`）。
  *
- * 这里只放「必须跟 App 进程同生共死」的东西：Activity 重建、`am start` 再来一次都不能多建一份。
- * 界面自己 new 出来的东西不要往这里塞。
+ * 这台真机上的 logcat 不一定能读（定制系统），所以连接/登录这类「失败了但界面只显示一句话」的
+ * 事必须落文件，`adb run-as … cat` 能事后查。
+ */
+@Qualifier
+annotation class ClientLog
+
+/**
+ * 进程级单例的提供者，兼放数据层的接线。
+ *
+ * 带 `@Singleton` 的只放「必须跟 App 进程同生共死」的东西：Activity 重建、`am start` 再来一次都不能多建一份。
+ * 不带 `@Singleton` 的几个（凭据、会话管理、本机地址解析）是无状态接线，谁 new 一份都一样，
+ * 放这里只为让 `ChatRuntime` 的构造函数短一点、测试能单独换掉。界面自己 new 的东西不要往这里塞。
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -55,6 +79,24 @@ object AppModule {
     fun profileStore(@ApplicationContext context: Context): ProfileStore =
         ProfileStore(File(context.filesDir, ProfileStore.FILE_NAME))
 
+    @Provides
+    @Singleton
+    @AttachmentsDir
+    fun attachmentsLocalFiles(@ApplicationContext context: Context): LocalFiles =
+        DirLocalFiles(File(context.filesDir, "files/attachments"))
+
+    @Provides
+    @Singleton
+    @StagingDir
+    fun stagingLocalFiles(@ApplicationContext context: Context): LocalFiles =
+        DirLocalFiles(File(context.filesDir, "files/history-staging"))
+
+    @Provides
+    @Singleton
+    @ClientLog
+    fun clientLogFile(@ApplicationContext context: Context): File =
+        File(context.filesDir, "client.log")
+
     /**
      * 凭据加密。密钥在 Android Keystore 里，不可导出；换机或清 Keystore 后旧密文解不开，
      * 上层据此要求重新登录（见 CredentialStore）。
@@ -75,4 +117,21 @@ object AppModule {
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
+
+    // 下面三个是无状态的接线对象（不缓存数据、不持有界面），不做 @Singleton：
+    // 谁要谁 new 一份和复用一份没有区别，硬绑成单例反而让测试要拆图。
+
+    @Provides
+    fun credentialStore(profiles: ProfileStore, secretBox: SecretBox): CredentialStore =
+        CredentialStore(profiles, secretBox)
+
+    @Provides
+    fun sessionManager(
+        http: OkHttpClient,
+        profiles: ProfileStore,
+        credentials: CredentialStore,
+    ): SessionManager = SessionManager(http, profiles, credentials)
+
+    @Provides
+    fun localTargetResolver(local: LocalServer): LocalTargetResolver = LocalTargetResolver(local)
 }

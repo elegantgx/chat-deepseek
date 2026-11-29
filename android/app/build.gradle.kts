@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
     // KSP 是 Hilt 的注解处理器入口；它必须排在 hilt 之前。
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
@@ -34,6 +35,7 @@ android {
 
     buildFeatures {
         buildConfig = true
+        compose = true
     }
 
     buildTypes {
@@ -69,7 +71,21 @@ android {
 }
 
 dependencies {
-    // 界面基类与协程作用域：Activity 里的异步活儿都挂在 lifecycleScope 上，重建时自动取消。
+    // 界面。Compose 一组版本由 BOM 统一，单独写版本只会和 BOM 打架。
+    // 导航与 Hilt 的 Compose 集成不是「多装一个库」，是换掉两块手搓的样板（返回栈、ViewModel 注入）。
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.preview)
+    debugImplementation(libs.androidx.compose.tooling)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    // collectAsStateWithLifecycle：退到后台就停止收集，流式增量不再白刷。
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.hilt.navigation.compose)
+
+    // 界面基类与 lifecycleScope：debug 诊断页仍用 Views + lifecycleScope，所以 activity-ktx 还得留着。
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)

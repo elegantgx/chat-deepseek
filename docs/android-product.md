@@ -119,6 +119,7 @@ ServerProfile 1 ── n Account ── 1 Credential
 | 进程不泄漏 | 驻留后 `ps` 可见两层子进程（App → ipc → serve），`am force-stop` 后两个 `libchatd.so` 全部消失 |
 | Activity 重建 | 小窗模式反复进出触发 5 次 `onCreate`（App pid 不变），`spawn ipc` 只有 1 次；两次 `service.start` 报同一个 serve pid 与端口 → 进程级单例成立 |
 | 依赖注入 | Hilt 注入的 `LocalServer`/`OkHttpClient`/数据目录在界面与自检里都拿到同一实例；重建 3 次 `onCreate` 仍只 `spawn ipc` 1 次 |
+| 界面接线（3a-1 第一步） | 真机上从连接页走真链路：本机登录后「已连接」页显示本次 `127.0.0.1:<随机端口>`、账号与真实会话条数；`am force-stop` 后重开自动恢复、不弹登录；旋转与进出小窗仍是同一连接（产品 Activity 已去掉 `configChanges`）；退出登录后能用同一密码再登；远程用同一套界面登录 tailnet 服务端，列表与设置来自该账号 |
 | 凭据加密 | Keystore AES-GCM：同一明文两次密文不同（IV 随机）；换 AAD、改动密文一位都抛 `AEADBadTagException` |
 | 数据面登录态跨进程 | 登录后加密落盘 → `am force-stop` → 重启：磁盘凭据解密成功、`/auth/me` 200；serve 端口 35981 → 39901 变了仍有效（cookie 按 host 复用，不认端口） |
 | 页对齐 | 二进制 `LOAD` 段 16 KB 对齐（`0x4000`），满足 Android 15+ 要求 |
@@ -184,12 +185,19 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 - **单模块 `:app` + 包分层**：`ipc/`、`data/`、`render/`、`ui/`。不提前拆多模块。
 - **version catalog** 统一依赖（`android/gradle/libs.versions.toml`），**Hilt（KSP）** 做依赖注入
   （为交接给协作者，采用标准工具）。已落地版本：AGP 8.7.3 / Kotlin 2.0.21 / KSP 2.0.21-1.0.27 /
-  Hilt 2.52 / OkHttp 4.12.0 / kotlinx-serialization 1.7.3 / 协程 1.9.0 / activity-ktx 1.9.3。
-  界面基类用 `ComponentActivity`：Hilt 2.52 的注解处理器明确拒绝裸 `Activity`（实测报错），
-  `lifecycleScope` 也只在这个基类上才有，异步 ipc 调用因此能随界面销毁一起取消。
-- **进程级单例只有四个**，全在 `di/AppModule.kt`：`LocalServer`（ipc 持有者）、`OkHttpClient`、
-  `@DataDir File`、`@NativeBinary File`；另有 `ProfileStore` 与 `SecretBox` 两个单例。
+  Hilt 2.52 / OkHttp 4.12.0 / kotlinx-serialization 1.7.3 / 协程 1.9.0 / activity 1.9.3 /
+  Compose BOM 2024.12.01（ui 1.7.6、material3 1.3.1）/ navigation 2.8.5 / hilt-navigation 1.2.0。
+  Compose 编译器是 Kotlin 2.0 起的独立插件（`org.jetbrains.kotlin.plugin.compose`，版本跟 kotlin 一致），
+  **不写** `composeOptions.kotlinCompilerExtensionVersion`。界面基类是 `ComponentActivity`
+  （Hilt 2.52 的注解处理器明确拒绝裸 `Activity`，实测报错），Compose 由 `setContent` 挂载，单 Activity。
+- **进程级单例五个**，全在 `di/AppModule.kt`：`LocalServer`（ipc 持有者）、`ChatRuntime`
+  （当前连接 + 状态层 + 设置快照 + `client.log`）、`OkHttpClient`、`@DataDir File`、
+  `@NativeBinary File`；另有 `ProfileStore` 与 `SecretBox` 两个单例。
   界面只注入、不构造——小窗反复进出实测触发 5 次 `onCreate`，手工 new 的单例会跟着界面重建。
+  `ChatRuntime` 放进程级是因为它装着**正在流的回复、在途上传与草稿**：网页端的对应物是模块级
+  zustand 单例；挂到 ViewModel 上则「按返回把聊天目标弹出」就等于掐断流
+  （navigation-compose 会 clear 该目标的 ViewModel），助手消息停在半句、收尾没落盘（服务端没有副本）。
+  它不持有 Context/Activity，也不存界面状态（焦点、滚动、弹窗留在 Compose），换设计稿不碰它。
 - **`data/` 现状**：`profile/`（档案与账号落盘，临时文件 + fsync + rename）、
   `crypto/`（Keystore AES-GCM，AAD 绑定账号）、`auth/`（cookie 加密落盘、登录态恢复、
   每账号一套 CookieJar）、`net/`（ServerTarget 决议、ApiClient、CSRF 失效自动重取）、
@@ -207,12 +215,16 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
   保存串行、删除期间不写回、缓存淘汰）、
   `settings/`（偏好白名单视图、Key 增删校验、verify 的错误归类）。
   状态层的会话、生成、派生动作、附件、草稿与历史导入导出都已按 `store.ts` 语义落地
-  （缺上传前图片缩放与「删除会话时清理不再引用的附件」），界面仍未开始。
+  （缺上传前图片缩放与「删除会话时清理不再引用的附件」）；
+  `runtime/`（`ChatRuntime`：冷启动恢复、本机/远程连接、硬重置、设置快照）与 `ui/`
+  （Compose 壳、连接页、只摆事实的「已连接」页）已接上真链路。
+  3a-1 界面进度：连接页完成；会话列表、聊天、附件、设置是后续小步。
 - **监听地址钉 `127.0.0.1:0` 已从界面移进 `LocalServer.connect()`**：`config.json` 会随卸载重装、
   清理数据被重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 就重钉一次（一次空转 RPC），
   而不是在某个 `onCreate` 里钉一次。
-- **i18n 构建时生成**：从 `src/i18n/zh.ts`、`en.ts` 生成 `strings.xml`（`values/` 英文、`values-zh/` 中文），
-  保留 `{name}` 占位符并标 `formatted="false"`，key 转 snake_case；两端 key 集合不一致则构建失败。
+- **i18n 构建时生成**（**尚未实现**）：从 `src/i18n/zh.ts`、`en.ts` 生成 `strings.xml`
+  （`values/` 英文、`values-zh/` 中文），保留 `{name}` 占位符并标 `formatted="false"`，key 转 snake_case；
+  两端 key 集合不一致则构建失败。3a-1 的界面文案目前是硬编码中文，等照设计稿重做界面那一轮一起迁。
 - **版本号**：`versionName` 取自 `package.json`（与 Go 二进制同源），
   `versionCode = major*10000 + minor*100 + patch`。
 - **签名与 CI 延后**：v1 用 debug 签名本地出包；正式 keystore 与 GitHub Actions 等要分发时再做。
@@ -247,6 +259,9 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 - 文本选择是**整条可选**（39）；局部字符级选区不做。
 - 引用来源卡是**底部抽屉**（42），条目不设选中态。
 - 站内浏览**只有 App 顶栏**（43），网页内容就是原版页面。
+- **本机服务的启动时机跟着「服务器选择」**：用户选本机（首次初始化，以及以后每次选中）才启动
+  `libchatd`/`serve`；选远程时不应启动。**当前缺口**：已经因本机连接起过的服务，切到远程不会停，
+  真机上表现为「连远程时本机服务还在跑」——`ChatRuntime` 现在只建不撤，这条待补。
 - **界面第一步只求可用**：3a-1 用已经定型的 `data/` 状态层搭一个不套设计稿的骨架
   （会话列表、输入、发送、附件卡片的上传中/失败两态），先确认「状态层真的能被界面驱动」；
   视觉从 3a-2 起按 `docs/android/mockups/` 逐屏做。

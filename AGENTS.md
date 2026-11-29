@@ -93,7 +93,7 @@ go test ./... && go vet ./...
 
 ## 8. 状态与文档索引
 
-当前（2026-11-27）：
+当前（2026-11-29）：
 
 - v1 服务端可用：账户/组、登录/CSRF、设置与 Key 加密、会话版本锁、附件、DeepSeek 代理、Web UI 嵌入、`info`/`config set`/`service`/`backup` 均已完成；`go test ./...`、`go vet ./...` 通过。
 - 前端：`pnpm type`、`pnpm lint`、`pnpm build` 通过。无自动化测试。
@@ -111,9 +111,11 @@ go test ./... && go vet ./...
   **本机链路已在真机实测通过**：APK 内的 Go 二进制可执行、ipc 握手、登录态跨进程复用、
   `serve` 启停、`/api/v1` 的 Cookie + CSRF 鉴权与流式回复均通（清单见产品文档 §7）。
   连同 Activity 重建（小窗反复进出触发 5 次 `onCreate`，ipc 只拉起 1 次）都已实测。
-  界面仍是空壳：没有 Compose 界面。依赖底座已落地：version catalog、
-  Hilt(KSP) 提供进程级单例（`LocalServer`/`OkHttpClient`/数据目录）、OkHttp + kotlinx-serialization
-  已在自检里真实使用，界面基类是 `ComponentActivity`。
+  界面已开始：Compose 壳 + 连接页（本机/远程 + 冷启动恢复）已在真机走通真 ipc 与真 `/api/v1`；
+  页面只有 `Starting / NeedsConnect / Ready` 三分叉，会话列表/聊天/附件/设置是后续小步（3a-1 只求可用，
+  视觉从 3a-2 起照 `docs/android/mockups/` 做）。依赖底座：version catalog、Hilt(KSP) 提供进程级单例
+  （`LocalServer`/`ChatRuntime`/`OkHttpClient`/数据目录）、Compose BOM 2024.12.01 + Material3、
+  navigation-compose + hilt-navigation-compose，界面基类是 `ComponentActivity`。
   `data/` 已有：档案与账号落盘（`profile/`）、Keystore AES-GCM 凭据（`crypto/`）、
   登录态恢复与每账号 CookieJar（`auth/`）、ServerTarget/ApiClient/CSRF 重取（`net/`）、
   SSE 分帧与事件映射 + 流式客户端（`stream/`）、
@@ -127,10 +129,12 @@ go test ./... && go vet ./...
   设置与 API Key（`settings/`，偏好未知键原样保留），
   历史导入导出（`data/history/`，归档 v3：ZIP 读写校验、schema、归档↔本地转换、暂存换 ID、
   导入/导出/清空三个入口，语义照搬 `src/services/chat/history/` 与 `backup.ts`），
-  193 条 JVM 单测；界面仍未开始。
+  连接层（`data/runtime/`，`ChatRuntime`：冷启动恢复、本机/远程连接、硬重置、设置快照、`client.log` 诊断），
+  193 条 JVM 单测；界面目前只有连接页与「已连接」事实页。
   **远程 HTTPS 也已实测**：tailnet 域名证书（系统信任）、HTTP/2、登录/设置/写 Key/流式/会话全通，
   非回环明文被网络安全策略拦掉（清单见产品文档 §7）。
-  已定但**未实现**：上传前图片缩放与「删除会话时清理不再引用的附件」；
+  已定但**未实现**：上传前图片缩放、「删除会话时清理不再引用的附件」、切到远程时停掉本机 `serve`
+  （现在只会建不会撤，真机上表现为「连远程时本机服务还在跑」）；
   正文 Compose 原生、数学 JLaTeXMath、Mermaid 离屏 WebView 出图、流式只画纯文本。
   状态层照搬 `src/` 语义，不改 `src/`，保上游可合并。
   静态界面示意 43 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：
