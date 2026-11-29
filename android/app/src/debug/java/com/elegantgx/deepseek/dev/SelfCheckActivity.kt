@@ -122,6 +122,8 @@ class SelfCheckActivity : ComponentActivity() {
             // 会话 CRUD 走产品自己的 ChatRepository：证明 Go 的 parseSession 认这份 JSON，
             // 且整包往返不丢 Kotlin 还没建模的字段（Web 与 Android 共用同一份数据）。
             ChatCheck.run(filesDir, local, http, secretBox, ::reportLine)
+            // 状态层：列表/打开/收尾落盘/改名/删除在真版本锁下走一遍（会话建完就删）。
+            ChatStoreCheck.run(filesDir, local, http, secretBox, ::reportLine)
             // 消息模型：类型化视图改过的会话整包往返一字不差，Android 没建模的键（四层）都还在。
             // 会留一条会话给 Web 端核对，下次自检先清旧的。
             ModelCheck.run(filesDir, local, http, secretBox, ::reportLine)

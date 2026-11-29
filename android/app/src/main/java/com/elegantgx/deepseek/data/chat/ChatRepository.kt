@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 class ChatRepository(
     private val api: ApiClient,
     private val json: Json = ProfileStore.DEFAULT_JSON,
-) {
+) : ChatSessions {
 
     /** 每个会话最近一次从服务端拿到的版本；`putChat` 用它决定 POST 还是 PUT。 */
     private val versions = ConcurrentHashMap<String, Long>()
@@ -36,7 +36,7 @@ class ChatRepository(
     private fun lockFor(id: String): Mutex = locks.computeIfAbsent(id) { Mutex() }
 
     /** 服务端已按 `updatedAt DESC` 排好，这里不再排序。 */
-    suspend fun list(): List<ChatSummary> {
+    suspend override fun list(): List<ChatSummary> {
         val body = api.call("GET", "/api/v1/chats")
         val parsed = runCatching { json.decodeFromString(ChatListBody.serializer(), body.toString()) }
             .getOrElse { throw invalidResponse("会话列表响应缺字段") }
@@ -44,7 +44,7 @@ class ChatRepository(
     }
 
     /** 打开会话：不存在 → null（删除后打开旧链接是常态，不是错误）。 */
-    suspend fun get(id: String): SessionDoc? = lockFor(id).withLock { getLocked(id) }
+    suspend override fun get(id: String): SessionDoc? = lockFor(id).withLock { getLocked(id) }
 
     /** 新建；同 id 已存在时返回 [ApiException] 且 `isConflict`（`db.ts` 的 `createChat`）。 */
     suspend fun create(doc: SessionDoc): Long = lockFor(doc.id).withLock { createLocked(doc) }
@@ -62,20 +62,20 @@ class ChatRepository(
      * 返回保存后的版本。创建时撞 409 会重读一次再按更新走——上一次 POST 可能已经成功，
      * 只是响应丢了；这时再 POST 一次会永远 409。
      */
-    suspend fun save(doc: SessionDoc): Long = lockFor(doc.id).withLock { saveLocked(doc) }
+    suspend override fun save(doc: SessionDoc): Long = lockFor(doc.id).withLock { saveLocked(doc) }
 
     /**
      * 未打开的会话也能改名：先读最新版本再整包 PUT（`db.ts renameSession`）。
      * 返回 false 表示会话已经不存在。
      */
-    suspend fun rename(id: String, title: String, now: Long): Boolean = lockFor(id).withLock {
+    suspend override fun rename(id: String, title: String, now: Long): Boolean = lockFor(id).withLock {
         val current = getLocked(id) ?: return@withLock false
         updateLocked(current.withTitle(title).withUpdatedAt(now), versions.getValue(id))
         true
     }
 
     /** 删除；404 视为已删除（`db.ts deleteSession`）。服务端会一并清理独占附件。 */
-    suspend fun delete(id: String) {
+    suspend override fun delete(id: String) {
         lockFor(id).withLock {
             try {
                 api.call("DELETE", chatPath(id))

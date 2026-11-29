@@ -105,6 +105,7 @@ ServerProfile 1 ── n Account ── 1 Credential
 | 会话版本锁 | 建会话 201/v1 → 整包重读与提交的 JSON 完全一致（含客户端未建模的字段）→ 改名保留消息 → 用旧版本 PUT 拿到 409 `version_conflict` → 列表显示新标题 → 删除 204、再读 404 |
 | 消息模型 | 类型化视图读写真机会话：合成数据在会话/消息/附件/块四层各塞一个未知键，整包往返后逐键保留；读 Web 端真实会话（含「重新生成」的版本）解析出 2 个兄弟版本、选中位与界面的 `1/2` 对得上，原样写回后 JSON 零改动 |
 | 回复归并 | 真服务端流经产品自己的 `applyEvent` 归并成消息：6 类事件、块=1、正文 4 字；`settleReply` 后 `status=done`、`end_turn` 不可续写；`toRequestMessages` 组装的 `messages` 与实发请求逐键相等 |
+| 状态层 | 真版本锁下走完「列表 → 打开 → 收尾 → 改名 → 删除」：遗留 `streaming` 回复打开即变 `stopped`、思考块收尾时间取会话 `updatedAt`，收尾经一次 PUT 落盘（服务端读回仍是 `stopped`），改名与删除同步列表，删完读回 404 |
 | 设置与 Key | `GET/PUT /settings` 往返：服务端不认识的自定义键原样存活；Key 写入后 `hasApiKey=true`；服务端拿它请求一次 DeepSeek 的 verify 返回 204；清除后立即 `false` |
 | 远程 HTTPS | `https://<host>.ts.net/healthz` 200、HTTP/2、TLS 1.3（Let's Encrypt 证书被系统信任）；同一域名的明文请求被网络安全策略拦截（`CLEARTEXT … not permitted`）；登录、设置、写 Key、verify、流式、会话列表全通 |
 | 跨客户端一致 | App 写入的 Key 在同一测试账号上活过进程重启（再跑一次 `hasApiKey=true`）；Web 端建的会话在 App 的远程列表里以 `条数=1` 出现 |
@@ -124,7 +125,7 @@ user/csrf/expiresAt，**没有 `hasApiKey`**（只有 `/auth/me` 的 `meResponse
 所以 `SessionManager.login` 登录成功后会再打一次 `/auth/me`：既拿准确状态，也顺手证明
 cookie 真的进了 CookieJar。
 
-JVM 单测 93 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+JVM 单测 105 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
 CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
 「CSRF 失效自动重取」的**请求序列**，SSE 分帧与事件映射的宽松/严格边界
 （`ping` 与未知类型丢弃、工具块原样透传、提前 EOF 归为 `interrupted`），
@@ -133,8 +134,9 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 未知角色与未知块原样保留，只读一遍不改任何键）、分支算法的逐条对齐（线性规范化、中间插分支、
 根分支切换、只允许切当前路径上的兄弟、版本分组）、
 回复归并（块增量与下标映射、思考块起止时间、拒绝轮次丢弃正文、续写资格）与请求上下文
-（成对筛选、附件文件块、读链接签名、系统信息快照去重），以及设置的整包偏好语义（改一个键不丢别的键、
-verify 的 401 不被当成会话过期、空白 Key 在本地就被挡住）。
+（成对筛选、附件文件块、读链接签名、系统信息快照去重）、会话外壳的竞态（读取期间改名不被旧快照
+覆盖、删除前等在途保存收尾、删除期间不再写回、保存失败可重试、缓存淘汰跳过未保存），
+以及设置的整包偏好语义（改一个键不丢别的键、verify 的 401 不被当成会话过期、空白 Key 在本地就被挡住）。
 
 本节覆盖**鉴权与数据面**（本机与远程）。附件上传、语音、Markdown/公式/Mermaid 渲染、
 多账号切换、升级安装、备份恢复都不在此列，不要拿它当「Android 端已可用」的依据。
@@ -178,6 +180,7 @@ verify 的 401 不被当成会话过期、空白 Key 在本地就被挡住）。
   `model/`（消息/块/附件/引用/用量的类型化视图，持有原始 JSON、未知键不丢；
   分支算法照搬 `branches.ts`）、
   `reply/`（流式事件归并进消息、收尾与续写资格、请求上下文组装，照搬 `reply.ts`）、
+  `state/`（会话列表/打开/改名/删除与落盘，保存串行、删除期间不写回、缓存淘汰）、
   `settings/`（偏好白名单视图、Key 增删校验、verify 的错误归类）。
   状态层（`store.ts` 语义）与界面都还没开始。
 - **监听地址钉 `127.0.0.1:0` 已从界面移进 `LocalServer.connect()`**：`config.json` 会随卸载重装、
