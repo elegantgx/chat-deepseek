@@ -18,4 +18,19 @@ interface ChatSessions {
     suspend fun rename(id: String, title: String, now: Long): Boolean
 
     suspend fun delete(id: String)
+
+    /**
+     * 用一个事务替换当前账号的全部会话（`POST /api/v1/import`）。成功后本地版本从 1 重新开始；
+     * 会话为空时不会走到这里——空归档是「清空」而不是「导入空列表」，服务端也拒绝空数组。
+     */
+    suspend fun importAll(sessions: List<SessionDoc>)
+
+    /** 删除一个附件；导入失败时清理刚上传的文件。 */
+    suspend fun deleteFile(id: String)
+
+    /** 清空当前账号的全部附件；只在清空全部历史时用。 */
+    suspend fun deleteAllFiles()
+
+    /** 读附件原件；服务端没有（404）返回 null，导出时该图片只写元数据。 */
+    suspend fun downloadFile(id: String): ByteArray?
 }

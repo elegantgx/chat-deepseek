@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -26,6 +27,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * 一个账号的 `/api/v1` 客户端。
@@ -148,13 +150,14 @@ class ApiClient(
         body: RequestBody?,
         allowCsrfRetry: Boolean = true,
         needsCsrf: Boolean = true,
+        transport: OkHttpClient = client,
     ): JsonObject = withContext(Dispatchers.IO) {
         if (needsCsrf && isMutating(method)) {
             ensureCsrf()
         }
         val request = buildRequest(method, path, body)
         val response = try {
-            client.newCall(request).execute()
+            transport.newCall(request).execute()
         } catch (e: IOException) {
             throw ApiException.network(e)
         }
@@ -176,10 +179,42 @@ class ApiClient(
         // 会话被服务端重建后，内存里的 CSRF 立刻作废。重取一次再试，且只重试一次。
         if (code == 403 && allowCsrfRetry && error.code == "invalid_csrf") {
             refreshCsrf()
-            return@withContext send(method, path, body, allowCsrfRetry = false, needsCsrf = needsCsrf)
+            return@withContext send(
+                method,
+                path,
+                body,
+                allowCsrfRetry = false,
+                needsCsrf = needsCsrf,
+                transport = transport,
+            )
         }
 
         throw error
+    }
+
+    /**
+     * 整库替换（`POST /api/v1/import`）：服务端在**单个事务**里删掉全部会话再插入这一批。
+     * 附件必须已经上传；成功返回 204，没有响应体。
+     *
+     * 单独给一个更长的读超时：服务端提交后还要清理旧附件（最多 30 秒），
+     * 用默认的 20 秒会在「其实已经导入成功」时误报失败，用户一重试又多导一遍。
+     */
+    suspend fun importSessions(sessions: List<JsonObject>) {
+        val payload = buildJsonObject {
+            put("sessions", JsonArray(sessions))
+        }
+        val slow = client.newBuilder().readTimeout(IMPORT_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+        send("POST", "/api/v1/import", requestBody("POST", payload), transport = slow)
+    }
+
+    /** 删除一个附件（导入失败回滚新上传的文件）。 */
+    suspend fun deleteFile(id: String) {
+        send("DELETE", "/api/v1/files/" + id, requestBody("DELETE", null))
+    }
+
+    /** 清空当前账号的全部附件（清空全部历史）。 */
+    suspend fun deleteAllFiles() {
+        send("DELETE", "/api/v1/files", requestBody("DELETE", null))
     }
 
     /**
@@ -288,5 +323,7 @@ class ApiClient(
 
     private companion object {
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+        const val IMPORT_TIMEOUT_SECONDS = 180L
     }
 }

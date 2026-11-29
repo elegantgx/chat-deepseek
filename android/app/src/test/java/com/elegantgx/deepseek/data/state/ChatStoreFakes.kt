@@ -97,6 +97,37 @@ internal class FakeSessions : ChatSessions {
         deletedIds += id
         docs.remove(id)
     }
+
+    // ---- 历史导入/导出：记录调用，导入用事务语义（先清空再写入） ----
+
+    val imported = mutableListOf<List<SessionDoc>>()
+    val deletedFiles = mutableListOf<String>()
+    var deleteAllFilesCalls = 0
+    val downloads = mutableMapOf<String, ByteArray>()
+    var importError: Throwable? = null
+    var importGate: CompletableDeferred<Unit>? = null
+    val importStarted = CompletableDeferred<Unit>()
+
+    override suspend fun importAll(sessions: List<SessionDoc>) {
+        if (!importStarted.isCompleted) {
+            importStarted.complete(Unit)
+        }
+        importGate?.await()
+        importError?.let { throw it }
+        imported += sessions
+        docs.clear()
+        sessions.forEach { docs[it.id] = it }
+    }
+
+    override suspend fun deleteFile(id: String) {
+        deletedFiles += id
+    }
+
+    override suspend fun deleteAllFiles() {
+        deleteAllFilesCalls += 1
+    }
+
+    override suspend fun downloadFile(id: String): ByteArray? = downloads[id]
 }
 
 /** 可编排的假流：先等闸门、再按顺序发事件，最后可以挂住（测停止）或抛错。 */
@@ -134,6 +165,7 @@ internal fun CoroutineScope.newStore(
     ids: () -> String = { "id-${counter.incrementAndGet()}" },
     uploads: FileUploader = FakeUploads(),
     localFiles: LocalFiles = MemoryFiles(),
+    stagingFiles: LocalFiles = MemoryFiles(),
 ): ChatStore = ChatStore(
     backend = fake,
     scope = this,
@@ -142,6 +174,7 @@ internal fun CoroutineScope.newStore(
     ids = ids,
     uploads = uploads,
     localFiles = localFiles,
+    stagingFiles = stagingFiles,
 )
 
 /** 可编排的上传：记录每次请求，可以让它失败，也可以把 id 改写成别的值。 */

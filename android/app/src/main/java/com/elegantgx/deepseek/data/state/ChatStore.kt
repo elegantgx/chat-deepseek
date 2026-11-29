@@ -7,6 +7,14 @@ import com.elegantgx.deepseek.data.files.LocalFiles
 import com.elegantgx.deepseek.data.files.OutgoingFile
 import com.elegantgx.deepseek.data.files.UploadRequest
 import com.elegantgx.deepseek.data.files.uploadPurpose
+import com.elegantgx.deepseek.data.history.ExportedArchive
+import com.elegantgx.deepseek.data.history.HistoryStaging
+import com.elegantgx.deepseek.data.history.ImportProgress
+import com.elegantgx.deepseek.data.history.ZipSource
+import com.elegantgx.deepseek.data.history.checkArchiveFormat
+import com.elegantgx.deepseek.data.history.exportArchive
+import com.elegantgx.deepseek.data.history.exportFileName
+import com.elegantgx.deepseek.data.history.importArchive
 import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
@@ -84,6 +92,8 @@ class ChatStore(
     private val uploads: FileUploader,
     /** 待补传的原件（对标网页端的 IndexedDB）；导入的、只有元数据的附件不在这里。 */
     private val localFiles: LocalFiles,
+    /** 导入暂存的落盘位置（独立目录）：失败的导入只清这里，正式原件不受影响。 */
+    private val stagingFiles: LocalFiles,
 ) {
 
     /** 保留最近打开的详情；当前会话与尚未成功保存、正在删除的会话不淘汰。 */
@@ -115,6 +125,19 @@ class ChatStore(
     /** 刚选中、还没来得及落盘的原件；[ensureServerId] 会先存一份再上传。 */
     private val pendingSources = ConcurrentHashMap<String, ByteArray>()
 
+    /** 导入暂存（对标 `db.ts` 的模块级 staging）。 */
+    private val staging = HistoryStaging(stagingFiles, ids)
+
+    /** 导入、导出、清空串行：否则导出读到一半被清空，或两次替换互相交错。 */
+    private val historyQueue = Mutex()
+
+    /**
+     * 历史代次：替换历史时 +1，让在途的读取与保存知道「自己读/写的是旧历史」。
+     * 少了它，一个慢的 `GET /chats/{id}` 会在导入之后把旧会话塞回缓存。
+     */
+    @Volatile
+    private var historyEpoch: Long = 0
+
     fun session(id: String): ChatSession? = mutable.value.sessionCache[id]
 
     /**
@@ -129,26 +152,35 @@ class ChatStore(
             if (mutable.value.ready) {
                 return
             }
+            val epoch = historyEpoch
             mutable.update { it.copy(initError = false) }
             try {
                 val summaries = backend.list()
-                mutable.update { it.copy(ready = true, sessions = sortSessions(summaries)) }
+                // 列表读回来时历史可能已经被整库替换：旧结果不能再盖上去。
+                if (epoch == historyEpoch) {
+                    mutable.update { it.copy(ready = true, sessions = sortSessions(summaries)) }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                mutable.update { it.copy(initError = true) }
+                if (epoch == historyEpoch) {
+                    mutable.update { it.copy(initError = true) }
+                }
             }
         }
     }
 
     /** 回到欢迎页；当前会话不淘汰。 */
     fun newChat() {
+        if (mutable.value.importingHistory) {
+            return
+        }
         mutable.update { it.copy(activeId = null) }
         trimSessionCache()
     }
 
     fun selectSession(id: String) {
-        if (mutable.value.sessions.none { it.id == id }) {
+        if (mutable.value.importingHistory || mutable.value.sessions.none { it.id == id }) {
             return
         }
         touch(id)
@@ -168,6 +200,9 @@ class ChatStore(
         val content = text.trim()
         // 只有附件、没有文字的提问是合法的（网页端同样允许），所以空文本只在没有附件时拒绝。
         if ((content.isEmpty() && files.isEmpty()) || !mutable.value.ready) {
+            return false
+        }
+        if (mutable.value.importingHistory) {
             return false
         }
         val target = mutable.value.activeId
@@ -221,8 +256,12 @@ class ChatStore(
      * [messageId] 默认为当前路径最后一条；只有「前一条是提问、这一条是回答」才动手。
      * 与 Web 一致：新回复按**当前**开关生成（不是照抄上一条回答的设置），系统信息快照也重新取。
      */
+    /** 这个会话现在能不能改：历史替换期间一律不行（写入会落到即将被替换掉的旧记录上）。 */
+    private fun blocked(sessionId: String): Boolean =
+        mutable.value.importingHistory || sessionId in deleting || streams.containsKey(sessionId)
+
     fun regenerateReply(sessionId: String, messageId: String? = null): Boolean {
-        if (sessionId in deleting || streams.containsKey(sessionId)) {
+        if (blocked(sessionId)) {
             return false
         }
         val session = mutable.value.sessionCache[sessionId] ?: return false
@@ -255,7 +294,7 @@ class ChatStore(
      * 只有文字、没有附件的提问不允许被清空。
      */
     fun editMessage(sessionId: String, messageId: String, content: String): Boolean {
-        if (sessionId in deleting || streams.containsKey(sessionId)) {
+        if (blocked(sessionId)) {
             return false
         }
         val session = mutable.value.sessionCache[sessionId] ?: return false
@@ -290,7 +329,7 @@ class ChatStore(
      * 与 Web 一样不碰 `updatedAt`：翻版本不该把会话顶到列表最前面。
      */
     fun selectMessageVersion(sessionId: String, messageId: String): Boolean {
-        if (sessionId in deleting || streams.containsKey(sessionId)) {
+        if (blocked(sessionId)) {
             return false
         }
         val session = mutable.value.sessionCache[sessionId] ?: return false
@@ -310,7 +349,7 @@ class ChatStore(
      * 请求开关与模型沿用原回复，缺失时才回落到当前设置。
      */
     fun continueReply(sessionId: String, messageId: String): Boolean {
-        if (sessionId in deleting || streams.containsKey(sessionId)) {
+        if (blocked(sessionId)) {
             return false
         }
         val session = mutable.value.sessionCache[sessionId] ?: return false
@@ -360,6 +399,7 @@ class ChatStore(
             return Job().apply { complete() }
         }
         loads[id]?.let { return it }
+        val epoch = historyEpoch
         mutable.update { it.copy(sessionLoadErrors = it.sessionLoadErrors - id) }
 
         lateinit var job: Job
@@ -367,7 +407,7 @@ class ChatStore(
         job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val stored = backend.get(id)
-                if (loads[id] !== job) {
+                if (epoch != historyEpoch || loads[id] !== job) {
                     return@launch
                 }
                 val summary = mutable.value.sessions.firstOrNull { it.id == id } ?: return@launch
@@ -376,7 +416,7 @@ class ChatStore(
                 val settled = settleInterrupted(ChatSession.from(stored).normalized())
                 // 读取期间可能已在列表改名，保留最新元数据，不能让旧读取覆盖它。
                 val session = withSummary(settled, summary)
-                if (id in deleting) {
+                if (epoch != historyEpoch || id in deleting) {
                     return@launch
                 }
                 touch(id)
@@ -388,7 +428,7 @@ class ChatStore(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (loads[id] === job) {
+                if (epoch == historyEpoch && loads[id] === job) {
                     mutable.update { it.copy(sessionLoadErrors = it.sessionLoadErrors + id) }
                 }
             } finally {
@@ -407,7 +447,7 @@ class ChatStore(
      * 不动消息。两条路径都作废本轮自动标题——用户起的名字不能被后来到的服务端标题覆盖。
      */
     fun renameSession(id: String, title: String) {
-        if (id in deleting) {
+        if (mutable.value.importingHistory || id in deleting) {
             return
         }
         // Web 直接 abort 掉标题请求；这里只让后续到达的标题不再被采用，生成本身继续。
@@ -437,15 +477,23 @@ class ChatStore(
      * 删除失败时保留会话并重新保存（生成中的内容不能跟着丢）。
      */
     suspend fun removeSession(id: String): Boolean {
-        if (id in deleting) {
+        if (mutable.value.importingHistory || id in deleting) {
             return false
         }
         deleting += id
+        val epoch = historyEpoch
         // 先停生成再等一下：否则收尾保存会和删除赛跑，删掉之后又被写回来。
         stopReply(id)
         try {
             awaitIdle(id)
+            // 期间历史被整库替换：这个会话已经不存在了，不能再按 id 删一次。
+            if (epoch != historyEpoch) {
+                return false
+            }
             backend.delete(id)
+            if (epoch != historyEpoch) {
+                return true
+            }
             loads.remove(id)
             access.remove(id)
             unsaved.remove(id)
@@ -466,14 +514,22 @@ class ChatStore(
         } finally {
             deleting -= id
             // 删除失败时保留会话，并把停止生成后的最新状态存回去。
+            // 整库替换期间不能写：旧会话很快会被删掉，写回去只会制造一次必然失败的 PUT。
             if (mutable.value.sessionCache.containsKey(id)) {
-                persist(id)
+                if (mutable.value.importingHistory) {
+                    unsaved += id
+                } else {
+                    persist(id)
+                }
             }
         }
     }
 
     /** 保存失败的会话重新落盘（界面上的「重试保存」）。 */
     fun retrySaveSessions() {
+        if (mutable.value.importingHistory) {
+            return
+        }
         unsaved.forEach(::persist)
     }
 
@@ -493,6 +549,171 @@ class ChatStore(
             }
             pending.forEach { it.join() }
         }
+    }
+
+    /**
+     * 整库替换历史（`store.ts` 的 `replaceHistory`）：先让 `write` 把内容演进暂存，成功后原子替换；
+     * 写入为空就是「清空全部」。
+     *
+     * 期间停止生成并禁止一切会话修改；失败时清掉暂存、旧数据一个字节都不动。
+     * 所有在途读取/保存都靠 [historyEpoch] 作废——否则一个慢请求会在替换之后把旧会话写回缓存。
+     *
+     * 返回替换后的会话数。
+     */
+    suspend fun replaceHistory(write: suspend () -> Unit): Int {
+        check(!mutable.value.importingHistory) { "历史替换已在进行" }
+        mutable.update { it.copy(importingHistory = true) }
+        try {
+            for (id in streams.keys.toList()) {
+                stopReply(id)
+            }
+            // 已开始的单条删除先收尾：否则替换失败后列表里会残留已被删除的记录。
+            while (deleting.isNotEmpty()) {
+                delay(DELETION_POLL_MILLIS)
+            }
+            historyEpoch += 1
+            loads.clear()
+            // 停流后的收尾保存也要等：它可能落在替换之后，把旧会话写回去。
+            awaitIdle()
+            staging.reset()
+            val summaries = try {
+                write()
+                commitStaging()
+            } catch (e: Throwable) {
+                runCatching { staging.reset() }
+                throw e
+            }
+            access.clear()
+            unsaved.clear()
+            pendingSources.clear()
+            mutable.update { state ->
+                state.copy(
+                    ready = true,
+                    initError = false,
+                    sessions = sortSessions(summaries),
+                    sessionCache = emptyMap(),
+                    sessionLoadErrors = emptySet(),
+                    sessionSaveErrors = emptySet(),
+                    activeId = null,
+                )
+            }
+            return summaries.size
+        } finally {
+            mutable.update { it.copy(importingHistory = false) }
+            retrySaveSessions()
+            val active = mutable.value.activeId
+            // 替换失败时恢复被取消的详情读取，原记录继续可用。
+            if (active != null) {
+                ensureSessionLoaded(active)
+            } else if (!mutable.value.ready) {
+                init()
+            }
+        }
+    }
+
+    /**
+     * 导入历史（`backup.ts` 的 `importHistory`）：先只读 manifest 校验格式与版本，
+     * 不合格时**不打断**正在生成的回答；通过后才锁写、清暂存、流式解析并替换。
+     *
+     * 返回导入的会话数。
+     */
+    suspend fun importHistory(source: ZipSource, onProgress: ImportProgress? = null): Int =
+        historyQueue.withLock {
+            checkArchiveFormat(source)
+            replaceHistory { importArchive(source, staging, onProgress) }
+        }
+
+    /**
+     * 导出全部会话为归档（`backup.ts` 的 `exportHistory`）。
+     *
+     * 列表与已加载的会话取导出**开始时**的快照；没打开的逐条读，读完不回填详情缓存。
+     * 读取期间会话被删（读不到）时整次失败——导出半份历史比报错更糟。
+     */
+    suspend fun exportHistory(): ExportedArchive = historyQueue.withLock {
+        val snapshot = mutable.value
+        val sessions = ArrayList<ChatSession>(snapshot.sessions.size)
+        for (summary in snapshot.sessions) {
+            val cached = snapshot.sessionCache[summary.id]
+            val session = cached ?: backend.get(summary.id)?.let(ChatSession::from)
+                ?: throw IllegalStateException("导出期间会话消失了：${summary.id}")
+            // 归档标题与开始时的列表保持一致（详情读取期间可能被改名）。
+            sessions += session
+                .withTitle(summary.title)
+                .withCreatedAt(summary.createdAt)
+                .withUpdatedAt(summary.updatedAt)
+        }
+        ExportedArchive(exportFileName(), exportArchive(sessions, ::loadOriginal))
+    }
+
+    /** 清空全部历史（`backup.ts` 的 `clearHistory`）：以空写入走同一条替换路径。 */
+    suspend fun clearHistory() {
+        historyQueue.withLock {
+            replaceHistory { }
+        }
+    }
+
+    /** 附件原件优先用本地那份（就是当初上传的字节），没有再问服务端要。 */
+    private suspend fun loadOriginal(file: Attachment): ByteArray? =
+        localFiles.load(file.id) ?: backend.downloadFile(file.id)
+
+    /**
+     * 暂存 → 正式数据（`db.ts` 的 `commitStaging`）：先给附件换新 ID 并上传，
+     * 再让服务端在一个事务里替换全部会话。失败只清理刚上传的文件。
+     */
+    private suspend fun commitStaging(): List<ChatSummary> {
+        if (staging.isEmpty) {
+            clearAllChats()
+            return emptyList()
+        }
+        val files = staging.remap()
+        val mimeTypes = HashMap<String, String>()
+        for (session in staging.values) {
+            for (message in session.messages) {
+                if (message !is Message.User) {
+                    continue
+                }
+                for (file in message.files) {
+                    mimeTypes[file.id] = file.mimeType
+                }
+            }
+        }
+        val uploaded = ArrayList<String>()
+        try {
+            for (file in files) {
+                // 原件读不到就跳过：上传空字节会在服务端留下一个坏图。
+                val bytes = staging.loadFile(file.originalId) ?: continue
+                uploaded += file.id
+                uploads.upload(
+                    UploadRequest(
+                        id = file.id,
+                        name = file.name,
+                        isImage = file.isImage,
+                        mimeType = mimeTypes[file.id].orEmpty(),
+                        purpose = uploadPurpose(file.name, file.isImage),
+                        bytes = bytes,
+                    ),
+                )
+            }
+            backend.importAll(staging.values.map { it.doc })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            for (id in uploaded) {
+                runCatching { backend.deleteFile(id) }
+            }
+            throw e
+        }
+        val summaries = staging.values.map(::summaryOf)
+        runCatching { staging.reset() }
+        return summaries
+    }
+
+    /** 清空全部会话与附件（`db.ts` 的 `clearAllChats`）：先逐条永久删除，再清掉附件。 */
+    private suspend fun clearAllChats() {
+        for (summary in backend.list()) {
+            backend.delete(summary.id)
+        }
+        backend.deleteAllFiles()
     }
 
     /** 欢迎页发出的第一条消息：立刻进列表并成为当前会话（`store.ts` 同处新建会话的那段）。 */
@@ -681,6 +902,7 @@ class ChatStore(
      * - 最后从会话里重新取一遍消息，保证请求里带的是补齐后的 serverId。
      */
     private suspend fun prepareFiles(sessionId: String, request: StreamRequest): StreamRequest {
+        val epoch = historyEpoch
         val current = refreshRequest(sessionId, request)
         val serverIds = LinkedHashMap<String, String>()
         val failures = ArrayList<Throwable>()
@@ -698,7 +920,7 @@ class ChatStore(
             }
             result.onFailure { failures += it }
         }
-        if (serverIds.isNotEmpty()) {
+        if (serverIds.isNotEmpty() && epoch == historyEpoch) {
             saveServerIds(sessionId, serverIds)
         }
         failures.firstOrNull()?.let { throw it }
@@ -715,7 +937,9 @@ class ChatStore(
             runCatching { ensureServerId(file) }.onSuccess { serverId ->
                 if (serverId != null) {
                     serverIds[file.id] = serverId
-                    saveServerIds(sessionId, mapOf(file.id to serverId))
+                    if (epoch == historyEpoch) {
+                        saveServerIds(sessionId, mapOf(file.id to serverId))
+                    }
                 }
             }
         }
@@ -748,7 +972,9 @@ class ChatStore(
             localFiles.save(file.id, inMemory)
             pendingSources.remove(file.id)
         }
-        val bytes = inMemory ?: localFiles.load(file.id) ?: return null
+        // 本地没有原件时问服务端要：导入的图片只上传到了自建服务端（附件 id 就是服务端 id），
+        // 第一次用它发请求时才需要换成 DeepSeek 的 file_id——与网页端 `db.loadFile` 的行为一致。
+        val bytes = inMemory ?: localFiles.load(file.id) ?: backend.downloadFile(file.id) ?: return null
         return uploads.upload(
             UploadRequest(
                 id = file.id,
@@ -864,7 +1090,7 @@ class ChatStore(
      * 只有 `kind == "upload"` 的失败才给这个入口，其它错误重试也是同样结果。
      */
     fun retryUpload(sessionId: String, messageId: String): Boolean {
-        if (sessionId in deleting || streams.containsKey(sessionId)) {
+        if (blocked(sessionId)) {
             return false
         }
         val session = mutable.value.sessionCache[sessionId] ?: return false
@@ -902,7 +1128,7 @@ class ChatStore(
         event: StreamEvent.MessageDelta,
     ) {
         val title = event.title?.trim().orEmpty()
-        if (!handle.autoTitle || handle.stopped || title.isEmpty()) {
+        if (!handle.autoTitle || handle.stopped || title.isEmpty() || mutable.value.importingHistory) {
             return
         }
         if (event.stopReason != StopReason.END_TURN && event.stopReason != StopReason.MAX_TOKENS) {
@@ -945,9 +1171,14 @@ class ChatStore(
         if (id in deleting) {
             return
         }
+        val epoch = historyEpoch
         launchWrite(id) {
             try {
                 backend.save(session.doc)
+                // 历史被整库替换过：这次写的是旧历史，不能改任何状态。
+                if (epoch != historyEpoch) {
+                    return@launchWrite
+                }
                 // 期间会话可能已被删除或被更新的快照替换：只有自己仍是最新那份才算保存成功。
                 if (mutable.value.sessionCache[id] === session) {
                     unsaved -= id
@@ -957,7 +1188,7 @@ class ChatStore(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (mutable.value.sessionCache[id] != null) {
+                if (epoch == historyEpoch && mutable.value.sessionCache[id] != null) {
                     mutable.update { it.copy(sessionSaveErrors = it.sessionSaveErrors + id) }
                 }
             }
@@ -1035,6 +1266,9 @@ class ChatStore(
 
         /** 上传失败的错误类型。 */
         const val UPLOAD = "upload"
+
+        /** 等正在进行的单条删除收尾时的轮询间隔（删除本身在几十毫秒内结束）。 */
+        const val DELETION_POLL_MILLIS = 10L
     }
 
     /** 一条生成流的把手：`stopped` 由 [stopReply] 立旗，`autoTitle` 由手动改名作废。 */

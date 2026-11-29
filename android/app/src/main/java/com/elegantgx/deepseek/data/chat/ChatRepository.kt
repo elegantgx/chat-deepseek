@@ -74,6 +74,39 @@ class ChatRepository(
         true
     }
 
+    /**
+     * 整库替换（`db.ts commitStaging` 的 `POST /import`）。服务端导入后版本固定从 1 开始，
+     * 这里直接记下，避免第一次保存先撞 409。
+     */
+    suspend override fun importAll(sessions: List<SessionDoc>) {
+        api.importSessions(sessions.map { it.json })
+        for (doc in sessions) {
+            versions[doc.id] = 1L
+        }
+    }
+
+    /** 删除一个附件；404 说明已经不在了（回滚是尽力而为，不该因为重试而失败）。 */
+    suspend override fun deleteFile(id: String) {
+        try {
+            api.deleteFile(id)
+        } catch (e: ApiException) {
+            if (!e.isNotFound) {
+                throw e
+            }
+        }
+    }
+
+    suspend override fun deleteAllFiles() {
+        api.deleteAllFiles()
+    }
+
+    /** 读原件：404 返回 null（导出只写元数据），其它错误照常抛——导出的失败原因要说清楚。 */
+    suspend override fun downloadFile(id: String): ByteArray? = try {
+        api.downloadFile(id)
+    } catch (e: ApiException) {
+        if (e.isNotFound) null else throw e
+    }
+
     /** 删除；404 视为已删除（`db.ts deleteSession`）。服务端会一并清理独占附件。 */
     suspend override fun delete(id: String) {
         lockFor(id).withLock {

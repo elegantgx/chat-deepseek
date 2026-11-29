@@ -37,6 +37,8 @@ class SessionDoc private constructor(val json: JsonObject) {
 
     fun withUpdatedAt(at: Long): SessionDoc = replace("updatedAt", JsonPrimitive(at))
 
+    fun withCreatedAt(at: Long): SessionDoc = replace("createdAt", JsonPrimitive(at))
+
     override fun toString(): String = json.toString()
 
     override fun equals(other: Any?): Boolean = other is SessionDoc && other.json == json

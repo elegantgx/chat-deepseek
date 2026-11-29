@@ -22,4 +22,9 @@ data class ChatState(
     val activeId: String? = null,
     /** 正在生成回复的会话；界面据此显示「停止」，并挡掉重复提交。 */
     val streaming: Set<String> = emptySet(),
+    /**
+     * 正在整库替换历史（导入或清空）。期间禁止一切会话修改：写入会落到即将被删掉的旧记录上，
+     * 或者把导入的内容覆盖回去。界面据此禁用输入与侧栏操作。
+     */
+    val importingHistory: Boolean = false,
 )

@@ -51,6 +51,8 @@ class ChatSession private constructor(private val document: SessionDoc) {
 
     fun withUpdatedAt(value: Long): ChatSession = ChatSession(document.withUpdatedAt(value))
 
+    fun withCreatedAt(value: Long): ChatSession = ChatSession(document.withCreatedAt(value))
+
     fun withRoot(value: Ref): ChatSession {
         val element = when (value) {
             Ref.Absent -> return withJson(json.withValue("rootMessageId", null))

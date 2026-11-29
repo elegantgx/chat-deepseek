@@ -10,6 +10,11 @@ import com.elegantgx.deepseek.data.chat.SessionDoc
 import com.elegantgx.deepseek.data.files.DirLocalFiles
 import com.elegantgx.deepseek.data.files.FileUploader
 import com.elegantgx.deepseek.data.files.OutgoingFile
+import com.elegantgx.deepseek.data.history.ByteArrayZipSource
+import com.elegantgx.deepseek.data.history.MANIFEST_PATH
+import com.elegantgx.deepseek.data.history.ZipReader
+import com.elegantgx.deepseek.data.history.parseSessionPath
+import com.elegantgx.deepseek.data.history.sessionOwnerOfFile
 import com.elegantgx.deepseek.data.crypto.SecretBox
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.ChatSession
@@ -53,7 +58,9 @@ import java.util.concurrent.TimeUnit
  * - K7（可选）：另起一条会话编辑首条提问，旧问答整棵留着，Web 端应能切回原始提问；
  * - K8（可选）：在同一会话上来回切换版本，两个方向都要对得上；
  * - K9（可选）：另起一条会话「说一半停掉 → 续写」，新内容要接在原正文之后；
- * - K10（可选）：现画一张 PNG 走真实上传，带上 image 块发出去，服务端要能存原件。
+ * - K10（可选）：现画一张 PNG 走真实上传，带上 image 块发出去，服务端要能存原件；
+ * - K11–K13（可选）：导出全部历史 → 清空 → 再导入回来，会话 id/标题/消息要原样，附件换新 id
+ *   但原件仍可下载。这三步顺带证明「清空后账号能被自己导出的包完全还原」。
  */
 internal object ChatStoreCheck {
 
@@ -99,6 +106,7 @@ internal object ChatStoreCheck {
                     ids = { UUID.randomUUID().toString() },
                     uploads = FileUploader(api::uploadFile),
                     localFiles = DirLocalFiles(File(filesDir, "files/attachments")),
+                    stagingFiles = DirLocalFiles(File(filesDir, "files/history-staging")),
                 )
                 val now = System.currentTimeMillis()
                 val id = "store-" + UUID.randomUUID().toString()
@@ -290,6 +298,7 @@ internal object ChatStoreCheck {
                 ids = { UUID.randomUUID().toString() },
                 uploads = FileUploader(api::uploadFile),
                 localFiles = DirLocalFiles(File(filesDir, "files/attachments")),
+                stagingFiles = DirLocalFiles(File(filesDir, "files/history-staging")),
             )
             store.init()
             store.newChat()
@@ -346,6 +355,7 @@ internal object ChatStoreCheck {
             editRemotely(store, repo, log)
             continueRemotely(store, repo, log)
             uploadRemotely(store, repo, api, log)
+            historyRemotely(store, repo, api, filesDir, log)
         }
     }
 
@@ -537,6 +547,93 @@ internal object ChatStoreCheck {
         log(
             "K10 附件上传：${bytes.size} 字节 PNG 上传成功（id=$serverId），" +
                 "原件可下载，回答「${reply.text.take(20)}」；Web 端应能看到图片",
+        )
+    }
+
+    /**
+     * K11–K13：导出现在账号 → 清空 → 导入回来。
+     *
+     * 用账号里的真实数据做往返，比自造样本更有说服力：K5–K10 留下的会话里就有分支、
+     * 续写、编辑和一张图片。判据是「服务端读回来的东西」——列表 id 集合、标题、消息正文、
+     * 以及附件换新 id 后原件仍能下载。
+     */
+    private suspend fun historyRemotely(
+        store: ChatStore,
+        repo: ChatRepository,
+        api: ApiClient,
+        filesDir: File,
+        log: (String) -> Unit,
+    ) {
+        val before = repo.list()
+        require(before.isNotEmpty()) { "账号里没有会话，无法验证导出" }
+        val beforeIds = before.map { it.id }.toSet()
+        val uploadSummary = before.firstOrNull { it.title == UPLOAD_TITLE }
+            ?: error("找不到 K10 留下的「$UPLOAD_TITLE」会话")
+
+        val sourceSession = ChatSession.from(repo.get(uploadSummary.id) ?: error("K10 会话读不回来"))
+        val sourceQuestion = sourceSession.visibleMessages.first() as? Message.User
+            ?: error("K10 会话第一条不是提问")
+        val sourceReply = sourceSession.visibleMessages.last() as? Message.Assistant
+            ?: error("K10 会话最后一条不是回答")
+        val sourceFile = sourceQuestion.files.single()
+        val sourceBytes = api.downloadFile(sourceFile.id)
+
+        val archive = store.exportHistory()
+        require(archive.name.startsWith("deepseek_data-") && archive.name.endsWith(".zip")) {
+            "导出文件名=${archive.name}"
+        }
+        val reader = ZipReader(ByteArrayZipSource(archive.bytes))
+        require(reader.isZipFile()) { "导出的不是 ZIP" }
+        val entries = reader.entries()
+        require(entries.firstOrNull()?.path == MANIFEST_PATH) { "第一个条目不是 manifest" }
+        val archived = entries.mapNotNull { parseSessionPath(it.path) }.toSet()
+        require(archived == beforeIds) { "归档会话=${archived.size}，服务端=${beforeIds.size}" }
+        val imageEntries = entries.count { sessionOwnerOfFile(it.path) != null }
+        require(imageEntries >= 1) { "归档里没有图片原件" }
+        // 先落一份到磁盘再清空：万一后面的导入失败，账号里的东西已经被删了，
+        // 这个文件就是唯一的还原来源（`run-as <pkg> ls files/selfcheck`）。
+        val backupDir = File(filesDir, "selfcheck").apply { mkdirs() }
+        val backup = File(backupDir, "history-${System.currentTimeMillis()}.zip")
+        backup.writeBytes(archive.bytes)
+        log(
+            "K11 导出：${before.size} 个会话、$imageEntries 个图片原件，" +
+                "${archive.bytes.size} 字节；备份已落盘 ${backup.name}",
+        )
+
+        store.clearHistory()
+        require(store.state.value.sessions.isEmpty()) { "清空后列表不为空" }
+        require(repo.list().isEmpty()) { "清空后服务端仍有会话" }
+        log("K12 清空：会话清空、附件已 DELETE /files")
+
+        val count = store.importHistory(ByteArrayZipSource(archive.bytes))
+        require(count == before.size) { "导入会话数=$count，导出时=${before.size}" }
+        val after = repo.list()
+        require(after.map { it.id }.toSet() == beforeIds) { "导入后会话 id 集合对不上" }
+        require(after.map { it.title }.sorted() == before.map { it.title }.sorted()) {
+            "导入后标题不一致"
+        }
+
+        val restored = ChatSession.from(
+            repo.get(uploadSummary.id) ?: error("导入后 K10 会话读不回来"),
+        )
+        require(restored.visibleMessages.size == sourceSession.visibleMessages.size) {
+            "导入后消息数=${restored.visibleMessages.size}，导出前=${sourceSession.visibleMessages.size}"
+        }
+        val restoredQuestion = restored.visibleMessages.first() as Message.User
+        require(restoredQuestion.content == sourceQuestion.content) { "导入后提问正文变了" }
+        val restoredReply = restored.visibleMessages.last() as Message.Assistant
+        require(restoredReply.text == sourceReply.text) { "导入后回答正文变了" }
+        // 附件必须换新 id：否则会覆盖服务端已有的文件，回滚时也无从区分新旧。
+        val restoredFile = restoredQuestion.files.single()
+        require(restoredFile.id != sourceFile.id) { "附件 id 没有换新：${restoredFile.id}" }
+        require(restoredFile.serverId == null) { "导入的附件不应带 DeepSeek file_id" }
+        val restoredBytes = api.downloadFile(restoredFile.id)
+        require(restoredBytes.contentEquals(sourceBytes)) { "导入后原件内容不一致" }
+        require(!store.state.value.importingHistory) { "导入后仍处于锁定状态" }
+        log(
+            "K13 导入：${count} 个会话还原，K10 会话正文一致；附件 ${sourceFile.id} → " +
+                "${restoredFile.id}，原件 ${restoredBytes.size} 字节可下载；" +
+                "Web 端应看到与导出前相同的会话（附件 id 不同属正常）",
         )
     }
 
