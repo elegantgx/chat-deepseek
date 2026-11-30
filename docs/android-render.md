@@ -2,7 +2,11 @@
 
 > 本文钉死 Android 端「内容怎么画」。产品形态与通道分工见 `docs/android-product.md`，
 > 本地控制面见 `docs/ipc.md`。
-> 当前状态：**已定方案，未实现**。
+> 当前状态：**方案已定，渲染层未实现**。数据侧已就绪：`stream/`（SSE 分帧与事件映射）、
+> `reply/`（增量归并、收尾、续写资格）、`state/`（发送/停止/重新生成）、`model/`
+> （消息、块、引用、附件）。界面侧 11/37 共用 `ChatScreen.kt` 的「已连接」占位页，
+> 37–43 的静态稿已定稿。渲染依赖（commonmark-java、HaliLib、JLaTeXMath、代码高亮库、
+> Mermaid 资源）**都还没进 version catalog**。从 §11 第 1 步开始。
 
 ## 1. 一句话
 

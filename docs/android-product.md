@@ -95,7 +95,7 @@ ServerProfile 1 ── n Account ── 1 Credential
 | 二进制可执行 | 从 `jniLibs/arm64-v8a/libchatd.so` 释放到 `nativeLibraryDir` 后可直接 `exec`，SELinux 未拦 |
 | ipc 握手 | `system.capabilities` 返回 `ipcVersion=1`、`platform=android`、22 个方法 |
 | 管理面登录 | `auth.whoami` → `auth.setup` 建 Owner 通过；`auth.login` 分支同样通过，并观察到滑动续期 |
-| 登录态跨进程复用 | SIGKILL ipc 进程后重拉，仍 `authenticated=true`；**正常关 ipc（stdin EOF）也保留**（2026-12-01 修复，见 §8.3）；`sessions/ipc.json` 权限 `0600` |
+| 登录态跨进程复用 | SIGKILL ipc 进程后重拉，仍 `authenticated=true`；**正常关 ipc（stdin EOF）也保留，真机已验证冷启动后 20/21 仍可用**（2026-12-01 修复，见 §8.3）；`sessions/ipc.json` 权限 `0600` |
 | 服务启停 | `service.start` 拉起 `serve` 并绑定回环端口，`/healthz` 返回 200；`service.stop` 干净退出、子进程回收 |
 | 数据面登录 | `POST /api/v1/auth/login` 拿到 Cookie 与 CSRF；`GET /auth/me` 仅凭 Cookie 换回身份 |
 | CSRF 拦截 | 不带 `X-CSRF-Token` 的写请求返回 403 `invalid_csrf`；带头才 200 |
@@ -346,8 +346,12 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 切到普通 User 时显式 `auth.logout` 上一个账号的管理面会话，否则它会以 Owner 身份在后台继续有效 12h。
 远程登录同理：先验证再写档案，失败不留下空账号。
 
-**真机验收待做**：本轮只跑了 257 条 JVM 单测与 `assembleDebug` 打包，27–36 的
-表单、SAF 文件选择、导入/导出往返与主题/字号即时生效都还没有在真机上走一遍。
+**真机进度（2026-12-01）**：
+- 已走通：27 的「切换用户失败保留原账号」、21 创建成员账户、20 对普通成员的权限文案、
+  22 备份与 26 主机参数对普通成员可用、36 语言弹窗取消、34/35 的即时效果，
+  以及冷启动后管理面仍可用（`sessions/ipc.json` 跨进程保留）。
+- 仍待走：28/29 真正提交改名/改密、30 导出→清空→导入往返、31 Key 的保存成功与清除、
+  32/33 两个确认弹窗、34 滑块落库后的冷启动表现、35 深色偏好在重启后是否还在。
 
 **20–26 本机管理已接真 ipc（2026-11-30）**：
 20/21 账户列表与创建（成员省略 groups，管理员才带 `groups:["Admin"]`，角色按当前 Owner/Admin 收窄）；
@@ -361,7 +365,9 @@ JVM 侧覆盖参数/解析/错误归一、24 的转移、本机账号按 `user.i
 普通 User（HTTP `groups` 只有 `User`）不会去撞 `account.*` 的 `unauthenticated`：20 直接显示
 「当前账户没有本机管理权限」，21 不可达；只有 `groups` 为空（还没建立数据面会话）时才让 ipc
 自己回答。22 备份、26 主机参数不按数据面角色收窄：ipc 的 `backup.*`/`config.*`/`service.*`
-与 CLI 对应命令一样不要求登录，普通 User 也能用。`ServeNeedLogin` 在 09/10 会把底层屏换成 10 并置 `localRunning=true`，从 46 返回
+与 CLI 对应命令一样不要求登录，普通 User 也能用。
+
+`ServeNeedLogin` 在 09/10 会把底层屏换成 10 并置 `localRunning=true`，从 46 返回
 不会再落回「服务已停止」。
 
 **管理面登录态跨 ipc 保留（2026-12-01 修复）**：以前 `Serve` 在 stdin EOF 时按桌面逻辑
