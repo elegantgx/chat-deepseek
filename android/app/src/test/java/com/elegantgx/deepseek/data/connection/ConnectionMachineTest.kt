@@ -153,10 +153,17 @@ class ConnectionMachineTest {
         edge(s, UiEvent.Back, Route.ServerUninit)
 
         s = UiState(route = Route.AccountCreate, stack = listOf(Route.Launch))
-        edge(s, UiEvent.SubmitAccount("owner", "pw"), Route.ServerReady)
+        // 提交后留在 06 等结果：先跳 08 会把失败回报吞掉。
+        edge(s, UiEvent.SubmitAccount("owner", "pw"), Route.AccountCreate) {
+            assertEquals(Busy.CreatingAccount, it.busy)
+        }
         edge(s, UiEvent.AccountCreated, Route.ServerReady)
-        edge(s, UiEvent.AccountRejected) { assertNotNull(it.error) }
+        edge(s, UiEvent.AccountRejected) {
+            assertEquals(Busy.None, it.busy)
+            assertNotNull(it.error)
+        }
         edge(s, UiEvent.InputRejected("用户名不能为空")) {
+            assertEquals(Busy.None, it.busy)
             assertEquals("用户名不能为空", it.error)
         }
         edge(s, UiEvent.Back, Route.Launch)

@@ -50,6 +50,19 @@ class PersistentCookieJar(
     @Synchronized
     fun snapshot(): StoredCookies = current()
 
+    /**
+     * 用另一份 cookie 整体替换，并立即落盘。
+     *
+     * 登录时先用临时 jar 发请求，拿到服务端 `user.id` 之后才把 cookie 搬到以真实 ID
+     * 命名的 jar 里——否则「登录前还不知道账号 ID」就只能往一个固定槽里写，
+     * 多个本机账号会互相覆盖。
+     */
+    @Synchronized
+    fun replace(cookies: StoredCookies) {
+        state = cookies
+        persist(cookies)
+    }
+
     /** 退出登录、401、切换账号：清空并让磁盘上的凭据一并消失。 */
     @Synchronized
     fun clear() {

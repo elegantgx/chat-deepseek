@@ -4,12 +4,19 @@ import com.elegantgx.deepseek.data.net.ApiClient
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.net.ServerTarget
 import com.elegantgx.deepseek.data.net.Session
+import com.elegantgx.deepseek.data.profile.Account
 import com.elegantgx.deepseek.data.profile.ProfileStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+/** 一次新登录的结果：账号 ID 来自服务端 `user.id`，不是客户端猜的。 */
+data class LoginResult(
+    val accountId: String,
+    val session: Session,
+)
 
 /**
  * 把「档案 + 账号」与「一个会落盘的 [ApiClient]」接起来。
@@ -58,6 +65,39 @@ class SessionManager(
     }
 
     /**
+     * 登录并**以服务端 `user.id` 作为账号键**落盘。
+     *
+     * 为什么不能沿用调用方给的 accountId：本机在登录前根本不知道服务端账号 ID。
+     * 旧实现固定写进 `owner` 一个槽，第二个本机账号登录就会覆盖第一个的用户名与 cookie。
+     * 这里先用临时 jar 发登录请求，拿到 `user.id` 后再把 cookie 搬到真实账号下。
+     *
+     * 档案里还没有这一条时由 [ensureAccount] 补建，否则 `credentials.save` 没有地方挂。
+     */
+    suspend fun loginNew(
+        target: ServerTarget,
+        profileId: String,
+        username: String,
+        password: String,
+    ): LoginResult {
+        // 临时 jar 只在这一次登录请求里用；它不落盘，失败也不会留下半个账号。
+        val temp = PersistentCookieJar(load = { null }, persist = {})
+        val api = ApiClient(target, http, temp, json)
+        api.login(username, password)
+        val session = api.me() ?: throw ApiException(
+            status = 401,
+            code = "unauthorized",
+            message = "登录成功但会话立刻失效（cookie 没有存进 CookieJar）",
+        )
+        val accountId = session.user.id
+        require(accountId.isNotBlank()) { "服务端没有返回账号 ID" }
+        ensureAccount(profileId, accountId, username)
+        val jar = jarFor(profileId, accountId)
+        jar.replace(temp.snapshot())
+        credentials.save(profileId, accountId, jar.snapshot(), session.expiresAt)
+        return LoginResult(accountId, session)
+    }
+
+    /**
      * 启动时恢复登录态。磁盘上没有凭据就直接返回 null（不去发一个注定 401 的请求）；
      * 有凭据但服务端不认（401）→ 清掉本地凭据并返回 null。
      */
@@ -103,6 +143,29 @@ class SessionManager(
             .get()
             .build()
         http.newCall(request).execute().use { it.isSuccessful }
+    }
+
+    /** 登录结果里带了用户名与 ID，档案里还没有这一条时补上；已有就只更新用户名。 */
+    private fun ensureAccount(profileId: String, accountId: String, username: String) {
+        profiles.update { book ->
+            val profile = book.profile(profileId) ?: return@update book
+            val accounts = if (profile.accounts.any { it.id == accountId }) {
+                profile.accounts.map {
+                    if (it.id == accountId) it.copy(username = username) else it
+                }
+            } else {
+                profile.accounts + Account(id = accountId, username = username)
+            }
+            book.copy(
+                profiles = book.profiles.map {
+                    if (it.id == profileId) {
+                        it.copy(accounts = accounts, lastUsedAccountId = accountId)
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
     }
 
     private fun jarFor(profileId: String, accountId: String): PersistentCookieJar =

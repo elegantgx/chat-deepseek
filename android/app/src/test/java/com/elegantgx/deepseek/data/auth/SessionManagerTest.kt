@@ -73,6 +73,43 @@ class SessionManagerTest {
     }
 
     @Test(timeout = 15_000)
+    fun `loginNew 用服务端 user_id 落盘，不写调用方给的 accountId`() = runBlocking {
+        enqueueLogin()
+
+        val result = manager.loginNew(target, PROFILE, "owner", "verify-pass-2026")
+
+        assertEquals("u1", result.accountId)
+        assertEquals("owner", result.session.user.username)
+        // 旧固定槽 a1 不能被写；新账号 u1 才有凭据。
+        assertNull(profiles.load().account(PROFILE, ACCOUNT)?.credential)
+        val created = profiles.load().account(PROFILE, "u1")
+        assertNotNull(created)
+        assertNotNull(created.credential)
+        assertEquals("u1", profiles.load().profile(PROFILE)?.lastUsedAccountId)
+        // loginNew 已经发过 login + me 两发；不排空的话下面 takeRequest 会拿到 login。
+        drainLogin()
+
+        val storedCookies = credentials().load(PROFILE, "u1")
+        assertNotNull(storedCookies)
+        assertTrue(
+            storedCookies.setCookieFor(server.url("/").host).isNotEmpty(),
+            "落盘的 cookie 应属于 ${server.url("/").host}，实际 ${storedCookies.hosts}",
+        )
+        // 换一个实例也只能靠 u1 的磁盘凭据恢复，且请求必须带上登录时的 cookie。
+        val restarted = SessionManager(OkHttpClient(), profiles, CredentialStore(profiles, FakeSecretBox()))
+        server.enqueue(meResponse())
+        val restored = restarted.restore(target, PROFILE, "u1")
+        assertNotNull(restored)
+        val request = server.takeRequest(2, TimeUnit.SECONDS)
+        val cookieHeader = request?.getHeader("Cookie").orEmpty()
+        assertTrue(
+            cookieHeader.contains("tok-1"),
+            "恢复时必须带上 u1 的 cookie，实际 path=${request?.path} headers=${request?.headers} " +
+                "stored=${storedCookies.hosts}",
+        )
+    }
+
+    @Test(timeout = 15_000)
     fun `换一个实例（模拟进程重启）仍能恢复，并且真的带上了 cookie`() {
         enqueueLogin()
         runBlocking { manager.login(target, PROFILE, ACCOUNT, "owner", "verify-pass-2026") }

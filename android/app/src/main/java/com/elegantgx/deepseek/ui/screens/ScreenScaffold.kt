@@ -119,6 +119,7 @@ fun busyLabel(busy: Busy): String = when (busy) {
     Busy.Bootstrapping -> "正在读取本机数据…"
     Busy.Probing -> "正在检查连接…"
     Busy.Initializing -> "正在初始化…"
+    Busy.CreatingAccount -> "正在创建账户…"
     Busy.Starting -> "正在启动服务…"
     Busy.Stopping -> "正在停止服务…"
     Busy.Restarting -> "正在重启服务…"

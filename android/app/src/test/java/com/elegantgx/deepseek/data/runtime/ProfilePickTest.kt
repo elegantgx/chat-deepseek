@@ -43,6 +43,24 @@ class ProfilePickTest {
     }
 
     @Test
+    fun `本机恢复优先用 lastUsedAccountId，失效再退回最近登录`() {
+        val profile = ServerProfile(
+            id = "local",
+            kind = ServerProfile.Kind.LOCAL,
+            displayName = "本机",
+            accounts = listOf(
+                Account(id = "u1", username = "owner", lastUsedAt = 100),
+                Account(id = "u2", username = "bob", lastUsedAt = 300),
+            ),
+            lastUsedAccountId = "u1",
+        )
+        assertEquals("u1", profile.lastUsedAccount()?.id)
+
+        val fallback = profile.copy(lastUsedAccountId = "gone")
+        assertEquals("u2", fallback.lastUsedAccount()?.id)
+    }
+
+    @Test
     fun 没有账号时没有候选() {
         assertNull(pickLastUsed(ProfileBook()))
         assertNull(

@@ -41,7 +41,8 @@ fun SettingsScreen(
 
         Text("服务器 ${info.serverLabel}", style = MaterialTheme.typography.bodyLarge)
         Text("档案 ${info.profileId ?: "-"}", style = MaterialTheme.typography.bodyMedium)
-        Text("账号 ${info.accountId ?: "-"}（${info.username}）", style = MaterialTheme.typography.bodyMedium)
+        // accountId 现在是服务端 user.id（u_...），只用于档案/凭据键，不该出现在用户界面。
+        Text("账号 ${info.username.ifBlank { "-" }}", style = MaterialTheme.typography.bodyMedium)
         info.target?.let {
             Text("地址 ${it.baseUrl}", style = MaterialTheme.typography.bodySmall)
         }

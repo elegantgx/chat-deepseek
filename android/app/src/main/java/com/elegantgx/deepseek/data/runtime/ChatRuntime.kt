@@ -181,9 +181,14 @@ class ChatRuntime @Inject constructor(
         }
         val ready = try {
             val target = resolver.resolve()
-            val session = target?.let { restoreSession(it, ProfileIds.LOCAL, ProfileIds.OWNER) }
-            target != null && session != null &&
-                openStore(target, ProfileIds.LOCAL, ProfileIds.OWNER, "本机", session)
+            val accountId = lastLocalAccountId()
+            if (target == null || accountId == null) {
+                false
+            } else {
+                val session = restoreSession(target, ProfileIds.LOCAL, accountId)
+                session != null &&
+                    openStore(target, ProfileIds.LOCAL, accountId, "本机", session)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -234,7 +239,13 @@ class ChatRuntime @Inject constructor(
                         JSONObject().put("username", name).put("password", password),
                     ),
                 )
-                seed(ProfileIds.LOCAL, ServerProfile.Kind.LOCAL, "本机", null, ProfileIds.OWNER, name)
+                // auth.setup 的响应没有 user.id；先问一次 account.list 的 self。
+                // 拿不到也照样进 09：09 的 HTTP 登录会用真实 user.id 补档案，
+                // 这里不再为「暂时不知道 ID」造占位槽。
+                val accountId = runCatching { selfAccountId(ipc) }.getOrNull()
+                if (accountId != null) {
+                    seed(ProfileIds.LOCAL, ServerProfile.Kind.LOCAL, "本机", null, accountId, name)
+                }
                 // 真正登录要等 serve 起来；这组凭据留给 09 的「启动服务」兑现。
                 pendingOwner = Credentials(name, password)
                 LoginOutcome.Ok
@@ -403,27 +414,39 @@ class ChatRuntime @Inject constructor(
         }
         val target = startServeAndResolve() ?: return ServeEntry.Failed
 
-        val session = restoreSession(target, ProfileIds.LOCAL, ProfileIds.OWNER)
-        if (session != null) {
-            return if (openStore(target, ProfileIds.LOCAL, ProfileIds.OWNER, "本机", session)) {
-                ServeEntry.Started
-            } else {
-                ServeEntry.Failed
+        // 09/10 的「启动/重启」恢复到「上次用的本机账号」。
+        val accountId = lastLocalAccountId()
+        if (accountId != null) {
+            val session = restoreSession(target, ProfileIds.LOCAL, accountId)
+            if (session != null) {
+                return if (openStore(target, ProfileIds.LOCAL, accountId, "本机", session)) {
+                    ServeEntry.Started
+                } else {
+                    ServeEntry.Failed
+                }
             }
         }
         // 06 刚建完 Owner 的那条路：cookie 还没建立，用暂存的那组凭据登录一次。
         val pending = pendingOwner
         if (pending != null) {
             return try {
-                val fresh = sessions.login(
+                ensureLocalProfile()
+                val result = sessions.loginNew(
                     target,
                     ProfileIds.LOCAL,
-                    ProfileIds.OWNER,
                     pending.username,
                     pending.password,
                 )
                 pendingOwner = null
-                if (openStore(target, ProfileIds.LOCAL, ProfileIds.OWNER, "本机", fresh)) {
+                seed(
+                    ProfileIds.LOCAL,
+                    ServerProfile.Kind.LOCAL,
+                    "本机",
+                    null,
+                    result.accountId,
+                    pending.username,
+                )
+                if (openStore(target, ProfileIds.LOCAL, result.accountId, "本机", result.session)) {
                     ServeEntry.Started
                 } else {
                     ServeEntry.Failed
@@ -472,10 +495,18 @@ class ChatRuntime @Inject constructor(
             log("✗ 本机登录：serve 没在运行")
             return false
         }
-        seed(ProfileIds.LOCAL, ServerProfile.Kind.LOCAL, "本机", null, ProfileIds.OWNER, name)
-        val session = sessions.login(target, ProfileIds.LOCAL, ProfileIds.OWNER, name, password)
+        ensureLocalProfile()
+        val result = sessions.loginNew(target, ProfileIds.LOCAL, name, password)
+        seed(
+            ProfileIds.LOCAL,
+            ServerProfile.Kind.LOCAL,
+            "本机",
+            null,
+            result.accountId,
+            name,
+        )
         pendingOwner = null
-        return openStore(target, ProfileIds.LOCAL, ProfileIds.OWNER, "本机", session)
+        return openStore(target, ProfileIds.LOCAL, result.accountId, "本机", result.session)
     }
 
     // ---- 远程 ----
@@ -592,6 +623,45 @@ class ChatRuntime @Inject constructor(
                 false
             }
         }.getOrElse { false }
+    }
+
+    /** 09/10/02 都按「上次用的本机账号」恢复；没有再让 46 登录。 */
+    private fun lastLocalAccountId(): String? =
+        profiles.load().profile(ProfileIds.LOCAL)?.lastUsedAccount()?.id
+
+    /** 档案文件被删/坏掉、但服务端数据还在时，至少把本机档案壳补回来，登录才有地方挂。 */
+    private fun ensureLocalProfile() {
+        if (profiles.load().profile(ProfileIds.LOCAL) != null) return
+        profiles.update { book ->
+            if (book.profile(ProfileIds.LOCAL) != null) {
+                book
+            } else {
+                book.copy(
+                    profiles = book.profiles + ServerProfile(
+                        id = ProfileIds.LOCAL,
+                        kind = ServerProfile.Kind.LOCAL,
+                        displayName = "本机",
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * `auth.setup` 之后用 `account.list` 拿当前 Owner 的 ID。
+     *
+     * 这是唯一一个「刚建完 Owner、还没起 serve」的时点；拿不到就不 seed，
+     * 等 09 的 HTTP 登录拿到真实 ID 后补档案。
+     */
+    private fun selfAccountId(ipc: com.elegantgx.deepseek.ipc.IpcClient): String? {
+        val accounts = rpcResult(ipc.call("account.list")).optJSONArray("accounts") ?: return null
+        for (i in 0 until accounts.length()) {
+            val item = accounts.optJSONObject(i) ?: continue
+            if (item.optBoolean("self")) {
+                return item.optString("id").takeIf { it.isNotBlank() }
+            }
+        }
+        return null
     }
 
     /** 恢复登录态；磁盘上没有凭据就直接返回 null（不去发一个注定 401 的请求）。 */
@@ -782,7 +852,6 @@ class ChatRuntime @Inject constructor(
 
     private object ProfileIds {
         const val LOCAL = "local"
-        const val OWNER = "owner"
     }
 
 }

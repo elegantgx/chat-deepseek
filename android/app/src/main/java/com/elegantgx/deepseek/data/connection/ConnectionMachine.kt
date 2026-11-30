@@ -42,6 +42,7 @@ enum class Busy {
     Bootstrapping,
     Probing,
     Initializing,
+    CreatingAccount,
     Starting,
     Stopping,
     Restarting,
@@ -167,10 +168,15 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     }
 
     Route.AccountCreate -> when (event) {
-        is UiEvent.SubmitAccount -> state.swap(Route.ServerReady)
+        // 不在这里先跳 08：CreateOwner 还没跑完，失败回报必须落在本屏。
+        // 以前乐观跳 08，AccountRejected 被 08 吞掉，失败也照样自动进 09。
+        is UiEvent.SubmitAccount -> state.copy(busy = Busy.CreatingAccount, error = null)
         UiEvent.AccountCreated -> state.swap(Route.ServerReady)
-        UiEvent.AccountRejected -> state.copy(error = "创建失败，换个用户名再试。")
-        is UiEvent.InputRejected -> state.copy(error = event.message)
+        UiEvent.AccountRejected -> state.copy(
+            busy = Busy.None,
+            error = "创建失败，换个用户名再试。",
+        )
+        is UiEvent.InputRejected -> state.copy(busy = Busy.None, error = event.message)
         UiEvent.Back -> state.back()
         else -> state
     }

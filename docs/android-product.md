@@ -136,7 +136,7 @@ user/csrf/expiresAt，**没有 `hasApiKey`**（只有 `/auth/me` 的 `meResponse
 所以 `SessionManager.login` 登录成功后会再打一次 `/auth/me`：既拿准确状态，也顺手证明
 cookie 真的进了 CookieJar。
 
-JVM 单测 241 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+JVM 单测 243 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
 CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
 「CSRF 失效自动重取」的**请求序列**，SSE 分帧与事件映射的宽松/严格边界
 （`ping` 与未知类型丢弃、工具块原样透传、提前 EOF 归为 `interrupted`），
@@ -329,22 +329,23 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 **实际端口**，数据目录只读，API 地址与备份目录可改）。
 24 的「恢复并重启」由 `ChatRuntime` 编排：停 serve → `backup.restore` → 把 `listen` 重钉成
 `127.0.0.1:0` → 重新起 serve；恢复后没有数据面登录态就去 46，失败且服务已停则落 09。
-**这七屏尚未真机验收**，JVM 侧只覆盖参数/解析/错误归一与 24 的转移。
+**真机进度**：入口、账户列表/创建、备份列表、主机参数、非 Owner 权限提示已走通；
+24 的完整「恢复并重启」仍待专项验收。JVM 侧覆盖参数/解析/错误归一、24 的转移、
+本机账号按 `user.id` 落档。
 普通 User（HTTP `groups` 只有 `User`）不会去撞 `account.*` 的 `unauthenticated`：20 直接显示
 「当前账户没有本机管理权限」，21 不可达；只有 `groups` 为空（还没建立数据面会话）时才让 ipc
 自己回答。`ServeNeedLogin` 在 09/10 会把底层屏换成 10 并置 `localRunning=true`，从 46 返回
 不会再落回「服务已停止」。
 
-**已知缺口（2026-11-30 真机日志发现，尚未修）**：
+**P1.5 本机账号身份（2026-11-30，代码完成，待真机验收）**：
 
-- **本机档案只有一个 `owner` 账号槽**：`loginLocal` 固定用 `ProfileIds.OWNER` 落凭据，
-  bob 登录会覆盖 owner 的用户名与 cookie，日志里 bob 退出时仍是 `profile=local account=owner`。
-  后果是多账号不能各自免密恢复，切回上一账户要重输密码，不满足 §3 的「多账号是必须项」。
-  修法：用服务端 `user.id`（或稳定的 accountId）做档案键，`enterLocal` 恢复
-  `lastUsedAccountId`，不再硬编码 owner。
-- **06 的失败回报会被 08 吞掉**：`SubmitAccount` 先 `swap(08)`，`CreateOwner` 之后返回的
-  `AccountRejected` / `InputRejected` 在 08 没有处理，失败时仍可能自动走进 09。
-  修法：08 接住失败回 06 贴字，或改成等 `AccountCreated` 再进 08。
+- 本机账号改按服务端 `user.id` 落档，不再写固定 `owner` 槽；`loginNew` 先用临时 jar 登录，
+  拿到 `user.id` 后再把 cookie 搬进真实账号并加密落盘。
+- **不做旧数据兼容**：P1.5 之前创建的本机档案（固定 `owner` 槽）不迁移；开发期没有用户，
+  清数据重来即可。以后正式发布、开始承诺升级兼容时，再按版本单独做迁移与升级测试。
+- 09/10/02 恢复「上次用的本机账号」，不再硬编码 owner。
+- 06 提交后留在本屏等 `AccountCreated` / `AccountRejected`；失败留在 06 贴红字，
+  不再出现「失败也自动进 09」。
 
 **自绘 UI 未开始**：现在全部是 Material3 默认壳，一屏一个 Composable，只为把事件与真数据接上；
 换皮不动事件与数据。Mermaid 离屏 WebView、上传前图片缩放、「删会话清理不再引用的附件」也未开始。

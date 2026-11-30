@@ -6,8 +6,7 @@ import kotlinx.serialization.Serializable
  * 档案与账号的落盘模型（`accounts.json`）。
  *
  * 结构按「一档多账号」定死（见 `docs/android-product.md` §3）：`profileId + accountId` 是复合键，
- * 每个账号一套独立凭据。眼下只用到「一个本机档案 → 一个账号」，但 schema 不将就，
- * 免得以后加账号要迁移。
+ * 每个账号一套独立凭据。本机账号用服务端 `user.id` 作键，远程账号用用户名；两边都已按多账号使用。
  *
  * 四条硬约束直接体现在字段上：
  * - **LOCAL 不存 origin**：端口由 ipc 运行时决定，存下来只会过期；
