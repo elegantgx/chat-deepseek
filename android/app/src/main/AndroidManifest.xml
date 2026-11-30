@@ -17,7 +17,8 @@
              连接状态与在途流在进程级 ChatRuntime 里，重建不该也不需要被「按住」。 -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

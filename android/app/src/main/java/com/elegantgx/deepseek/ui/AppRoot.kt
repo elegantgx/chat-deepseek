@@ -18,7 +18,6 @@ import com.elegantgx.deepseek.ui.screens.AppearanceDialogScreen
 import com.elegantgx.deepseek.ui.screens.BackupDeleteConfirmScreen
 import com.elegantgx.deepseek.ui.screens.BackupDetailScreen
 import com.elegantgx.deepseek.ui.screens.BackupRestoreConfirmScreen
-import com.elegantgx.deepseek.ui.screens.ChatScreen
 import com.elegantgx.deepseek.ui.screens.DataApiKeyScreen
 import com.elegantgx.deepseek.ui.screens.DataDeleteConfirmScreen
 import com.elegantgx.deepseek.ui.screens.DataImportConfirmScreen
@@ -48,6 +47,7 @@ import com.elegantgx.deepseek.ui.screens.ServerStoppedScreen
 import com.elegantgx.deepseek.ui.screens.ServerUninitScreen
 import com.elegantgx.deepseek.ui.screens.SettingsScreen
 import com.elegantgx.deepseek.ui.screens.TodoScreen
+import com.elegantgx.deepseek.ui.screens.chat.ChatScreen
 
 /**
  * 全 App 唯一的「现在画哪一屏」分叉点：`when (ui.route)`。
@@ -99,15 +99,17 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
         is Route.RemoteFailed -> RemoteFailedScreen(ui, send)
 
         // ---------- 11 / 12 / 13 / 37 ----------
+        // 11 与 37 是同一屏的两种数据状态（空态 / 有消息），所以共用一个 Composable，
+        // 靠 store.activeId 分叉；第一条消息发出去后由状态机把 11 换成 37。
         is Route.ChatWelcome, is Route.ChatMain -> ChatScreen(
             runtime = runtime,
-            info = info,
-            onSettings = { controller.send(UiEvent.OpenDrawer) },
+            onOpenDrawer = { send(UiEvent.OpenDrawer) },
             onNewChat = {
                 // 空态与有消息的聊天都要回到「没有活动会话」，再让状态机换到 11。
                 runtime.store.value?.newChat()
-                controller.send(UiEvent.NewChat)
+                send(UiEvent.NewChat)
             },
+            onMessageSent = { send(UiEvent.MessageSent) },
         )
         is Route.ChatDrawer -> DrawerScreen(
             ui = ui,

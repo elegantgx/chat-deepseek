@@ -58,7 +58,7 @@ fun DrawerScreen(
                 info.serverLabel.ifBlank { "未连接" } + " · " + info.username.ifBlank { "-" },
                 style = MaterialTheme.typography.labelMedium,
             )
-            // 稿子 12 里没有「新建对话」：新对话的入口在 37 顶栏（见 [ChatScreen]）。
+            // 稿子 12 里没有「新建对话」：新对话的入口在 37 顶栏（见 chat/ChatScreen.kt）。
             if (!chat.ready && !chat.initError) {
                 Text("正在读取会话…", style = MaterialTheme.typography.bodySmall)
             }
