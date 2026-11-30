@@ -3,12 +3,14 @@ package com.elegantgx.deepseek.di
 import android.content.Context
 import com.elegantgx.deepseek.data.auth.CredentialStore
 import com.elegantgx.deepseek.data.auth.SessionManager
+import com.elegantgx.deepseek.data.connection.ConnectionPort
 import com.elegantgx.deepseek.data.crypto.KeystoreSecretBox
 import com.elegantgx.deepseek.data.crypto.SecretBox
 import com.elegantgx.deepseek.data.files.DirLocalFiles
 import com.elegantgx.deepseek.data.files.LocalFiles
 import com.elegantgx.deepseek.data.net.LocalTargetResolver
 import com.elegantgx.deepseek.data.profile.ProfileStore
+import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.ipc.LocalServer
 import dagger.Module
 import dagger.Provides
@@ -134,4 +136,12 @@ object AppModule {
 
     @Provides
     fun localTargetResolver(local: LocalServer): LocalTargetResolver = LocalTargetResolver(local)
+
+    /**
+     * 状态机只认这个接口。绑成 [ChatRuntime] 的同一个单例，是为了让执行器那层能在 JVM 测试里
+     * 被换成 fake——真实现要摸 ipc 子进程、Keystore 与真网络，测试机上跑不起来。
+     */
+    @Provides
+    @Singleton
+    fun connectionPort(runtime: ChatRuntime): ConnectionPort = runtime
 }

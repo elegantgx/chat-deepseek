@@ -1,76 +1,121 @@
 package com.elegantgx.deepseek.ui
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
+import com.elegantgx.deepseek.data.connection.ConnectionController
+import com.elegantgx.deepseek.data.connection.Route
+import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
-import com.elegantgx.deepseek.data.runtime.RuntimeState
+import com.elegantgx.deepseek.ui.screens.AccountCreateScreen
 import com.elegantgx.deepseek.ui.screens.ChatScreen
-import com.elegantgx.deepseek.ui.screens.ConnectScreen
+import com.elegantgx.deepseek.ui.screens.DrawerScreen
+import com.elegantgx.deepseek.ui.screens.HealthzOkScreen
+import com.elegantgx.deepseek.ui.screens.HealthzScreen
+import com.elegantgx.deepseek.ui.screens.LaunchScreen
+import com.elegantgx.deepseek.ui.screens.LocalLoginScreen
+import com.elegantgx.deepseek.ui.screens.LogoutDialog
+import com.elegantgx.deepseek.ui.screens.PickerScreen
+import com.elegantgx.deepseek.ui.screens.RemoteDetailScreen
+import com.elegantgx.deepseek.ui.screens.RemoteFailedScreen
+import com.elegantgx.deepseek.ui.screens.RemoteLoginScreen
+import com.elegantgx.deepseek.ui.screens.RemoteOfflineScreen
+import com.elegantgx.deepseek.ui.screens.ServerFailedScreen
+import com.elegantgx.deepseek.ui.screens.ServerLocalScreen
+import com.elegantgx.deepseek.ui.screens.ServerPreparingScreen
+import com.elegantgx.deepseek.ui.screens.ServerReadyScreen
+import com.elegantgx.deepseek.ui.screens.ServerStoppedScreen
+import com.elegantgx.deepseek.ui.screens.ServerUninitScreen
 import com.elegantgx.deepseek.ui.screens.SettingsScreen
-import kotlinx.coroutines.launch
+import com.elegantgx.deepseek.ui.screens.TodoScreen
 
 /**
- * 三个阶段的唯一分叉点。界面只认 [RuntimeState.Phase]，不自己判断「有没有登录」。
+ * 全 App 唯一的「现在画哪一屏」分叉点：`when (ui.route)`。
  *
- * [ChatRuntime] 是进程级单例，所以 Activity 重建后这里会重新走一次 `boot()`：
- * 已就绪时它直接返回，界面不会闪回登录页、也不会重拉列表——这正好是 S1 要在真机上验的。
+ * 这里**不做判断**——不去看「登录没登录」「服务在不在跑」，那些都已经在
+ * [com.elegantgx.deepseek.data.connection.transition] 的表里算完了。
+ *
+ * [when] 不写 `else`：新增一个 [Route] 就编不过，直到有人给它写一屏。
+ * 这是故意的——默认分支恰恰是「新屏悄悄走进了上一屏的界面」的入口。
  */
 @Composable
-fun AppRoot(runtime: ChatRuntime) {
-    val state by runtime.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(runtime) { runtime.boot() }
-
-    when (state.phase) {
-        RuntimeState.Phase.Starting -> Box(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator()
+fun AppRoot(controller: ConnectionController, runtime: ChatRuntime) {
+    val ui by controller.state.collectAsStateWithLifecycle()
+    val info by runtime.info.collectAsStateWithLifecycle()
+    val chat by runtime.chatState.collectAsStateWithLifecycle()
+    val send: (UiEvent) -> Unit = remember(controller) {
+        { event: UiEvent ->
+            controller.send(event)
+            Unit
         }
+    }
 
-        RuntimeState.Phase.NeedsConnect -> ConnectScreen(
-            state = state,
-            onLocal = { username, password ->
-                scope.launch { runtime.connectLocal(username, password) }
-            },
-            onRemote = { origin, username, password ->
-                scope.launch { runtime.connectRemote(origin, username, password) }
+    // 冷启动：Activity 重建会再走一次，controller 自己保证只做一次。
+    LaunchedEffect(controller) { controller.boot() }
+
+    when (ui.route) {
+        // ---------- 01 / 02 ----------
+        Route.Launch -> LaunchScreen(ui, send)
+        is Route.Picker -> PickerScreen(ui, info, send)
+
+        // ---------- 03 / 04 / 05 / 06 / 08 ----------
+        Route.ServerUninit -> ServerUninitScreen(ui, send)
+        Route.ServerPreparing -> ServerPreparingScreen(ui, send)
+        Route.ServerFailed -> ServerFailedScreen(ui, send)
+        Route.AccountCreate -> AccountCreateScreen(ui, send)
+        Route.ServerReady -> ServerReadyScreen(ui, send)
+
+        // ---------- 09 / 10 ----------
+        Route.ServerStopped -> ServerStoppedScreen(ui, info, send)
+        Route.ServerLocal -> ServerLocalScreen(ui, info, send)
+
+        // ---------- 14 / 44 / 16 / 46 / 18 / 19 / 45 ----------
+        Route.Healthz -> HealthzScreen(ui, send)
+        is Route.HealthzOk -> HealthzOkScreen(ui, send)
+        is Route.RemoteLogin -> RemoteLoginScreen(ui, send)
+        Route.LocalLogin -> LocalLoginScreen(ui, send)
+        is Route.RemoteDetail -> RemoteDetailScreen(ui, info, send)
+        is Route.RemoteOffline -> RemoteOfflineScreen(ui, send)
+        is Route.RemoteFailed -> RemoteFailedScreen(ui, send)
+
+        // ---------- 11 / 12 / 13 / 37 ----------
+        is Route.ChatWelcome, is Route.ChatMain -> ChatScreen(
+            runtime = runtime,
+            info = info,
+            onSettings = { controller.send(UiEvent.OpenDrawer) },
+            onNewChat = {
+                // 空态与有消息的聊天都要回到「没有活动会话」，再让状态机换到 11。
+                runtime.store.value?.newChat()
+                controller.send(UiEvent.NewChat)
             },
         )
+        is Route.ChatDrawer -> DrawerScreen(
+            ui = ui,
+            chat = chat,
+            info = info,
+            onEvent = send,
+            onOpenSession = { id -> runtime.store.value?.selectSession(id) },
+        )
+        is Route.Settings -> SettingsScreen(
+            info = info,
+            onBack = { controller.send(UiEvent.Back) },
+            onServer = { controller.send(UiEvent.OpenServerDetail) },
+            onLogout = { controller.send(UiEvent.Logout) },
+        )
 
-        RuntimeState.Phase.Ready -> ReadyNav(runtime, state)
-    }
-}
+        // ---------- 47 ----------
+        is Route.LogoutConfirm -> LogoutDialog(ui, send)
 
-/**
- * 连上之后才有导航；导航只表达「流程位置」，**不表达「选中哪个会话」**——
- * 会话选中位只有 `ChatState.activeId` 一份真相（和网页端一致），否则两份状态迟早对不上。
- */
-@Composable
-private fun ReadyNav(runtime: ChatRuntime, state: RuntimeState) {
-    val nav = rememberNavController()
-    NavHost(navController = nav, startDestination = "chat") {
-        composable("chat") {
-            ChatScreen(runtime, state, onSettings = { nav.navigate("settings") })
-        }
-        composable("settings") {
-            SettingsScreen(runtime, state, onBack = { nav.popBackStack() })
-        }
+        // ---------- 还没接的（20–36、38–43） ----------
+        Route.ServerAccounts, Route.ServerAccountsAdd, Route.ServerBackups, Route.BackupDetail,
+        Route.BackupRestoreConfirm, Route.BackupDeleteConfirm, Route.ServerHost,
+        is Route.AccountManage, is Route.AccountUsername, is Route.AccountPassword,
+        is Route.DataManage, is Route.DataApiKey, is Route.DataDeleteConfirm, is Route.DataImportConfirm,
+        is Route.FontSize, is Route.AppearanceDialog, is Route.LanguageDialog, is Route.License,
+        is Route.ChatMenu, is Route.ChatSelect, is Route.ChatHold, is Route.ChatHoldCancel,
+        is Route.SourceCard, is Route.ChatBrowse,
+        -> TodoScreen(ui.route, ui, send)
     }
 }

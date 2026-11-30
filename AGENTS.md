@@ -93,7 +93,7 @@ go test ./... && go vet ./...
 
 ## 8. 状态与文档索引
 
-当前（2026-11-29）：
+当前（2026-11-30）：
 
 - v1 服务端可用：账户/组、登录/CSRF、设置与 Key 加密、会话版本锁、附件、DeepSeek 代理、Web UI 嵌入、`info`/`config set`/`service`/`backup` 均已完成；`go test ./...`、`go vet ./...` 通过。
 - 前端：`pnpm type`、`pnpm lint`、`pnpm build` 通过。无自动化测试。
@@ -111,9 +111,9 @@ go test ./... && go vet ./...
   **本机链路已在真机实测通过**：APK 内的 Go 二进制可执行、ipc 握手、登录态跨进程复用、
   `serve` 启停、`/api/v1` 的 Cookie + CSRF 鉴权与流式回复均通（清单见产品文档 §7）。
   连同 Activity 重建（小窗反复进出触发 5 次 `onCreate`，ipc 只拉起 1 次）都已实测。
-  界面已开始：Compose 壳 + 连接页（本机/远程 + 冷启动恢复）已在真机走通真 ipc 与真 `/api/v1`；
-  页面只有 `Starting / NeedsConnect / Ready` 三分叉，会话列表/聊天/附件/设置是后续小步（3a-1 只求可用，
-  视觉从 3a-2 起照 `docs/android/mockups/` 做）。依赖底座：version catalog、Hilt(KSP) 提供进程级单例
+  界面已开始：Compose 壳 + 连接流程已在真机走通真 ipc 与真 `/api/v1`；
+  导航不再按三个粗阶段分叉，而是 45 个路由的显式状态机（出口表是事实源）。
+  会话列表/聊天/附件/设置照 `docs/android/mockups/` 一屏一屏铺，3a-1 只求可用。依赖底座：version catalog、Hilt(KSP) 提供进程级单例
   （`LocalServer`/`ChatRuntime`/`OkHttpClient`/数据目录）、Compose BOM 2024.12.01 + Material3、
   navigation-compose + hilt-navigation-compose，界面基类是 `ComponentActivity`。
   `data/` 已有：档案与账号落盘（`profile/`）、Keystore AES-GCM 凭据（`crypto/`）、
@@ -129,12 +129,28 @@ go test ./... && go vet ./...
   设置与 API Key（`settings/`，偏好未知键原样保留），
   历史导入导出（`data/history/`，归档 v3：ZIP 读写校验、schema、归档↔本地转换、暂存换 ID、
   导入/导出/清空三个入口，语义照搬 `src/services/chat/history/` 与 `backup.ts`），
-  连接层（`data/runtime/`，`ChatRuntime`：冷启动恢复、本机/远程连接、硬重置、设置快照、`client.log` 诊断），
-  193 条 JVM 单测；界面目前只有连接页与「已连接」事实页。
+  界面状态机（`data/connection/`：`Route` 45 个路由、`UiEvent`、纯函数 `transition` 照 47 屏出口表、
+  命令表 `effects`、执行器 `ConnectionController`、可 fake 的 `ConnectionPort`；
+  **服务器是屏的属性**：本机屏是 `LocalRoute` 没有地址落脚点，远程屏是 `RemoteRoute` 地址必填，
+  通用屏自带 `Server`（`Local` / `Remote(地址)`），`UiState` 里没有 `origin` 字段），
+  本机流程的两条硬规则：**先服务、后登录**（02 → 03/09/46/11，46 只在 `serve` 已跑时出现，
+  登录不再顺手起服务）；**本机登录 = ipc 管理面 + HTTP 数据面**（一次密码；普通 `User`
+  只跳过管理面、不挡聊天）。冷启动按 `lastUsedAt` **回到上次那台**（不看 cookie；登出只清
+  当前那台），无凭据落 46/16、有凭据被拒才贴「登录已过期」。
+  连接执行器（`data/runtime/`，`ChatRuntime` 实现 `ConnectionPort`：冷启动恢复、本机/远程连接、
+  起停 serve、硬重置、设置快照、`client.log` 诊断），
+  223 条 JVM 单测（含「表外的事件一律原样返回」「每一屏都至少有一个出口」
+  「挂上忙碌就必须有命令解下来」「登录命令带走当前屏的服务器」「栈里不会混两台服务器」
+  「换服务器后返回不落回上一台」与执行器整链 fake 测试；本机入口「先服务、后登录」
+  也有专项：服务停着落 09、服务在跑但会话不可用才落 46）；
+  界面已按**默认 UI**接上（Material3，无自绘）：一屏一个 Composable，控件一一对 §8.1 的出口表、
+  读真数据，没有只为调试而存在的按钮；45 屏里 22 屏是真界面（01–10、11、12、13、14/44、16/46、
+  18/19/45、37、47；其中 11/37 是「已连接」占位页，不是稿子里的聊天正文），其余 23 屏
+  （20–36、38–43）由 `TodoScreen` 占位，接着逐屏换成自绘 UI（换皮不动事件与数据）。
   **远程 HTTPS 也已实测**：tailnet 域名证书（系统信任）、HTTP/2、登录/设置/写 Key/流式/会话全通，
   非回环明文被网络安全策略拦掉（清单见产品文档 §7）。
-  已定但**未实现**：上传前图片缩放、「删除会话时清理不再引用的附件」、切到远程时停掉本机 `serve`
-  （现在只会建不会撤，真机上表现为「连远程时本机服务还在跑」）；
+  已定但**未实现**：上传前图片缩放、「删除会话时清理不再引用的附件」、切到远程时停掉本机 `serve` 已由
+  `Effect.CloseLocal` 接上（选远程 → 停 serve → 关 ipc），待真机复验；
   正文 Compose 原生、数学 JLaTeXMath、Mermaid 离屏 WebView 出图、流式只画纯文本。
   状态层照搬 `src/` 语义，不改 `src/`，保上游可合并。
   静态界面示意 47 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：

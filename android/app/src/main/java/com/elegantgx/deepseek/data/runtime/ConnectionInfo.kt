@@ -1,0 +1,26 @@
+package com.elegantgx.deepseek.data.runtime
+
+import com.elegantgx.deepseek.data.net.ServerTarget
+import com.elegantgx.deepseek.data.reply.GenerationSettings
+
+/**
+ * 「现在连着谁」的记账。**不是界面状态**：它随 [ChatRuntime] 里的 store 同生共死，
+ * 没连上时全是默认值。
+ *
+ * 为什么它不该并进 `UiState`：这些字段的寿命由连接决定，而屏的寿命由导航决定。
+ * 混在一起时，「退出登录后还显示着上一个用户名」这类 bug 会反复出现——
+ * 因为清屏和清连接是两件事，谁也不该顺手把对方清了。
+ *
+ * 界面读它是为了显示，发送路径读 [settings] 是为了同步拿到思考/搜索开关（不能等一次网络往返）。
+ */
+data class ConnectionInfo(
+    /** 显示用：本机或远程主机名。 */
+    val serverLabel: String = "",
+    val username: String = "",
+    val hasApiKey: Boolean = false,
+    val settings: GenerationSettings = GenerationSettings(),
+    /** 当前连接的目标；没连上为 null。 */
+    val target: ServerTarget? = null,
+    val profileId: String? = null,
+    val accountId: String? = null,
+)

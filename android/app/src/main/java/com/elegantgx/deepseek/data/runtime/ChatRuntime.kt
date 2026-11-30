@@ -2,6 +2,13 @@ package com.elegantgx.deepseek.data.runtime
 
 import com.elegantgx.deepseek.data.auth.SessionManager
 import com.elegantgx.deepseek.data.chat.ChatRepository
+import com.elegantgx.deepseek.data.connection.BootOutcome
+import com.elegantgx.deepseek.data.connection.ConnectionPort
+import com.elegantgx.deepseek.data.connection.IpcFacts
+import com.elegantgx.deepseek.data.connection.LoginOutcome
+import com.elegantgx.deepseek.data.connection.ProbeOutcome
+import com.elegantgx.deepseek.data.connection.ServeEntry
+import com.elegantgx.deepseek.data.connection.Server
 import com.elegantgx.deepseek.data.files.FileUploader
 import com.elegantgx.deepseek.data.files.LocalFiles
 import com.elegantgx.deepseek.data.net.ApiException
@@ -9,6 +16,7 @@ import com.elegantgx.deepseek.data.net.LocalTargetResolver
 import com.elegantgx.deepseek.data.net.ServerTarget
 import com.elegantgx.deepseek.data.net.Session
 import com.elegantgx.deepseek.data.profile.Account
+import com.elegantgx.deepseek.data.profile.ProfileBook
 import com.elegantgx.deepseek.data.profile.ProfileStore
 import com.elegantgx.deepseek.data.profile.ServerProfile
 import com.elegantgx.deepseek.data.reply.GenerationSettings
@@ -19,6 +27,7 @@ import com.elegantgx.deepseek.data.state.ChatStore
 import com.elegantgx.deepseek.di.AttachmentsDir
 import com.elegantgx.deepseek.di.ClientLog
 import com.elegantgx.deepseek.di.StagingDir
+import com.elegantgx.deepseek.ipc.IpcError
 import com.elegantgx.deepseek.ipc.LocalServer
 import com.elegantgx.deepseek.ipc.rpcResult
 import kotlinx.coroutines.CancellationException
@@ -34,9 +43,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -47,21 +53,23 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 一次「连上服务器」之后，界面与数据层之间唯一的那层接线。
+ * 连接层的**执行器**：所有会摸进程、摸网络、摸磁盘的动作都在这里，
+ * 但「什么时候该做」不在这里——那由 [com.elegantgx.deepseek.data.connection.ConnectionMachine]
+ * 的出口表和命令表决定，两者都是纯函数、都有测试。
  *
- * **为什么是进程级（`@Singleton`）而不是 ViewModel**：这里的 [ChatStore] 装着正在流的回复、
+ * 为什么这层还是进程级（`@Singleton`）而不是 ViewModel：这里的 [ChatStore] 装着正在流的回复、
  * 在途的附件上传和草稿。网页端对应物是模块级 zustand 单例——切标签页、最小化窗口，流照跑。
  * 挂到 ViewModel 上等于把「网络流 + 上传」的寿命缩短到「某个导航目标还活着」：按一次返回键
  * （navigation-compose 会 clear 该目标的 ViewModel）流就被取消，助手消息停在半句、
  * 收尾没落盘（服务端没有副本），上传则可能已经落了文件却没记下 id。`LocalServer` 已经是
  * 同一个理由下的进程级单例（Activity 重建实测 5 次 onCreate，ipc 只拉起 1 次），这里沿用同一个判据。
  *
- * 边界刻意画死：只持有数据层的东西，**不持有 Context/Activity，也不存任何界面状态**
- * （焦点、滚动位置、哪个弹窗开着都留在 Compose 里），所以之后照设计稿重做界面碰不到它。
+ * 边界：只持有数据层的东西，不持有 Context/Activity，也不存任何界面状态
+ * （焦点、滚动位置、哪个弹窗开着都留在 Compose 里）。
  *
- * 换服务器/换账号是**硬重置**（见产品文档 §3）：[closeCurrent] 取消整棵连接作用域（在途流与上传
- * 一起中止），再按新目标重建，不做多档案现场缓存。`chatState` 那条常驻流单独挂在 [appScope] 上，
- * 不会被重置连坐。
+ * 换服务器/换账号是**硬重置**（见产品文档 §3）：[closeCurrent] 取消整棵连接作用域
+ * （在途流与上传一起中止），再按新目标重建，不做多档案现场缓存。`chatState` 那条常驻流
+ * 单独挂在 [appScope] 上，不会被重置连坐。
  */
 @Singleton
 class ChatRuntime @Inject constructor(
@@ -73,15 +81,10 @@ class ChatRuntime @Inject constructor(
     @StagingDir private val stagingFiles: LocalFiles,
     /** 诊断日志落盘位置；写失败不影响任何流程（排查手段不该成为失败原因）。 */
     @ClientLog private val logFile: File,
-) {
+) : ConnectionPort {
 
     /** 常驻作用域：只跑 `chatState` 的转发，连接怎么重置都不该把它一起杀掉。 */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    private val _state = MutableStateFlow(RuntimeState())
-
-    /** 界面订阅的连接状态（登录中/需要登录/已就绪）。 */
-    val state: StateFlow<RuntimeState> = _state.asStateFlow()
 
     private val _store = MutableStateFlow<ChatStore?>(null)
 
@@ -97,222 +100,420 @@ class ChatRuntime @Inject constructor(
         .flatMapLatest { it?.state ?: flowOf(ChatState()) }
         .stateIn(appScope, SharingStarted.Eagerly, ChatState())
 
+    /** 「现在连着谁」的记账。不是界面状态，随 store 同生共死；聊天页页头与发送路径要读。 */
+    private val _info = MutableStateFlow(ConnectionInfo())
+
+    val info: StateFlow<ConnectionInfo> = _info.asStateFlow()
+
     /** 发送路径要同步读到的开关；登录后按服务端设置填一次。 */
     private val settingsFlow = MutableStateFlow(GenerationSettings())
 
     /** 每条连接一棵作用域：硬重置只 cancel 这一棵。 */
     private var connection: CoroutineScope? = null
 
-    private val gate = Mutex()
-
     /**
-     * 冷启动决策：有存活的凭据就恢复登录态，否则去登录页。
+     * 06 创建完 Owner 之后、09 启动服务之前要用的那组凭据。
      *
-     * 重复调用是安全的（Activity 重建、进程内 `am start` 再来一次）：已经 Ready 就直接返回，
-     * 这正是把 store 放进程级换来的东西——重建不该重连、更不该重拉列表。
+     * 为什么必须记在内存里：建 Owner 走的是 ipc（`auth.setup`），它不会给数据面留下 cookie；
+     * 而登录 `/api/v1` 必须等 `serve` 起来、拿到动态端口之后才能发。中间隔着 08、09 两屏，
+     * 用户不会再输一次密码。兑现一次就清空，不落盘、不进 `UiState`。
      */
-    suspend fun boot() = withContext(Dispatchers.IO) {
-        if (_state.value.phase == RuntimeState.Phase.Ready) {
-            return@withContext
+    private var pendingOwner: Credentials? = null
+
+    // ---- ConnectionPort：执行器本体 ----
+
+    override suspend fun boot(): BootOutcome = withContext(Dispatchers.IO) {
+        // 启动只打一份「磁盘上有什么」，排查「登录态没了」时第一眼要能分清
+        // 「档案本被清空」和「有账号但凭据失效」——否则两种都长成「让我重新登录」。
+        val book = profiles.load()
+        log("boot：恢复登录态（档案 ${book.profiles.size} 个）")
+        // 选的是「上次用过的那台」，**不看它还有没有 cookie**：登出只清当前服务器的凭据，
+        // 这台仍然是用户最后在用的；下一台哪怕还有凭据也不能顶上来（否则冷启动会悄悄换服务器）。
+        val candidate = pickLastUsed(book)
+        if (candidate == null) {
+            return@withContext if (book.profiles.isEmpty()) {
+                log("boot：档案本是空的")
+                BootOutcome.NoProfile
+            } else {
+                log("boot：有档案，但没有账号")
+                BootOutcome.NoCredential
+            }
         }
-        gate.withLock {
-            if (_state.value.phase == RuntimeState.Phase.Ready || _state.value.busy) {
-                return@withLock
-            }
-            attempt {
-                log("boot：恢复登录态")
-                val candidate = lastUsed() ?: run {
-                    _state.update { it.copy(phase = RuntimeState.Phase.NeedsConnect) }
-                    return@attempt
-                }
-                when (candidate.profile.kind) {
-                    ServerProfile.Kind.LOCAL -> restoreLocal(candidate)
-                    ServerProfile.Kind.REMOTE -> restoreRemote(candidate)
-                }
-            }
+        log(
+            "boot：候选 ${candidate.profile.kind} ${candidate.profile.id}/${candidate.account.id}" +
+                "（凭据有效=${candidate.account.hasLiveCredential()}）",
+        )
+        when (candidate.profile.kind) {
+            ServerProfile.Kind.LOCAL -> bootLocal(candidate)
+            ServerProfile.Kind.REMOTE -> bootRemote(candidate)
         }
     }
 
     /**
-     * 连本机。顺序照着自检里验过的那条路：
-     * 1. 数据目录还没 Owner 就先建（全新的 App 数据目录是空的，不建就永远登不进去）；
-     * 2. 服务没跑就起（`listen` 用 `127.0.0.1:0`，端口每次由内核分配，所以地址只能问 ipc）；
-     * 3. 数据面登录（cookie + CSRF 走 `/api/v1`）。
+     * 进入本机：起 ipc 问清事实；**服务在跑就顺手把数据面会话恢复出来**。
      *
-     * 建 Owner 与「HTTP 登录」用的是同一组用户名密码，少一次输入：CLI 那条路也是建完就算登录态。
+     * 为什么不能只问 ipc：`auth.whoami` 的 `authenticated` 是控制面的登录态，聊天用的是
+     * `/api/v1` 的 cookie，两套 token 互不通用。拿它当「登录了没」，切回本机就永远被赶去 46。
+     * 这里问的是「磁盘上的会话还能不能用」，能用就说明这台拿来就能聊。
      */
-    suspend fun connectLocal(username: String, password: String) = withContext(Dispatchers.IO) {
-        gate.withLock {
-            if (_state.value.busy) {
-                return@withLock
-            }
-            attempt {
-                // 校验放在 attempt 里面：入口抛异常会直接打死调用方的协程（表现为闪退），
-                // 用户填错字段不该是崩溃，而是一句 error。
-                val name = username.trim()
-                require(name.isNotEmpty()) { "用户名不能为空" }
-                require(password.isNotEmpty()) { "密码不能为空" }
-                log("connectLocal：user=$name")
-                closeCurrent()
-                val ipc = local.client()
-                val who = rpcResult(ipc.call("auth.whoami"))
-                if (!who.optBoolean("initialized")) {
-                    rpcResult(
-                        ipc.call(
-                            "auth.setup",
-                            JSONObject().put("username", name).put("password", password),
-                        ),
-                    )
-                }
-                val target = startLocalService()
-                    ?: throw IllegalStateException("本机服务没起来：ipc 没有回报监听地址")
-                // 必须先有档案/账号这一行，CredentialStore.save 只更新已有行，不会替你建。
-                seed(ProfileIds.LOCAL, ServerProfile.Kind.LOCAL, "本机", null, ProfileIds.OWNER, name)
-                val session = sessions.login(target, ProfileIds.LOCAL, ProfileIds.OWNER, name, password)
-                finish(target, ProfileIds.LOCAL, ProfileIds.OWNER, "本机", session)
-            }
-        }
-    }
-
-    /** 连远程：origin 由用户填、存档；App 不代管远程服务，只登录 + 用 API。 */
-    suspend fun connectRemote(origin: String, username: String, password: String) =
-        withContext(Dispatchers.IO) {
-            gate.withLock {
-                if (_state.value.busy) {
-                    return@withLock
-                }
-                attempt {
-                    log("connectRemote：origin=${origin.trim()}")
-                    val canonical = normalizeOrigin(origin)
-                    val name = username.trim()
-                    require(name.isNotEmpty()) { "用户名不能为空" }
-                    require(password.isNotEmpty()) { "密码不能为空" }
-                    val host = URI(canonical).authority
-                        ?: throw IllegalArgumentException("地址里没有主机名")
-                    closeCurrent()
-                    val target = ServerTarget.Remote(canonical)
-                    val profileId = "remote:$host"
-                    // 远程账号用用户名当 accountId：同一台服务器上换账号登录时不会互相覆盖凭据。
-                    seed(profileId, ServerProfile.Kind.REMOTE, host, canonical, name, name)
-                    val session = sessions.login(target, profileId, name, name, password)
-                    finish(target, profileId, name, host, session)
-                }
-            }
-        }
-
-    /**
-     * 退出登录：先掐断连接（流与上传一起停），再尽力通知服务端并清本地凭据。
-     *
-     * 档案/账号行故意保留：下次登录能预填用户名，Web 也是「退出不删账号」。
-     */
-    suspend fun logout() = withContext(Dispatchers.IO) {
-        gate.withLock {
-            if (_state.value.busy) {
-                return@withLock
-            }
-            val current = _state.value
-            // busy 必须盖住这次网络请求：否则用户趁「登出请求在飞」的空档点了连接，
-            // 后到的 logout 会把这个账号刚写下的新 cookie 清掉（看起来像登录成功又被踢）。
-            _state.update { it.copy(busy = true, error = null) }
-            try {
-                log("logout：profile=${current.profileId} account=${current.accountId}")
-                closeCurrent()
-                val target = current.target
-                val profileId = current.profileId
-                val accountId = current.accountId
-                if (target != null && profileId != null && accountId != null) {
-                    // 断网也别把用户卡在已登录里：本地凭据清掉才算真的退出。
-                    runCatching { sessions.logout(target, profileId, accountId) }
-                }
-                _state.update {
-                    it.copy(
-                        phase = RuntimeState.Phase.NeedsConnect,
-                        username = "",
-                        hasApiKey = false,
-                        serverLabel = "",
-                        target = null,
-                        profileId = null,
-                        accountId = null,
-                    )
-                }
-            } finally {
-                _state.update { it.copy(busy = false) }
-            }
-        }
-    }
-
-    // ---- 内部 ----
-
-    /**
-     * 统一的忙碌/失败包装：所有入口只在这里改 [RuntimeState.phase] 与 `error`，
-     * 免得每个分支各写一套、总有漏掉 busy 的时候。
-     */
-    private suspend fun attempt(block: suspend () -> Unit) {
-        _state.update { it.copy(busy = true, error = null) }
-        try {
-            block()
+    override suspend fun startIpc(): IpcFacts? = withContext(Dispatchers.IO) {
+        // ipc 本身起不来才算「进不了本机」；后面的会话恢复失败只说明「要重新登录」，
+        // 别把两种失败都画成 05。
+        val facts = try {
+            ipcFacts()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            log("✗ ${explain(e)}")
-            _state.update {
-                it.copy(phase = RuntimeState.Phase.NeedsConnect, error = explain(e))
-            }
-        } finally {
-            _state.update { it.copy(busy = false) }
+            log("✗ ipc：${explain(e)}")
+            return@withContext null
+        }
+        if (!facts.initialized || !facts.serveRunning) {
+            return@withContext facts
+        }
+        // 已经连着本机（比如从设置里点回选服务器又选本机）：别为了一次探测
+        // 把正在流的 store 拆掉重建。
+        if (_store.value != null && _info.value.target is ServerTarget.Local) {
+            return@withContext facts.copy(sessionReady = true)
+        }
+        val ready = try {
+            val target = resolver.resolve()
+            val session = target?.let { restoreSession(it, ProfileIds.LOCAL, ProfileIds.OWNER) }
+            target != null && session != null &&
+                openStore(target, ProfileIds.LOCAL, ProfileIds.OWNER, "本机", session)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            log("✗ 恢复本机会话：${explain(e)}")
+            false
+        }
+        facts.copy(sessionReady = ready)
+    }
+
+    override suspend fun closeLocal() = withContext(Dispatchers.IO) {
+        val hadIpc = local.peek() != null
+        val stopped = stopServeQuietly()
+        runCatching { local.close() }
+        closeCurrent()
+        // 「离开本机时服务真的停了」是产品文档 §8.1 的不变量之一，静默就等于没验过。
+        log("closeLocal：serve 已停=$stopped，ipc=$hadIpc")
+        Unit
+    }
+
+    /**
+     * 首次使用的头两步。目录由 DI 的 `mkdirs()` 建好，库是 ipc 第一次打开数据目录时建的，
+     * 所以「能问到 `auth.whoami`」就是这两步都成了——不需要另造一个初始化 RPC。
+     */
+    override suspend fun initLocalData(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            ipcFacts()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            log("✗ 初始化：${explain(e)}")
+            false
         }
     }
 
-    /** 杀掉当前连接：在途流、上传、草稿一起中止（硬重置的「硬」就在这里）。 */
-    private fun closeCurrent() {
-        _store.value = null
-        connection?.cancel()
-        connection = null
-        settingsFlow.value = GenerationSettings()
-    }
-
-    private fun freshScope(): CoroutineScope =
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).also { connection = it }
-
-    private suspend fun restoreLocal(candidate: Candidate) {
-        val target = startLocalService()
-        if (target == null) {
-            _state.update {
-                it.copy(
-                    phase = RuntimeState.Phase.NeedsConnect,
-                    error = "本机服务没起来，请重新连接",
+    override suspend fun createOwner(username: String, password: String): LoginOutcome =
+        withContext(Dispatchers.IO) {
+            guard {
+                val name = username.trim()
+                require(name.isNotEmpty()) { "用户名不能为空" }
+                require(password.isNotEmpty()) { "密码不能为空" }
+                log("createOwner：user=$name")
+                closeCurrent()
+                val ipc = local.client()
+                rpcResult(
+                    ipc.call(
+                        "auth.setup",
+                        JSONObject().put("username", name).put("password", password),
+                    ),
                 )
+                seed(ProfileIds.LOCAL, ServerProfile.Kind.LOCAL, "本机", null, ProfileIds.OWNER, name)
+                // 真正登录要等 serve 起来；这组凭据留给 09 的「启动服务」兑现。
+                pendingOwner = Credentials(name, password)
+                LoginOutcome.Ok
             }
-            return
         }
-        val session = sessions.restore(target, candidate.profile.id, candidate.account.id)
-        if (session == null) {
-            log("restore：登录态已失效，回到连接页")
-            _state.update {
-                it.copy(phase = RuntimeState.Phase.NeedsConnect, error = "登录已过期，请重新登录")
-            }
-            return
-        }
-        finish(target, candidate.profile.id, candidate.account.id, "本机", session)
+
+    override suspend fun startServe(): ServeEntry = withContext(Dispatchers.IO) {
+        enterLocal(restart = false)
     }
 
-    private suspend fun restoreRemote(candidate: Candidate) {
+    override suspend fun restartServe(): ServeEntry = withContext(Dispatchers.IO) {
+        enterLocal(restart = true)
+    }
+
+    override suspend fun stopServe(): Boolean = withContext(Dispatchers.IO) {
+        val stopped = runCatching {
+            val ipc = local.client()
+            if (serviceRunning(ipc)) rpcResult(ipc.call("service.stop"))
+            true
+        }.getOrElse {
+            log("✗ service.stop：${explain(it)}")
+            false
+        }
+        // 端口随进程消失，继续拿着旧 store 只会发到死人身上。
+        closeCurrent()
+        stopped
+    }
+
+    override suspend fun probe(origin: String): ProbeOutcome = withContext(Dispatchers.IO) {
+        val canonical = runCatching { normalizeOrigin(origin) }.getOrElse {
+            log("✗ 探测地址：${explain(it)}")
+            return@withContext ProbeOutcome.Failed
+        }
+        val ok = runCatching { sessions.probe(ServerTarget.Remote(canonical)) }.getOrElse {
+            log("✗ 探测 $canonical：${explain(it)}")
+            false
+        }
+        if (ok) ProbeOutcome.Ok else ProbeOutcome.Failed
+    }
+
+    override suspend fun login(server: Server, username: String, password: String): LoginOutcome =
+        withContext(Dispatchers.IO) {
+            guard {
+                val name = username.trim()
+                require(name.isNotEmpty()) { "用户名不能为空" }
+                require(password.isNotEmpty()) { "密码不能为空" }
+                when (server) {
+                    Server.Local ->
+                        // 46 只在服务已经跑起来时出现；走到 false 说明服务中途倒了，
+                        // 或者登录成功了但会话列表读不出来——两种都该让用户知道是服务的问题。
+                        require(loginLocal(name, password)) { "本机服务没响应，检查它是否还在运行。" }
+                    is Server.Remote -> loginRemote(server.origin, name, password)
+                }
+                LoginOutcome.Ok
+            }
+        }
+
+    override suspend fun closeSession() = withContext(Dispatchers.IO) {
+        closeCurrent()
+        Unit
+    }
+
+    override suspend fun logout() = withContext(Dispatchers.IO) {
+        val current = _info.value
+        log("logout：profile=${current.profileId} account=${current.accountId}")
+        closeCurrent()
+        stopServeQuietly()
+        runCatching { local.close() }
+        val target = current.target
+        val profileId = current.profileId
+        val accountId = current.accountId
+        if (target != null && profileId != null && accountId != null) {
+            // 断网也别把用户卡在已登录里：本地凭据清掉才算真的退出。
+            runCatching { sessions.logout(target, profileId, accountId) }
+        }
+        pendingOwner = null
+        _info.value = ConnectionInfo()
+        Unit
+    }
+
+    // ---- 本机 ----
+
+    private suspend fun bootLocal(candidate: Candidate): BootOutcome {
+        val facts = runCatching { ipcFacts() }.getOrElse {
+            log("✗ ipc：${explain(it)}")
+            return BootOutcome.IpcFailed
+        }
+        if (!facts.initialized) {
+            return BootOutcome.Uninitialized
+        }
+        val target = startServeAndResolve() ?: return BootOutcome.ServeFailed
+        // 先记下「有没有凭据」，再恢复：恢复失败时 CredentialStore 可能已经把过期的凭据清掉，
+        // 之后再看就分不清「本来就没有（刚登出）」和「有但过期了」。
+        val hadCredential = candidate.account.hasLiveCredential()
+        val session = restoreSession(target, candidate.profile.id, candidate.account.id)
+            ?: return if (hadCredential) {
+                BootOutcome.AuthExpired(Server.Local)
+            } else {
+                // 刚登出 / 从没登录过：回 46 输一次密码，不发「登录已过期」的红字。
+                BootOutcome.NeedLogin(Server.Local)
+            }
+        return if (openStore(target, candidate.profile.id, candidate.account.id, "本机", session)) {
+            BootOutcome.Ready(Server.Local)
+        } else {
+            BootOutcome.NetworkFailed(Server.Local)
+        }
+    }
+
+    /**
+     * 09 的「启动服务」与 10 的「重启」共用：起服务 → 拿真实地址 → 建立数据面登录态 → 建 store。
+     *
+     * 三件事必须一起做完才算「起来」：ipc 的 serve 只是进程，聊天要的是 `/api/v1` 的会话；
+     * 少任何一步，界面都会进入一个发不出请求的「已连接」。
+     */
+    private suspend fun enterLocal(restart: Boolean): ServeEntry {
+        if (restart) {
+            runCatching {
+                val ipc = local.client()
+                if (serviceRunning(ipc)) rpcResult(ipc.call("service.stop"))
+            }.onFailure { log("✗ 重启前停服务：${explain(it)}") }
+            closeCurrent()
+        }
+        val target = startServeAndResolve() ?: return ServeEntry.Failed
+
+        val session = restoreSession(target, ProfileIds.LOCAL, ProfileIds.OWNER)
+        if (session != null) {
+            return if (openStore(target, ProfileIds.LOCAL, ProfileIds.OWNER, "本机", session)) {
+                ServeEntry.Started
+            } else {
+                ServeEntry.Failed
+            }
+        }
+        // 06 刚建完 Owner 的那条路：cookie 还没建立，用暂存的那组凭据登录一次。
+        val pending = pendingOwner
+        if (pending != null) {
+            return try {
+                val fresh = sessions.login(
+                    target,
+                    ProfileIds.LOCAL,
+                    ProfileIds.OWNER,
+                    pending.username,
+                    pending.password,
+                )
+                pendingOwner = null
+                if (openStore(target, ProfileIds.LOCAL, ProfileIds.OWNER, "本机", fresh)) {
+                    ServeEntry.Started
+                } else {
+                    ServeEntry.Failed
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                log("✗ 首次登录：${explain(e)}")
+                // 密码被改过之类：留着让用户回 46 重来，别反复撞同一个 401。
+                pendingOwner = null
+                ServeEntry.NeedLogin
+            }
+        }
+        return ServeEntry.NeedLogin
+    }
+
+    /**
+     * 46 的本机登录。**不负责启动服务**：46 只在服务已经跑起来时出现（09 启动成功 / 401 回推 /
+     * 冷启动恢复失败），起服务是上一屏用户按的动作。
+     *
+     * 但登录本身是**两次**，一次密码：ipc 管理面（`auth.login`，20 的本机账户要它）
+     * 加 HTTP 数据面（`/api/v1/auth/login`，聊天要它）。两套 token 不通用（`ScopeCLI` /
+     * `ScopeWeb`），只做 HTTP 会留下「聊天能进、本机账户说未登录」——切一次服务器
+     * （ipc 优雅退出会吊销自己的会话）就会撞上。
+     */
+    private suspend fun loginLocal(name: String, password: String): Boolean {
+        log("login：本机 user=$name")
+        closeCurrent()
+        val ipc = local.client()
+        val who = rpcResult(ipc.call("auth.whoami"))
+        try {
+            if (who.optBoolean("initialized")) {
+                rpcResult(ipc.call("auth.login", JSONObject().put("username", name).put("password", password)))
+            } else {
+                rpcResult(ipc.call("auth.setup", JSONObject().put("username", name).put("password", password)))
+            }
+            log("login：本机 ipc 管理面已登录")
+        } catch (e: IpcError) {
+            // 普通 `User` 不能登录管理面（docs/ipc.md §4.13）：聊天照样能用，
+            // 别因为「当不了管理员」把人挡在 46。密码错（unauthenticated）才是致命的。
+            if (e.code != "permission_denied") throw e
+            log("login：本机 ipc 管理面跳过（该账户不是 Admin/Owner）")
+        }
+        val target = resolver.resolve()
+        if (target == null) {
+            log("✗ 本机登录：serve 没在运行")
+            return false
+        }
+        seed(ProfileIds.LOCAL, ServerProfile.Kind.LOCAL, "本机", null, ProfileIds.OWNER, name)
+        val session = sessions.login(target, ProfileIds.LOCAL, ProfileIds.OWNER, name, password)
+        pendingOwner = null
+        return openStore(target, ProfileIds.LOCAL, ProfileIds.OWNER, "本机", session)
+    }
+
+    // ---- 远程 ----
+
+    private suspend fun bootRemote(candidate: Candidate): BootOutcome {
         val origin = candidate.profile.origin
         if (origin.isNullOrBlank()) {
-            _state.update { it.copy(phase = RuntimeState.Phase.NeedsConnect) }
-            return
+            return BootOutcome.NoCredential
         }
         val target = ServerTarget.Remote(origin)
-        val session = sessions.restore(target, candidate.profile.id, candidate.account.id)
-        if (session == null) {
-            log("restore：登录态已失效，回到连接页")
-            _state.update {
-                it.copy(phase = RuntimeState.Phase.NeedsConnect, error = "登录已过期，请重新登录")
+        val label = URI(origin).authority ?: origin
+        return try {
+            // 同上：先记凭据在不在，再恢复。没有凭据是「要登录」，不是「过期了」。
+            val hadCredential = candidate.account.hasLiveCredential()
+            val session = sessions.restore(target, candidate.profile.id, candidate.account.id)
+            if (session == null) {
+                if (hadCredential) {
+                    BootOutcome.AuthExpired(Server.Remote(origin))
+                } else {
+                    BootOutcome.NeedLogin(Server.Remote(origin))
+                }
+            } else if (openStore(target, candidate.profile.id, candidate.account.id, label, session)) {
+                BootOutcome.Ready(Server.Remote(origin))
+            } else {
+                BootOutcome.NetworkFailed(Server.Remote(origin))
             }
-            return
+        } catch (e: ApiException) {
+            if (e.isUnauthorized) {
+                BootOutcome.AuthExpired(Server.Remote(origin))
+            } else {
+                BootOutcome.NetworkFailed(Server.Remote(origin))
+            }
         }
-        finish(target, candidate.profile.id, candidate.account.id, URI(origin).authority ?: origin, session)
     }
+
+    private suspend fun loginRemote(origin: String, name: String, password: String) {
+        val canonical = normalizeOrigin(origin)
+        val host = URI(canonical).authority ?: throw IllegalArgumentException("地址里没有主机名")
+        log("login：远程 $canonical user=$name")
+        closeCurrent()
+        val target = ServerTarget.Remote(canonical)
+        val profileId = "remote:$host"
+        // 远程账号用用户名当 accountId：同一台服务器上换账号登录时不会互相覆盖凭据。
+        seed(profileId, ServerProfile.Kind.REMOTE, host, canonical, name, name)
+        val session = sessions.login(target, profileId, name, name, password)
+        check(openStore(target, profileId, name, host, session)) { "登录成功，但会话列表读不出来" }
+    }
+
+    // ---- 共用 ----
+
+    /**
+     * 先把入口异常翻成结果：入口直接抛会打死调用方的协程（表现为闪退），
+     * 用户填错字段不该是崩溃。401 与网络错误要分开，界面去的地方不一样。
+     */
+    private inline fun guard(block: () -> LoginOutcome): LoginOutcome = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        log("✗ ${explain(e)}")
+        when {
+            e is ApiException && e.isUnauthorized -> LoginOutcome.BadCredential
+            // 本机登录先走 ipc：密码不对时 ipc 报 `unauthenticated`，别把它当成
+            // 「表单填错」贴一句看不懂的 ipc 文案。
+            e is IpcError && e.code == "unauthenticated" -> LoginOutcome.BadCredential
+            e is ApiException && e.isNetwork -> LoginOutcome.NetworkFailed
+            e is IllegalArgumentException -> LoginOutcome.Rejected(e.message ?: "填的内容不对")
+            else -> LoginOutcome.Rejected(explain(e))
+        }
+    }
+
+    /** 只问 ipc 知道的事；「数据面会话能不能用」要恢复之后才知道，见 [startIpc]。 */
+    private suspend fun ipcFacts(): IpcFacts {
+        val ipc = local.client()
+        val who = rpcResult(ipc.call("auth.whoami"))
+        return IpcFacts(
+            initialized = who.optBoolean("initialized"),
+            sessionReady = false,
+            serveRunning = serviceRunning(ipc),
+        )
+    }
+
+    private fun serviceRunning(ipc: com.elegantgx.deepseek.ipc.IpcClient): Boolean =
+        rpcResult(ipc.call("system.status"))
+            .getJSONObject("service")
+            .optString("state") == "running"
 
     /**
      * 起服务并拿到真实监听地址。已经 running 就不重启（重启会打断正在答的流）。
@@ -320,29 +521,54 @@ class ChatRuntime @Inject constructor(
      * `service.start` 在并发/已运行时可能报错，所以失败后以 `system.status` 为准再判一次，
      * 而不是把「已经起来了」误报成错误。
      */
-    private suspend fun startLocalService(): ServerTarget? {
-        val ipc = local.client()
-        val service = rpcResult(ipc.call("system.status")).getJSONObject("service")
-        if (service.optString("state") != "running") {
-            runCatching { rpcResult(ipc.call("service.start")) }
-        }
+    private suspend fun startServeAndResolve(): ServerTarget? {
+        runCatching {
+            val ipc = local.client()
+            if (!serviceRunning(ipc)) rpcResult(ipc.call("service.start"))
+        }.onFailure { log("✗ service.start：${explain(it)}") }
         // 真实地址只问这一个地方（端口每次启动都变），别在别处再读一次 status。
         return resolver.resolve()
     }
 
     /**
-     * 连上之后的统一收尾：读设置 → 建 store → 拉会话列表 → 置 Ready。
+     * 停服务但只动已经在跑的 ipc：没有 ipc 就没有 serve，不必为关它去拉一个进程起来。
+     * 返回「这次是不是真的停了一个在跑的服务」，好让日志能对着看。
+     */
+    private suspend fun stopServeQuietly(): Boolean {
+        val ipc = local.peek() ?: return false
+        return runCatching {
+            if (serviceRunning(ipc)) {
+                rpcResult(ipc.call("service.stop"))
+                true
+            } else {
+                false
+            }
+        }.getOrElse { false }
+    }
+
+    /** 恢复登录态；磁盘上没有凭据就直接返回 null（不去发一个注定 401 的请求）。 */
+    private suspend fun restoreSession(
+        target: ServerTarget,
+        profileId: String,
+        accountId: String,
+    ): Session? = runCatching { sessions.restore(target, profileId, accountId) }.getOrElse {
+        log("✗ 恢复登录态：${explain(it)}")
+        null
+    }
+
+    /**
+     * 连上之后的统一收尾：读设置 → 建 store → 拉会话列表 → 记账。
      *
      * 顺序是有意的：**先 init 再发布**，界面不会先看到「已连接 + 空列表」再跳一下。
-     * `init` 自己把失败吞成 `initError`，这里把它翻成异常，让用户看到原因而不是一个空列表。
+     * `init` 自己把失败吞成 `initError`，这里把它翻成失败，让用户看到原因而不是一个空列表。
      */
-    private suspend fun finish(
+    private suspend fun openStore(
         target: ServerTarget,
         profileId: String,
         accountId: String,
         label: String,
         session: Session,
-    ) {
+    ): Boolean {
         closeCurrent()
         val api = sessions.client(target, profileId, accountId)
         val snapshot = SettingsRepository(api).load()
@@ -366,29 +592,37 @@ class ChatRuntime @Inject constructor(
         if (store.state.value.initError) {
             // 列表拉不回来就当没连上：留着一个没有列表的 store 只会让界面显示「0 条会话」，
             // 看起来像账号被清空（实际是网络/权限问题）。
-            connection?.cancel()
-            connection = null
-            throw IllegalStateException("登录成功，但会话列表读不出来")
+            closeCurrent()
+            log("✗ 会话列表读不出来：$label ${target.baseUrl}")
+            return false
         }
-        log("finish：$label ${target.baseUrl} user=${session.user.username} 会话=${store.state.value.sessions.size}")
+        log("openStore：$label ${target.baseUrl} user=${session.user.username} 会话=${store.state.value.sessions.size}")
         // 服务端给的用户名才是真相（Owner 可能被改名）；顺手记下「上次用的是这个账号」。
         rememberAccount(profileId, accountId, session.user.username)
         _store.value = store
-        _state.update {
-            it.copy(
-                phase = RuntimeState.Phase.Ready,
-                busy = false,
-                error = null,
-                serverLabel = label,
-                username = session.user.username,
-                hasApiKey = session.hasApiKey,
-                settings = settings,
-                target = target,
-                profileId = profileId,
-                accountId = accountId,
-            )
-        }
+        _info.value = ConnectionInfo(
+            serverLabel = label,
+            username = session.user.username,
+            hasApiKey = session.hasApiKey,
+            settings = settings,
+            target = target,
+            profileId = profileId,
+            accountId = accountId,
+        )
+        return true
     }
+
+    /** 杀掉当前连接：在途流、上传、草稿一起中止（硬重置的「硬」就在这里）。 */
+    private fun closeCurrent() {
+        _store.value = null
+        connection?.cancel()
+        connection = null
+        settingsFlow.value = GenerationSettings()
+        _info.value = ConnectionInfo()
+    }
+
+    private fun freshScope(): CoroutineScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).also { connection = it }
 
     private fun seed(
         profileId: String,
@@ -417,7 +651,15 @@ class ChatRuntime @Inject constructor(
         }
     }
 
+    /**
+     * 记账「这台连上了」。
+     *
+     * [Account.lastUsedAt] 必须在这里更新，不能只在凭据落盘时更新：它是「上次用的是哪台」的
+     * 唯一依据。以前只有登录会推这个时间，于是「登出后重启」会被另一台更晚登录过的服务器顶掉，
+     * 冷启动就悄悄换了服务器（真机上就是从本机跳进了远程）。
+     */
     private fun rememberAccount(profileId: String, accountId: String, username: String) {
+        val now = System.currentTimeMillis()
         profiles.update { book ->
             book.copy(
                 profiles = book.profiles.map { profile ->
@@ -427,7 +669,11 @@ class ChatRuntime @Inject constructor(
                         profile.copy(
                             lastUsedAccountId = accountId,
                             accounts = profile.accounts.map { account ->
-                                if (account.id == accountId) account.copy(username = username) else account
+                                if (account.id == accountId) {
+                                    account.copy(username = username, lastUsedAt = now)
+                                } else {
+                                    account
+                                }
                             },
                         )
                     }
@@ -435,15 +681,6 @@ class ChatRuntime @Inject constructor(
             )
         }
     }
-
-    /** 最近用过的、还有凭据的账号；同一时间只有一个（UI 不做多账号切换）。 */
-    private fun lastUsed(): Candidate? = profiles.load().profiles
-        .flatMap { profile ->
-            profile.accounts
-                .filter { it.credential != null }
-                .map { Candidate(profile, it) }
-        }
-        .maxByOrNull { it.account.lastUsedAt }
 
     /**
      * 地址规范化：缺协议补 https；**明文 http 只允许回环**。
@@ -474,31 +711,48 @@ class ChatRuntime @Inject constructor(
         else -> "zh-CN"
     }
 
-    /** 追加一行诊断日志；超过 64 KB 就清空重来（不做轮转，排查只需要最近一段）。 */
+    /**
+     * 追加一行诊断日志。
+     *
+     * **这里不清空**：清空只在 [com.elegantgx.deepseek.data.connection.ConnectionController.boot]
+     * 判一次。日志写到一半被抹掉，看起来就是「后半段没打印」——排查时最坏的一种假象。
+     */
     private fun log(line: String) {
-        runCatching {
-            if (logFile.length() > LOG_LIMIT) {
-                logFile.writeText("")
-            }
-            logFile.appendText("[runtime] $line\n")
-        }
+        runCatching { logFile.appendText("[runtime] $line\n") }
     }
 
     private fun explain(e: Throwable): String = when (e) {
+        is IpcError -> "${e.code}: ${e.detail}"
         is ApiException ->
             if (e.isNetwork) e.message ?: "连不上服务器" else e.message ?: "请求失败（${e.status}）"
         is IllegalArgumentException -> e.message ?: "参数不对"
         else -> "${e.javaClass.simpleName}: ${e.message ?: "未知错误"}"
     }
 
-    private data class Candidate(val profile: ServerProfile, val account: Account)
+    private data class Credentials(val username: String, val password: String)
 
     private object ProfileIds {
         const val LOCAL = "local"
         const val OWNER = "owner"
     }
 
-    private companion object {
-        const val LOG_LIMIT = 64 * 1024L
-    }
 }
+
+/**
+ * 冷启动选哪台：**最近用过的账号，不看它还有没有凭据**。
+ *
+ * 凭据只是「能不能免密进聊天」，不是「上次用的是谁」。登出清掉当前服务器的凭据后，
+ * 这台仍是用户最后在用的，下次启动要回到它并重新登录；如果这里按凭据过滤，
+ * 另一台还留着 cookie 的服务器就会顶上来，冷启动直接换了服务器（真机日志里就是本机登出后
+ * 重启进了远程）。时间由 [ChatRuntime.rememberAccount] 在每次连上时推进。
+ */
+internal fun pickLastUsed(book: ProfileBook): Candidate? = book.profiles
+    .flatMap { profile -> profile.accounts.map { Candidate(profile, it) } }
+    .maxByOrNull { it.account.lastUsedAt }
+
+/** 冷启动的候选：一个档案下的一个账号。 */
+internal data class Candidate(val profile: ServerProfile, val account: Account)
+
+/** 磁盘上的凭据还在有效期内。「没有」和「有但过期」对应两种不同的冷启动结局。 */
+internal fun Account.hasLiveCredential(now: Long = System.currentTimeMillis()): Boolean =
+    credential?.expiresAt?.let { it > now } == true

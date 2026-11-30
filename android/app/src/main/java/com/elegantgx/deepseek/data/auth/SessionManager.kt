@@ -5,8 +5,11 @@ import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.net.ServerTarget
 import com.elegantgx.deepseek.data.net.Session
 import com.elegantgx.deepseek.data.profile.ProfileStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import okhttp3.Request
 
 /**
  * 把「档案 + 账号」与「一个会落盘的 [ApiClient]」接起来。
@@ -87,6 +90,19 @@ class SessionManager(
         ApiClient(target, http, jar, json).logout()
         jar.clear()
         credentials.clear(profileId, accountId)
+    }
+
+    /**
+     * 探活：`/healthz` 是**不需要鉴权**的那个端点（`internal/server/server.go`），
+     * 所以它能在「还不知道这个地址对不对」的时候用——14 屏的全部意义就是先确认地址活着，
+     * 再让用户输密码。用业务接口探活会把「没登录」和「地址错了」混成同一个失败。
+     */
+    suspend fun probe(target: ServerTarget): Boolean = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(target.baseUrl + "/healthz")
+            .get()
+            .build()
+        http.newCall(request).execute().use { it.isSuccessful }
     }
 
     private fun jarFor(profileId: String, accountId: String): PersistentCookieJar =

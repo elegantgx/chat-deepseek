@@ -34,9 +34,31 @@ class LocalServer @Inject constructor(
 
     private var client: IpcClient? = null
 
-    /** 取当前 ipc；没有就拉起一个。之后一直复用同一个进程。 */
+    /**
+     * 看当前有没有活着的 ipc，**不拉起新的**。
+     *
+     * 「离开本机」这类收尾动作要用它：手边没有 ipc 就说明本来也没什么可停的，
+     * 为了关一个不存在的东西先把进程拉起来，既慢又会在诊断日志里留下假象。
+     */
     @Synchronized
-    fun client(): IpcClient = client ?: connect().also { client = it }
+    fun peek(): IpcClient? = client
+
+    /**
+     * 取当前 ipc；没有就拉起一个。之后一直复用同一个进程。
+     *
+     * 失联过的客户端（RPC 超时）必须换掉：它可能还卡着一次永不返回的读，
+     * 留着它等于让之后每一个请求都排在一个死掉的读后面。
+     */
+    @Synchronized
+    fun client(): IpcClient {
+        val cached = client
+        if (cached != null && !cached.isBroken) return cached
+        if (cached != null) {
+            onNotice?.invoke("ipc 失联，换一个新的")
+            runCatching { cached.close() }
+        }
+        return connect().also { client = it }
+    }
 
     /**
      * 丢弃现有 ipc（SIGKILL，模拟进程被杀）并换一个新的。
