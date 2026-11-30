@@ -16,6 +16,12 @@ coroutines = "1.9.0"
 serialization = "1.7.3"
 okhttp = "4.12.0"
 junit = "4.13.2"
+# 正文 Markdown：commonmark-java 负责解析（自己写解析器必错的部分），AST 遍历与 Compose
+# 排版是自己写的（见 render/）。0.24 是 SourceSpan 带 inputIndex 的最低版本，抽原文要靠它。
+commonmark = "0.24.0"
+# HaliLib（compose-richtext）只提供 RichTextString / FormattedList / Table 这些原语，
+# 不吃它的整套渲染器。**必须是 alpha03**：alpha04 起改用 Kotlin 2.3 编译，接不进本项目。
+hali-richtext = "1.0.0-alpha03"
 
 [libraries]
 androidx-activity-ktx = { module = "androidx.activity:activity-ktx", version.ref = "androidx-activity" }
@@ -37,6 +43,12 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
+commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
+commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
+commonmark-ext-autolink = { module = "org.commonmark:commonmark-ext-autolink", version.ref = "commonmark" }
+commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
+hali-richtext-ui = { module = "com.halilibo.compose-richtext:richtext-ui", version.ref = "hali-richtext" }
+hali-richtext-ui-material3 = { module = "com.halilibo.compose-richtext:richtext-ui-material3", version.ref = "hali-richtext" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 

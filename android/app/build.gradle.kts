@@ -98,6 +98,15 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
 
+    // 聊天正文渲染：commonmark 解析 Markdown，HaliLib 提供 RichTextString/列表/表格这些排版原语。
+    // AST 遍历与块布局是自己写的（render/），不直接用 HaliLib 的整套渲染器。
+    implementation(libs.commonmark)
+    implementation(libs.commonmark.ext.gfm.tables)
+    implementation(libs.commonmark.ext.autolink)
+    implementation(libs.commonmark.ext.task.list.items)
+    implementation(libs.hali.richtext.ui)
+    implementation(libs.hali.richtext.ui.material3)
+
     // JVM 单测只跑纯逻辑（档案序列化、SSE 解析这类），不碰 Android 框架，也不需要设备。
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)

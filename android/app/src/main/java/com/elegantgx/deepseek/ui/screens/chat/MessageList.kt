@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.Message
+import com.elegantgx.deepseek.render.MarkdownText
+import com.elegantgx.deepseek.render.ReplyMarkdown
 
 /**
  * 消息区的默认 UI：按 `visibleMessages` 画当前选中的那条分支，用户右、助手左。
@@ -111,14 +113,26 @@ private fun UserMessage(message: Message.User) {
 
 @Composable
 private fun AssistantMessage(message: Message.Assistant) {
+    // 流式中只画纯文本、定稿后整篇排一次 Markdown（docs/android-render.md §5 的协议）。
+    // 角标编号与来源表在 [ReplyMarkdown] 里按回复算一次；流式中不解析，避免白算。
+    val settled = message.isFinished || message.isFailed
+    val rendered = remember(message.raw) {
+        if (settled) ReplyMarkdown.prepare(message) else null
+    }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (block in message.blocks) {
+        message.blocks.forEachIndexed { index, block ->
             when (block) {
                 is Block.Text -> if (block.text.isNotEmpty()) {
-                    Text(text = block.text, style = MaterialTheme.typography.bodyLarge)
+                    // 模板块是服务端提示文案，按纯文本显示；其余按 Markdown 排版。
+                    val markdown = rendered?.textBlocks?.get(index)
+                    if (block.isTemplate || markdown == null) {
+                        Text(text = block.text, style = MaterialTheme.typography.bodyLarge)
+                    } else {
+                        MarkdownText(markdown = markdown, sources = rendered.sources)
+                    }
                 }
                 is Block.Thinking -> if (block.thinking.isNotEmpty() || block.startedAt != null) {
                     ThinkingText(block)
