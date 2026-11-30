@@ -32,6 +32,15 @@ class SessionManager(
     private val profiles: ProfileStore,
     private val credentials: CredentialStore,
     private val json: Json = ProfileStore.DEFAULT_JSON,
+    /**
+     * 恢复会话/探活专用客户端，带 `callTimeout`。
+     *
+     * OkHttp 的 `connectTimeout` **不覆盖 DNS 解析**：冷启动时 VPN/系统 DNS 偶发挂住，
+     * 一次请求可以拖几十秒（真机上的表现就是「点重连一直转圈」）。`callTimeout` 封顶整个调用
+     * （含 DNS、TLS、响应），让失败在可预期的时间内发生。登录与业务请求仍用 [http]，
+     * 不能被这个上限误伤（上传/导入/流式本来就慢）。
+     */
+    private val bootHttp: OkHttpClient = http,
 ) {
 
     /**
@@ -119,7 +128,8 @@ class SessionManager(
             return null
         }
         val jar = jarFor(profileId, accountId)
-        val session = ApiClient(target, http, jar, json).me()
+        // 恢复走带 callTimeout 的客户端：这里最需要「要么连上、要么按预期失败」。
+        val session = ApiClient(target, bootHttp, jar, json).me()
         if (session == null) {
             credentials.clear(profileId, accountId)
             return null
@@ -155,7 +165,8 @@ class SessionManager(
             .url(target.baseUrl + "/healthz")
             .get()
             .build()
-        http.newCall(request).execute().use { it.isSuccessful }
+        // 同样带 callTimeout：探活是「点一下就应该有结论」的动作，不能卡在 DNS 上。
+        bootHttp.newCall(request).execute().use { it.isSuccessful }
     }
 
     /** 登录结果里带了用户名与 ID，档案里还没有这一条时补上；已有就只更新用户名。 */

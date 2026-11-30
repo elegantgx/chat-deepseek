@@ -152,6 +152,7 @@ class ConnectionController @Inject constructor(
                 ProbeOutcome.Ok -> UiEvent.ProbeOk(effect.origin)
                 ProbeOutcome.Failed -> UiEvent.ProbeFailed
             }
+            is Effect.ReconnectRemote -> port.reconnectRemote(effect.origin).toEvent()
             is Effect.Login -> port.login(effect.server, effect.username, effect.password).toEvent()
             Effect.CloseSession -> {
                 port.closeSession()
@@ -171,6 +172,7 @@ class ConnectionController @Inject constructor(
         is Effect.CreateOwner -> UiEvent.AccountRejected
         Effect.StartServe, Effect.RestartServe, Effect.StopServe -> UiEvent.ServeFailed
         is Effect.Probe -> UiEvent.ProbeFailed
+        is Effect.ReconnectRemote -> UiEvent.BootedNetworkFailed(Server.Remote(effect.origin))
         is Effect.Login -> UiEvent.RequestFailed
         // 收尾类命令失败了也只是收尾：尽力而为，不该改变用户看到的屏。
         Effect.CloseLocal, Effect.CloseSession, Effect.Logout -> null
@@ -196,6 +198,7 @@ class ConnectionController @Inject constructor(
         is Effect.CreateOwner -> "CreateOwner(user=${effect.username})"
         is Effect.Login -> "Login(server=${effect.server.log()}, user=${effect.username})"
         is Effect.Probe -> "Probe(${effect.origin})"
+        is Effect.ReconnectRemote -> "ReconnectRemote(${effect.origin})"
         else -> effect.toString().removePrefix("Effect.")
     }
 

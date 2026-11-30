@@ -110,6 +110,13 @@ interface ConnectionPort {
 
     suspend fun probe(origin: String): ProbeOutcome
 
+    /**
+     * 45 的「重连」：用档案里已存的凭据恢复远程会话，不重输地址/密码。
+     *
+     * 结局复用 [BootOutcome] 的远程四种：Ready / AuthExpired / NeedLogin / NetworkFailed。
+     */
+    suspend fun reconnectRemote(origin: String): BootOutcome
+
     /** 登录目标是一等值：本机是 [Server.Local]，远程带着地址，没有「null 顺手当本机」。 */
     suspend fun login(server: Server, username: String, password: String): LoginOutcome
 

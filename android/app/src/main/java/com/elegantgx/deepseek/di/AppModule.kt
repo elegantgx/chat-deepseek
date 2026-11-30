@@ -129,12 +129,23 @@ object AppModule {
     fun credentialStore(profiles: ProfileStore, secretBox: SecretBox): CredentialStore =
         CredentialStore(profiles, secretBox)
 
+    /**
+     * 恢复会话/探活专用：`callTimeout` 覆盖 DNS（`connectTimeout` 不覆盖）。
+     *
+     * 冷启动第一发请求撞上 DNS/代理挂住的真机表现是「连接失败 → 点重连一直转圈」；
+     * 给整次调用封顶 8s，失败就能按预期落屏，而不是无限期地转。
+     */
     @Provides
     fun sessionManager(
         http: OkHttpClient,
         profiles: ProfileStore,
         credentials: CredentialStore,
-    ): SessionManager = SessionManager(http, profiles, credentials)
+    ): SessionManager = SessionManager(
+        http = http,
+        profiles = profiles,
+        credentials = credentials,
+        bootHttp = http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build(),
+    )
 
     @Provides
     fun localTargetResolver(local: LocalServer): LocalTargetResolver = LocalTargetResolver(local)

@@ -226,6 +226,71 @@ class ConnectionControllerTest {
     }
 
     @Test
+    fun 冷启动远程网络失败落_45_而不是本机失败() = runBlocking {
+        val port = FakePort(bootOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)))
+        val controller = controller(port)
+
+        controller.boot().join()
+
+        // 远程的失败不能被画成 05「本机启动失败」：45 有地址、有「重连」，用户能就地恢复。
+        assertEquals(Route.RemoteFailed(REMOTE), controller.state.value.route)
+        Unit
+    }
+
+    @Test
+    fun 重连_45_用已存凭据直接进聊天() = runBlocking {
+        val port = FakePort(
+            bootOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
+            reconnectOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
+        )
+        val controller = controller(port)
+        controller.boot().join()
+        assertEquals(Route.RemoteFailed(REMOTE), controller.state.value.route)
+
+        controller.send(UiEvent.Reconnect).join()
+
+        // 关键：不经过 16 登录页，也不需要重输地址/密码。
+        assertEquals(Route.ChatWelcome(Server.Remote(REMOTE)), controller.state.value.route)
+        assertEquals(Busy.None, controller.state.value.busy)
+        assertEquals(listOf("reconnectRemote:$REMOTE"), port.calls.filter { it.startsWith("reconnectRemote") })
+        assertTrue(port.calls.none { it.startsWith("login:") })
+        Unit
+    }
+
+    @Test
+    fun 重连_45_发现凭据失效才回远程登录() = runBlocking {
+        val port = FakePort(
+            bootOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
+            reconnectOutcome = BootOutcome.AuthExpired(Server.Remote(REMOTE)),
+        )
+        val controller = controller(port)
+        controller.boot().join()
+
+        controller.send(UiEvent.Reconnect).join()
+
+        assertEquals(Route.RemoteLogin(REMOTE), controller.state.value.route)
+        assertNotNull(controller.state.value.error)
+        Unit
+    }
+
+    @Test
+    fun 重连_45_仍失败留在_45_贴字且能再试() = runBlocking {
+        val port = FakePort(
+            bootOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
+            reconnectOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
+        )
+        val controller = controller(port)
+        controller.boot().join()
+
+        controller.send(UiEvent.Reconnect).join()
+
+        assertEquals(Route.RemoteFailed(REMOTE), controller.state.value.route)
+        assertEquals(Busy.None, controller.state.value.busy)
+        assertNotNull(controller.state.value.error)
+        Unit
+    }
+
+    @Test
     fun 退出登录回到启动屏并清掉选择() = runBlocking {
         val port = FakePort(bootOutcome = BootOutcome.Ready(Server.Remote(REMOTE)))
         val controller = controller(port)
@@ -371,6 +436,7 @@ private class FakePort(
     private val serveEntry: ServeEntry = ServeEntry.Started,
     private val loginOutcome: LoginOutcome = LoginOutcome.Ok,
     private val probeOutcome: ProbeOutcome = ProbeOutcome.Ok,
+    private val reconnectOutcome: BootOutcome = BootOutcome.NoProfile,
     private val throwOnIpc: Boolean = false,
 ) : ConnectionPort {
 
@@ -419,6 +485,11 @@ private class FakePort(
     override suspend fun probe(origin: String): ProbeOutcome {
         calls += "probe:$origin"
         return probeOutcome
+    }
+
+    override suspend fun reconnectRemote(origin: String): BootOutcome {
+        calls += "reconnectRemote:$origin"
+        return reconnectOutcome
     }
 
     override suspend fun login(server: Server, username: String, password: String): LoginOutcome {

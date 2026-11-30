@@ -36,6 +36,14 @@ sealed interface Effect {
     data class Probe(val origin: String) : Effect
 
     /**
+     * 45 的「重连」：不走探活，直接用档案里的凭据恢复远程会话。
+     *
+     * 以前 45 的「重连」只发 [Probe]，探通后跳 18「已连接」但会话根本没恢复——
+     * 用户只能去重输地址和密码。重连是「接着用上次那台」，会话恢复必须是一等动作。
+     */
+    data class ReconnectRemote(val origin: String) : Effect
+
+    /**
      * 登录并进入聊天。**目标随命令一起走**，执行时不再去读任何共享状态。
      *
      * 这条以前是 `Login(username, password)`，目标由执行器现场读 `_state.value.origin` 决定。
@@ -120,8 +128,9 @@ fun effects(state: UiState, event: UiEvent): List<Effect> = when (val route = st
         else -> emptyList()
     }
 
+    // 45 的「重连」不是探活：它拿档案里的凭据恢复会话，所以不需要重输地址与密码。
     is Route.RemoteFailed -> when (event) {
-        UiEvent.Reconnect -> listOf(Effect.Probe(route.origin))
+        UiEvent.Reconnect -> listOf(Effect.ReconnectRemote(route.origin))
         else -> emptyList()
     }
 

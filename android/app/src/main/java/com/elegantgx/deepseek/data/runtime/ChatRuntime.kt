@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -160,9 +161,24 @@ class ChatRuntime @Inject constructor(
             "boot：候选 ${candidate.profile.kind} ${candidate.profile.id}/${candidate.account.id}" +
                 "（凭据有效=${candidate.account.hasLiveCredential()}）",
         )
-        when (candidate.profile.kind) {
-            ServerProfile.Kind.LOCAL -> bootLocal(candidate)
-            ServerProfile.Kind.REMOTE -> bootRemote(candidate)
+        // 兜底：不管是哪条分支抛出来的（以前远程 openStore 抛 IOException 会一路冒到
+        // 执行器的 `Effect.Boot` 兜底，被画成 05「本机启动失败」），按候选的服务器类型
+        // 翻成对应的事实，至少不会把远程失败说成本机失败。
+        try {
+            when (candidate.profile.kind) {
+                ServerProfile.Kind.LOCAL -> bootLocal(candidate)
+                ServerProfile.Kind.REMOTE -> bootRemote(candidate)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            log("✗ 冷启动异常（${candidate.profile.kind}）：${explain(e)}")
+            when (candidate.profile.kind) {
+                ServerProfile.Kind.LOCAL -> BootOutcome.IpcFailed
+                ServerProfile.Kind.REMOTE -> BootOutcome.NetworkFailed(
+                    Server.Remote(candidate.profile.origin.orEmpty()),
+                )
+            }
         }
     }
 
@@ -336,10 +352,12 @@ class ChatRuntime @Inject constructor(
             log("✗ 探测地址：${explain(it)}")
             return@withContext ProbeOutcome.Failed
         }
+        val started = System.nanoTime()
         val ok = runCatching { sessions.probe(ServerTarget.Remote(canonical)) }.getOrElse {
-            log("✗ 探测 $canonical：${explain(it)}")
-            false
+            log("✗ 探测 $canonical 失败（${elapsedMs(started)}ms）：${explain(it)}")
+            return@withContext ProbeOutcome.Failed
         }
+        log("探测 $canonical：${if (ok) "通" else "不通"}（${elapsedMs(started)}ms）")
         if (ok) ProbeOutcome.Ok else ProbeOutcome.Failed
     }
 
@@ -643,30 +661,119 @@ class ChatRuntime @Inject constructor(
         if (origin.isNullOrBlank()) {
             return BootOutcome.NoCredential
         }
+        return connectRemote(
+            origin = origin,
+            profileId = candidate.profile.id,
+            accountId = candidate.account.id,
+            hadCredential = candidate.account.hasLiveCredential(),
+            reason = "冷启动",
+        )
+    }
+
+    /**
+     * 恢复一个已有远程账号的会话，并把它当成「连上」。冷启动与 45 的「重连」共用。
+     *
+     * 这里**不会要求密码**：凭据（加密 cookie）在档案里，能恢复就直接进 11；
+     * 只有 401 才退回 16 让用户重新登录。以前 45 的「重连」只探 `/healthz`，
+     * 探通后进 18「已连接」但会话根本没恢复，用户只能去重输地址/密码。
+     */
+    private suspend fun connectRemote(
+        origin: String,
+        profileId: String,
+        accountId: String,
+        hadCredential: Boolean,
+        reason: String,
+    ): BootOutcome = withContext(Dispatchers.IO) {
+        val server = Server.Remote(origin)
         val target = ServerTarget.Remote(origin)
         val label = URI(origin).authority ?: origin
-        return try {
-            // 同上：先记凭据在不在，再恢复。没有凭据是「要登录」，不是「过期了」。
-            val hadCredential = candidate.account.hasLiveCredential()
-            val session = sessions.restore(target, candidate.profile.id, candidate.account.id)
-            if (session == null) {
-                if (hadCredential) {
-                    BootOutcome.AuthExpired(Server.Remote(origin))
+        try {
+            val session = restoreRemoteSession(target, profileId, accountId, reason)
+            when {
+                session == null -> if (hadCredential) {
+                    BootOutcome.AuthExpired(server)
                 } else {
-                    BootOutcome.NeedLogin(Server.Remote(origin))
+                    BootOutcome.NeedLogin(server)
                 }
-            } else if (openStore(target, candidate.profile.id, candidate.account.id, label, session)) {
-                BootOutcome.Ready(Server.Remote(origin))
-            } else {
-                BootOutcome.NetworkFailed(Server.Remote(origin))
+
+                openStore(target, profileId, accountId, label, session) -> BootOutcome.Ready(server)
+                else -> BootOutcome.NetworkFailed(server)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: ApiException) {
-            if (e.isUnauthorized) {
-                BootOutcome.AuthExpired(Server.Remote(origin))
-            } else {
-                BootOutcome.NetworkFailed(Server.Remote(origin))
+            log("✗ 远程${reason}：${explain(e)}")
+            if (e.isUnauthorized) BootOutcome.AuthExpired(server) else BootOutcome.NetworkFailed(server)
+        } catch (e: Throwable) {
+            // openStore 里的 IO/解析异常以前会冒到执行器兜底、被画成 05「本机启动失败」。
+            log("✗ 远程${reason}异常：${explain(e)}")
+            BootOutcome.NetworkFailed(server)
+        }
+    }
+
+    /**
+     * 远程会话恢复 + **对网络错误重试两次**。
+     *
+     * 真机上冷启动的第一发请求经常撞上「进程刚起来、Tailscale/DNS 还没热」的 3s 连接超时：
+     * 用户看到的是 45「连接失败」，过几秒手动重连又好了（Chrome 也能打开网页）。
+     * 这不是凭据问题，重试一次通常就通；401 不重试（[SessionManager.restore] 已经清掉凭据并返回 null）。
+     */
+    private suspend fun restoreRemoteSession(
+        target: ServerTarget,
+        profileId: String,
+        accountId: String,
+        reason: String,
+    ): Session? {
+        var last: Throwable? = null
+        repeat(REMOTE_RESTORE_ATTEMPTS) { attempt ->
+            val started = System.nanoTime()
+            try {
+                val session = sessions.restore(target, profileId, accountId)
+                log("远程${reason}会话恢复：成功（第 ${attempt + 1} 次，${elapsedMs(started)}ms）")
+                return session
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) throw e
+                last = e
+                log(
+                    "… 远程${reason}会话恢复失败（第 ${attempt + 1} 次，" +
+                        "${elapsedMs(started)}ms）：${explain(e)}",
+                )
+                if (attempt < REMOTE_RESTORE_ATTEMPTS - 1) {
+                    delay(REMOTE_RESTORE_RETRY_DELAY_MS * (attempt + 1))
+                }
             }
         }
+        throw last ?: IllegalStateException("远程会话恢复失败")
+    }
+
+    /**
+     * 45「重连」：拿档案里已存的凭据恢复远程会话，不需要重输地址与密码。
+     *
+     * 先按 origin 找档案/账号（找 `lastUsedAccountId`，没有就取最近用过的），
+     * 再走与冷启动相同的恢复逻辑（含网络重试）。找不到档案/账号才回 16 登录页。
+     */
+    override suspend fun reconnectRemote(origin: String): BootOutcome = withContext(Dispatchers.IO) {
+        val canonical = runCatching { normalizeOrigin(origin) }.getOrElse {
+            log("✗ 重连地址：${explain(it)}")
+            return@withContext BootOutcome.NetworkFailed(Server.Remote(origin))
+        }
+        val server = Server.Remote(canonical)
+        val book = profiles.load()
+        val profile = book.profiles.firstOrNull {
+            it.kind == ServerProfile.Kind.REMOTE && it.origin == canonical
+        } ?: return@withContext BootOutcome.NeedLogin(server)
+        val account = profile.accounts.firstOrNull { it.id == profile.lastUsedAccountId }
+            ?: profile.accounts.maxByOrNull { it.lastUsedAt }
+            ?: return@withContext BootOutcome.NeedLogin(server)
+        connectRemote(
+            origin = canonical,
+            profileId = profile.id,
+            accountId = account.id,
+            hadCredential = account.hasLiveCredential(),
+            reason = "重连",
+        )
     }
 
     private suspend fun loginRemote(origin: String, name: String, password: String) {
@@ -977,6 +1084,9 @@ class ChatRuntime @Inject constructor(
         runCatching { logFile.appendText("[runtime] $line\n") }
     }
 
+    /** 诊断日志里的耗时：DNS 挂住与「秒失败」是两种完全不同的原因，日志里必须能分开。 */
+    private fun elapsedMs(startedNanos: Long): Long = (System.nanoTime() - startedNanos) / 1_000_000
+
     private fun explain(e: Throwable): String = when (e) {
         is IpcError -> "${e.code}: ${e.detail}"
         is ApiException ->
@@ -991,6 +1101,16 @@ class ChatRuntime @Inject constructor(
         const val LOCAL = "local"
     }
 
+    private companion object RemoteRestore {
+        /**
+         * 冷启动/重连时网络错误最多试几次。恢复走带 `callTimeout(8s)` 的客户端，
+         * 两次封顶约 16s：真挂了也能按预期落 45，而不是无限期转圈。
+         */
+        const val REMOTE_RESTORE_ATTEMPTS = 2
+
+        /** 重试间隔：进程刚起来时 DNS/Tailscale 通常一两百毫秒就绪，重试会成功。 */
+        const val REMOTE_RESTORE_RETRY_DELAY_MS = 400L
+    }
 }
 
 /**

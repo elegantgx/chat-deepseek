@@ -324,6 +324,12 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         // 所以那个「挂上 Connecting 却没有任何命令」的死循环在这里不可能发生。
         UiEvent.Connect -> state.copy(busy = Busy.Connecting, error = null)
         is UiEvent.ProbeOk -> state.swap(Route.RemoteDetail(event.origin)).copy(busy = Busy.None)
+        // 探不通必须落下忙碌态：以前没有这条边，点「连接」后转圈永不结束（真机上的
+        // 「重试异常缓慢、像是根本连不上」就是这么来的）。
+        UiEvent.ProbeFailed -> state.copy(
+            busy = Busy.None,
+            error = "连不上这台服务器，检查网络后再试。",
+        )
         UiEvent.AuthExpired -> state.push(Route.RemoteLogin(route.origin))
         UiEvent.RequestFailed -> state.swap(Route.RemoteFailed(route.origin))
         UiEvent.OpenPicker -> state.push(Route.Picker(current = state.server)).copy(firstUse = false)
@@ -333,7 +339,23 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
 
     is Route.RemoteFailed -> when (event) {
         UiEvent.Reconnect -> state.copy(busy = Busy.Connecting, error = null)
+        // 「重连」的结果复用冷启动的四种事实：恢复成功就直接进聊天，不再路过 18「已连接」。
+        is UiEvent.BootedReady -> state.toChat()
+        is UiEvent.BootedNeedLogin -> state.push(Route.RemoteLogin(route.origin)).copy(firstUse = false)
+        is UiEvent.BootedAuthExpired -> state.push(Route.RemoteLogin(route.origin)).copy(
+            firstUse = false,
+            error = "登录已过期，请重新登录。",
+        )
+        is UiEvent.BootedNetworkFailed -> state.copy(
+            busy = Busy.None,
+            error = "还是连不上这台服务器，检查网络后再试。",
+        )
         is UiEvent.ProbeOk -> state.swap(Route.RemoteDetail(event.origin)).copy(busy = Busy.None)
+        // 探活失败也要落下忙碌态（同 19 的理由）：否则 45 上点「重连」会一直转圈。
+        UiEvent.ProbeFailed -> state.copy(
+            busy = Busy.None,
+            error = "连不上这台服务器，检查网络后再试。",
+        )
         UiEvent.AuthExpired -> state.push(Route.RemoteLogin(route.origin))
         UiEvent.OpenPicker -> state.push(Route.Picker(current = state.server)).copy(firstUse = false)
         UiEvent.Back -> state.back()

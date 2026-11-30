@@ -356,6 +356,11 @@ class ConnectionMachineTest {
         s = UiState(route = Route.RemoteOffline(REMOTE), stack = listOf(Route.ChatWelcome(Server.Remote(REMOTE))))
         edge(s, UiEvent.Connect) { assertEquals(Busy.Connecting, it.busy) }
         edge(s, UiEvent.ProbeOk(REMOTE), Route.RemoteDetail(REMOTE))
+        edge(s, UiEvent.ProbeFailed) {
+            // 探不通必须把忙碌态落下来，不能留一个永不结束的转圈。
+            assertEquals(Busy.None, it.busy)
+            assertNotNull(it.error)
+        }
         edge(s, UiEvent.AuthExpired, Route.RemoteLogin(REMOTE))
         edge(s, UiEvent.RequestFailed, Route.RemoteFailed(REMOTE))
         edge(s, UiEvent.OpenPicker, Route.Picker(Server.Remote(REMOTE)))
@@ -363,7 +368,21 @@ class ConnectionMachineTest {
 
         s = UiState(route = Route.RemoteFailed(REMOTE), stack = listOf(Route.ChatWelcome(Server.Remote(REMOTE))))
         edge(s, UiEvent.Reconnect) { assertEquals(Busy.Connecting, it.busy) }
+        // 「重连」用已存凭据恢复会话：成功直接进 11，凭据失效才回 16，网络仍失败留在本屏贴字。
+        edge(s, UiEvent.BootedReady(Server.Remote(REMOTE)), Route.ChatWelcome(Server.Remote(REMOTE)))
+        edge(s, UiEvent.BootedNeedLogin(Server.Remote(REMOTE)), Route.RemoteLogin(REMOTE))
+        edge(s, UiEvent.BootedAuthExpired(Server.Remote(REMOTE)), Route.RemoteLogin(REMOTE)) {
+            assertNotNull(it.error)
+        }
+        edge(s, UiEvent.BootedNetworkFailed(Server.Remote(REMOTE))) {
+            assertEquals(Busy.None, it.busy)
+            assertNotNull(it.error)
+        }
         edge(s, UiEvent.ProbeOk(REMOTE), Route.RemoteDetail(REMOTE))
+        edge(s, UiEvent.ProbeFailed) {
+            assertEquals(Busy.None, it.busy)
+            assertNotNull(it.error)
+        }
         edge(s, UiEvent.AuthExpired, Route.RemoteLogin(REMOTE))
         edge(s, UiEvent.OpenPicker, Route.Picker(Server.Remote(REMOTE)))
         edge(s, UiEvent.Back, Route.ChatWelcome(Server.Remote(REMOTE)))
@@ -563,8 +582,9 @@ class ConnectionMachineTest {
             listOf<Effect>(Effect.Probe(REMOTE)),
             effects(UiState(route = Route.RemoteOffline(REMOTE)), UiEvent.Connect),
         )
+        // 45 的「重连」不再只探活：它要用档案里的凭据恢复会话（不重输地址/密码）。
         assertEquals(
-            listOf<Effect>(Effect.Probe(REMOTE)),
+            listOf<Effect>(Effect.ReconnectRemote(REMOTE)),
             effects(UiState(route = Route.RemoteFailed(REMOTE)), UiEvent.Reconnect),
         )
     }
