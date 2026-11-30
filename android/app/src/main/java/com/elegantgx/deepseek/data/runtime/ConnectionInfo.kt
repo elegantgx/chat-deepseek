@@ -2,6 +2,7 @@ package com.elegantgx.deepseek.data.runtime
 
 import com.elegantgx.deepseek.data.net.ServerTarget
 import com.elegantgx.deepseek.data.reply.GenerationSettings
+import com.elegantgx.deepseek.data.settings.Preferences
 
 /**
  * 「现在连着谁」的记账。**不是界面状态**：它随 [ChatRuntime] 里的 store 同生共死，
@@ -21,6 +22,12 @@ data class ConnectionInfo(
     val groups: List<String> = emptyList(),
     val hasApiKey: Boolean = false,
     val settings: GenerationSettings = GenerationSettings(),
+    /**
+     * 服务端保存的完整偏好。界面（13/34/35/36）要显示语言、外观与字号，
+     * 所以不能只留 [settings] 里那三个生成开关——那是发送路径要的视图，不是全部。
+     * 没连上时是空偏好，主题与字号回落到跟随系统。
+     */
+    val preferences: Preferences = Preferences.empty(),
     /** 当前连接的目标；没连上为 null。 */
     val target: ServerTarget? = null,
     val profileId: String? = null,

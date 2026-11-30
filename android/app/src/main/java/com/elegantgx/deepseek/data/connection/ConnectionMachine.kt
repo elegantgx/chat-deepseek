@@ -400,6 +400,8 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     }
 
     is Route.AccountManage -> when (event) {
+        // 这一组屏都会发 /api/v1：401 的统一后果是回登录页（产品文档 §8.1 的不变量）。
+        UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))
         UiEvent.OpenUsername -> state.push(Route.AccountUsername(state.requireServer))
         UiEvent.OpenPassword -> state.push(Route.AccountPassword(state.requireServer))
         UiEvent.SwitchUser -> state.push(loginRoute(state.requireServer))
@@ -408,18 +410,21 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     }
 
     is Route.AccountUsername -> when (event) {
+        UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))
         UiEvent.SubmitUsername -> state.pop()
         UiEvent.Back -> state.back()
         else -> state
     }
 
     is Route.AccountPassword -> when (event) {
+        UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))
         UiEvent.SubmitPassword -> state.pop()
         UiEvent.Back -> state.back()
         else -> state
     }
 
     is Route.DataManage -> when (event) {
+        UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))
         UiEvent.OpenApiKey -> state.push(Route.DataApiKey(state.requireServer))
         UiEvent.OpenImport -> state.push(Route.DataImportConfirm(state.requireServer))
         UiEvent.OpenDeleteAll -> state.push(Route.DataDeleteConfirm(state.requireServer))
@@ -428,23 +433,28 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     }
 
     is Route.DataApiKey -> when (event) {
+        UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))
         UiEvent.SubmitApiKey -> state.pop()
         UiEvent.Back -> state.back()
         else -> state
     }
 
     is Route.DataDeleteConfirm, is Route.DataImportConfirm -> when (event) {
+        UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))
         UiEvent.CancelDialog, UiEvent.ConfirmDialog -> state.pop()
         UiEvent.Back -> state.back()
         else -> state
     }
 
     is Route.FontSize, is Route.License -> when (event) {
+        // License 是纯文本，不会发请求；这里挂 401 只是让这一组的出口保持一致。
+        UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))
         UiEvent.Back -> state.back()
         else -> state
     }
 
     is Route.AppearanceDialog, is Route.LanguageDialog -> when (event) {
+        UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))
         UiEvent.CancelDialog, UiEvent.ConfirmDialog -> state.pop()
         UiEvent.Back -> state.back()
         else -> state

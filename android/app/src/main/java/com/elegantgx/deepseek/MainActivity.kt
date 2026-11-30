@@ -6,10 +6,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import com.elegantgx.deepseek.data.admin.LocalAdmin
 import com.elegantgx.deepseek.data.connection.ConnectionController
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
+import com.elegantgx.deepseek.data.settings.Preferences
 import com.elegantgx.deepseek.ui.AppRoot
 import com.elegantgx.deepseek.ui.DeepseekTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -37,7 +40,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            DeepseekTheme {
+            // 外观与字号是**服务端偏好**：没连上时是空偏好，回落到跟随系统。
+            // 放在最外层，34/35 保存成功后整棵树立刻按新值重组。
+            val info by runtime.info.collectAsStateWithLifecycle()
+            DeepseekTheme(
+                theme = info.preferences.themePreference,
+                fontScale = Preferences.fontScale(info.preferences),
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,

@@ -16,7 +16,7 @@
 
 `ipc` 把同一批事实变成结构化 JSON：字段名、类型、错误码固定，GUI 不再解析文本，Android/脚本也可以复用同一契约。
 v1 在只读投影之外增加了受控写方法：备份、服务启停/安装、日志跟随、配置写入，以及本机管理面的认证与账户管理。
-认证使用与 CLI 同款的会话文件（归属当前 ipc 进程），但**不替代 HTTP 数据面**，也不承载聊天内容。
+认证使用与 CLI 同款的会话文件（桌面端归属当前 ipc 进程；Android 归属数据目录，见 §4.12），但**不替代 HTTP 数据面**，也不承载聊天内容。
 
 ## 2. 传输与信封
 
@@ -610,7 +610,13 @@ systemd 逻辑（用户级 `systemctl --user`）；unit 未安装（或当前平
 
 会话有效期 **12 小时**，并且是滑动续期：每次授权成功的请求（`auth.whoami`、`account.*`）
 都会把数据库会话和本地文件的 `expires_at` 推到当前时间 + 12h，`auth.whoami` 返回新的
-`expiresAt`。进程正常退出时 `Serve` 会 best-effort 吊销会话并删除会话文件，失败只写 stderr。
+`expiresAt`。桌面端进程正常退出时 `Serve` 会 best-effort 吊销会话并删除会话文件，失败只写 stderr。
+
+**Android 例外（2026-12-01 修复）**：固定文件在数据目录里，寿命跟着数据目录，
+所以 `Serve` 在 stdin EOF 时**不吊销、不删文件**。以前照桌面逻辑在退出时删，结果是
+App 关掉 ipc（切远程、冷启动）再回来时管理面变未登录，而 HTTP cookie 还在——界面显示
+已登录，20–26 却全报未登录。过期仍由 `expires_at` 与数据库会话拦住，`auth.logout`
+也仍会删除。
 
 ### 4.13 `auth.login`
 
@@ -626,7 +632,8 @@ systemd 逻辑（用户级 `systemctl --user`）；unit 未安装（或当前平
 - 只有 `Admin` 或 `Owner` 可以登录，语义与 CLI `chat-deepseek login` 一致；`User` 账户返回
   `permission_denied`，message 为「该账户没有 CLI 管理权限」。
 - 会话有效期 **12 小时**，滑动续期：每次授权成功的请求会自动续到当前时间 + 12h，
-  `auth.whoami` 返回新的 `expiresAt`；进程退出后会话即失效。
+  `auth.whoami` 返回新的 `expiresAt`；桌面端进程退出后会话即失效，Android 的
+  `<data-dir>/sessions/ipc.json` 跨 ipc 进程保留到登出或过期。
 - 明文 token 只写入会话文件（`0600`），数据库只保存 token 的 SHA-256 哈希；密码、token
   都不会出现在日志或错误 message 里。
 - 同一进程重复登录会吊销该进程的旧会话并替换会话文件。

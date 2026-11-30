@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * 服务端保存的用户偏好（`/api/v1/settings` 的 `preferences` 字段）。
@@ -38,6 +39,9 @@ class Preferences private constructor(val raw: JsonObject) {
 
     fun withLocale(value: String): Preferences = set("locale", JsonPrimitive(value))
 
+    /** 回到「跟随系统」：删键而不是写一个哨兵值，服务端上就是没设置过。 */
+    fun withoutLocale(): Preferences = Preferences(JsonObject(raw - "locale"))
+
     fun withThemePreference(value: String): Preferences = set("themePreference", JsonPrimitive(value))
 
     fun withThinking(value: Boolean): Preferences = set("thinking", JsonPrimitive(value))
@@ -45,6 +49,25 @@ class Preferences private constructor(val raw: JsonObject) {
     fun withSearch(value: Boolean): Preferences = set("search", JsonPrimitive(value))
 
     fun withSiderCollapsed(value: Boolean): Preferences = set("siderCollapsed", JsonPrimitive(value))
+
+    /**
+     * 字号是否跟随系统。**默认 true**：没设置过时不该让 App 自己定一个字号，
+     * 系统设置才是用户已经表达过的偏好。
+     */
+    val fontFollowSystem: Boolean get() = bool("fontFollowSystem", default = true)
+
+    /** 自定义字号缩放百分比；只认 [FONT_PERCENTS] 里的档位，其余当没设置过。 */
+    val fontSizePercent: Int? get() = (raw["fontSize"] as? JsonPrimitive)
+        ?.intOrNull
+        ?.takeIf { it in FONT_PERCENTS }
+
+    fun withFontFollowSystem(value: Boolean): Preferences =
+        set("fontFollowSystem", JsonPrimitive(value))
+
+    fun withFontSizePercent(value: Int): Preferences {
+        require(value in FONT_PERCENTS) { "字号档位只有 $FONT_PERCENTS" }
+        return set("fontSize", JsonPrimitive(value))
+    }
 
     override fun toString(): String = raw.toString()
 
@@ -59,14 +82,25 @@ class Preferences private constructor(val raw: JsonObject) {
     private fun known(key: String, allowed: Set<String>): String? =
         (raw[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it in allowed }
 
-    private fun bool(key: String): Boolean =
-        (raw[key] as? JsonPrimitive)?.booleanOrNull ?: false
+    private fun bool(key: String, default: Boolean = false): Boolean =
+        (raw[key] as? JsonPrimitive)?.booleanOrNull ?: default
 
     companion object {
 
         val LOCALES = setOf("zh-CN", "en-US")
         val THEMES = setOf("light", "dark", "system")
         val VOICES = setOf("stella", "tide")
+
+        /**
+         * 字号档位（百分比）。稿子画了 5 个刻度，这里就固定 5 档：
+         * 连续滑块会把「我的字号」变成一个很难复现的小数，档位写进服务端也更好读。
+         */
+        val FONT_PERCENTS = setOf(85, 95, 100, 110, 125)
+
+        /** 实际乘在系统字号上的倍数；跟随系统时是 1（系统字号已经由 sp 生效）。 */
+        fun fontScale(preferences: Preferences): Float =
+            if (preferences.fontFollowSystem) 1f
+            else (preferences.fontSizePercent ?: 100) / 100f
 
         fun empty(): Preferences = Preferences(JsonObject(emptyMap()))
 

@@ -77,6 +77,41 @@ class ApiClientTest {
         assertEquals(1, server.requestCount, "登录不该额外发 me")
     }
 
+    @Test(timeout = 15_000)
+    fun `改用户名带 CSRF 与正确的信封`() {
+        server.enqueue(meResponse("csrf-2"))
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        runBlocking { client().changeUsername("gx") }
+
+        val me = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("/api/v1/auth/me", me.path, "写请求前必须先取 CSRF")
+        val request = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("PUT", request.method)
+        assertEquals("/api/v1/auth/username", request.path)
+        assertEquals("csrf-2", request.getHeader("X-CSRF-Token"))
+        assertEquals("""{"username":"gx"}""", request.body.readUtf8())
+    }
+
+    @Test(timeout = 15_000)
+    fun `改密码带当前密码与新密码`() {
+        server.enqueue(meResponse("csrf-3"))
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        runBlocking { client().changePassword("old-pass", "new-pass-1") }
+
+        val me = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("/api/v1/auth/me", me.path)
+        val request = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/auth/password", request.path)
+        assertEquals("csrf-3", request.getHeader("X-CSRF-Token"))
+        assertEquals(
+            """{"currentPassword":"old-pass","newPassword":"new-pass-1"}""",
+            request.body.readUtf8(),
+        )
+    }
+
     private fun client(): ApiClient = ApiClient(
         target = ServerTarget.Remote(server.url("/").toString().trimEnd('/')),
         http = OkHttpClient(),

@@ -430,9 +430,26 @@ func (s *Server) startSession(db *sql.DB, user *account.User, now time.Time) (in
 	return session.ExpiresAt, nil
 }
 
+// keepSessionOnExit 回答「ipc 进程退出时要不要吊销这份登录态」。
+//
+// 桌面/CLI 的会话文件名带 PID 与启动时间，寿命就是那个进程；进程没了，文件也没用了。
+// Android 相反：登录态固定在数据目录的 `sessions/ipc.json`（见 session_android.go），
+// 文件寿命跟着数据目录，而不是跟着某一次 ipc 进程。若在退出时照删，App 关掉 ipc
+// （切远程、冷启动、Activity 被杀）再回来时管理面就是未登录，而数据面 cookie 还在——
+// 界面看着「已登录」，20–26 却全部报未登录，最后被翻成一句误导人的「没有管理权限」。
+// 过期仍由文件里的 expiresAt 与数据库会话拦住，登出（auth.logout）也仍会删。
+//
+// 判据只看「登录态是不是放在数据目录里的固定文件」：两条都成立才是 Android 那种寿命。
+func keepSessionOnExit(sessionRoot, fixedFileName string) bool {
+	return sessionRoot == "" && fixedFileName != ""
+}
+
 // cleanupOwnSessionOnExit 在 Serve 退出时 best-effort 吊销本进程的会话：
 // 删除数据库行和本地会话文件。任何失败只写 stderr，不影响进程退出码。
 func (s *Server) cleanupOwnSessionOnExit() {
+	if keepSessionOnExit(s.sessionRoot, dataDirSessionFileName()) {
+		return
+	}
 	file, err := s.readOwnSession()
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {

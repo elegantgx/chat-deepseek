@@ -101,8 +101,10 @@ class LocalAdminTest {
         assertEquals("只有 Owner 可以指定组", result.message)
     }
 
+    // 「需要先登录」不是权限结论：管理面登录态过期/ipc 重启也是这句。
+    // 以前把它翻成「没有管理权限」，真机上让 Owner 以为自己被降权。
     @Test
-    fun `普通用户没有管理面登录时说权限，不说会话过期`() = runBlocking {
+    fun `管理面未登录时不冒充权限不足`() = runBlocking {
         val (admin, _) = apiWith { _, _ ->
             throw IpcError("unauthenticated", "需要先登录")
         }
@@ -110,7 +112,7 @@ class LocalAdminTest {
         val result = admin.accounts()
 
         assertIs<AdminResult.Failed>(result)
-        assertEquals("当前账户没有本机管理权限（只有 Admin/Owner 可以管理账户）。", result.message)
+        assertEquals("本机管理面未登录或已过期：管理员请从「账号管理 → 切换用户」重新登录本机。", result.message)
     }
 
     @Test
@@ -122,7 +124,20 @@ class LocalAdminTest {
         val result = admin.accounts()
 
         assertIs<AdminResult.Failed>(result)
-        assertEquals("管理面登录已失效，请重新登录后再试。", result.message)
+        assertEquals("本机管理面未登录或已过期：管理员请从「账号管理 → 切换用户」重新登录本机。", result.message)
+    }
+
+    // 只有服务端明确说「没有 CLI 管理权限」才翻成权限不足。
+    @Test
+    fun `服务端明确没有 CLI 权限时才说权限不足`() = runBlocking {
+        val (admin, _) = apiWith { _, _ ->
+            throw IpcError("unauthenticated", "该账户没有 CLI 管理权限")
+        }
+
+        val result = admin.accounts()
+
+        assertIs<AdminResult.Failed>(result)
+        assertEquals("当前账户没有本机管理权限（只有 Admin/Owner 可以管理账户）。", result.message)
     }
 
     @Test

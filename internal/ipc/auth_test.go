@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -646,5 +647,46 @@ func TestAuthSessionBelongsToCurrentProcess(t *testing.T) {
 	value, rpcErr = server.authWhoami()
 	if rpcErr != nil || !value.(authIdentity).Authenticated {
 		t.Fatalf("原进程 whoami = %+v / %+v", value, rpcErr)
+	}
+}
+
+func TestKeepSessionOnExit(t *testing.T) {
+	cases := []struct {
+		name      string
+		root      string
+		fixedName string
+		want      bool
+	}{
+		// Android：固定文件放在数据目录里，寿命跟着数据目录，不跟进程。
+		{name: "数据目录里的固定文件", root: "", fixedName: "ipc.json", want: true},
+		// 测试或 CLI 显式隔离到运行时目录时，仍按进程寿命处理。
+		{name: "显式运行时目录", root: "/run/user/1000", fixedName: "ipc.json", want: false},
+		// 桌面：按 PID-启动时间命名，进程退出后文件本来就没人用。
+		{name: "按进程命名的文件", root: "", fixedName: "", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := keepSessionOnExit(tc.root, tc.fixedName); got != tc.want {
+				t.Fatalf("keepSessionOnExit(%q, %q) = %v，期望 %v", tc.root, tc.fixedName, got, tc.want)
+			}
+		})
+	}
+}
+
+// 桌面那条路不能被顺手改掉：进程命名会话在 Serve 退出时仍要吊销。
+func TestCleanupOwnSessionOnExitRemovesProcessSession(t *testing.T) {
+	server, dir := newTestServer(t, "127.0.0.1:1")
+	seedAccount(t, dir, "admin", []account.Group{account.GroupAdmin})
+	loginAs(t, server, "admin", testAccountPassword)
+
+	path := server.sessionPath()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("登录后应写会话文件 %s: %v", path, err)
+	}
+
+	server.cleanupOwnSessionOnExit()
+
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("退出后应删除进程会话文件 %s，err = %v", path, err)
 	}
 }

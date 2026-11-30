@@ -14,6 +14,10 @@ import com.elegantgx.deepseek.data.connection.ServeEntry
 import com.elegantgx.deepseek.data.connection.Server
 import com.elegantgx.deepseek.data.files.FileUploader
 import com.elegantgx.deepseek.data.files.LocalFiles
+import com.elegantgx.deepseek.data.history.ExportedArchive
+import com.elegantgx.deepseek.data.history.FileZipSource
+import com.elegantgx.deepseek.data.history.ImportProgress
+import com.elegantgx.deepseek.data.net.ApiClient
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.net.LocalTargetResolver
 import com.elegantgx.deepseek.data.net.ServerTarget
@@ -24,7 +28,9 @@ import com.elegantgx.deepseek.data.profile.ProfileStore
 import com.elegantgx.deepseek.data.profile.ServerProfile
 import com.elegantgx.deepseek.data.reply.GenerationSettings
 import com.elegantgx.deepseek.data.reply.ReplySource
+import com.elegantgx.deepseek.data.settings.Preferences
 import com.elegantgx.deepseek.data.settings.SettingsRepository
+import com.elegantgx.deepseek.data.settings.SettingsSnapshot
 import com.elegantgx.deepseek.data.state.ChatState
 import com.elegantgx.deepseek.data.state.ChatStore
 import com.elegantgx.deepseek.di.AttachmentsDir
@@ -111,6 +117,13 @@ class ChatRuntime @Inject constructor(
 
     /** 发送路径要同步读到的开关；登录后按服务端设置填一次。 */
     private val settingsFlow = MutableStateFlow(GenerationSettings())
+
+    /**
+     * 当前账号的设置通道。和 [store] 同生共死：换服务器/登出后置空，
+     * 界面再点「保存」只会得到一句「还没连上服务器」，而不是把设置写进上一个账号。
+     */
+    private var settingsRepo: SettingsRepository? = null
+    private var apiClient: ApiClient? = null
 
     /** 每条连接一棵作用域：硬重置只 cancel 这一棵。 */
     private var connection: CoroutineScope? = null
@@ -357,6 +370,13 @@ class ChatRuntime @Inject constructor(
         log("logout：profile=${current.profileId} account=${current.accountId}")
         closeCurrent()
         stopServeQuietly()
+        // Android 上 ipc 退出不再删会话文件（登录态跟着数据目录走），
+        // 所以「退出登录」必须显式吊销管理面，否则文件里的 token 还能再用 12 小时。
+        // 先 peek：在远程上退出登录不该顺手拉起一个本机 ipc；本地失联时 client() 会换一个，
+        // 让新 ipc 读文件把旧会话吊销掉。
+        if (local.peek() != null) {
+            runCatching { rpcResult(local.client().call("auth.logout")) }
+        }
         runCatching { local.close() }
         val target = current.target
         val profileId = current.profileId
@@ -369,6 +389,104 @@ class ChatRuntime @Inject constructor(
         _info.value = ConnectionInfo()
         Unit
     }
+
+    // ---- 账号与设置（13 / 27–36 用）----
+
+    /**
+     * 基于**服务端当前值**改偏好再整包写回。
+     *
+     * 不能拿界面手上那份直接 PUT：`preferences` 是整包替换，Web 写的 `location`、
+     * `ttsVoice` 这些 Android 不认识的键会被一起抹掉。先 load 再改，未知键才留得住。
+     */
+    suspend fun updatePreferences(update: (Preferences) -> Preferences): Preferences =
+        withContext(Dispatchers.IO) {
+            val repo = requireSettings()
+            val saved = repo.save(update(repo.load().preferences))
+            applySettings(saved)
+            saved.preferences
+        }
+
+    /**
+     * 改用户名：服务端成功后同步本机记账（界面显示 + 下次冷启动的账号名）。
+     * 返回服务端确认后的名字（已去首尾空白）。
+     */
+    suspend fun changeUsername(username: String): String = withContext(Dispatchers.IO) {
+        val name = username.trim()
+        requireApi().changeUsername(name)
+        val info = _info.value
+        _info.value = info.copy(username = name)
+        if (info.profileId != null && info.accountId != null) {
+            rememberAccount(info.profileId, info.accountId, name)
+        }
+        log("账号：用户名已改为 $name")
+        name
+    }
+
+    /** 改密码。当前密码错时抛 401 `invalid_credentials`，界面必须当作业务错误而不是会话过期。 */
+    suspend fun changePassword(currentPassword: String, newPassword: String) =
+        withContext(Dispatchers.IO) {
+            requireApi().changePassword(currentPassword, newPassword)
+            log("账号：密码已修改")
+        }
+
+    /**
+     * 保存 API Key：**先让服务端拿它请求一次 DeepSeek**，通过才落库。
+     *
+     * 这和网页端 `useApiKeyForm` 的顺序一致。只存不验的话，输错一位也会显示「已配置」，
+     * 直到下一次聊天才炸——那时错误已经离输入框很远了。
+     */
+    suspend fun saveApiKey(apiKey: String): Boolean = withContext(Dispatchers.IO) {
+        val repo = requireSettings()
+        repo.verifyApiKey(apiKey)
+        val has = repo.setApiKey(apiKey)
+        _info.value = _info.value.copy(hasApiKey = has)
+        has
+    }
+
+    suspend fun clearApiKey(): Boolean = withContext(Dispatchers.IO) {
+        val has = requireSettings().clearApiKey()
+        _info.value = _info.value.copy(hasApiKey = has)
+        has
+    }
+
+    /** 导出全部会话：字节与文件名交给界面，由它写进系统文件选择器给的位置。 */
+    suspend fun exportHistory(): ExportedArchive = withContext(Dispatchers.IO) {
+        requireStore().exportHistory()
+    }
+
+    /** 从用户选中的归档导入。文件由界面先拷到应用目录（SAF 的流不能随机读）。 */
+    suspend fun importHistory(file: File, onProgress: ImportProgress? = null): Int =
+        withContext(Dispatchers.IO) {
+            FileZipSource(file).use { requireStore().importHistory(it, onProgress) }
+        }
+
+    /** 清空历史：会话逐条删除 + `DELETE /files`（`ChatStore.clearHistory` 的语义）。 */
+    suspend fun clearHistory() = withContext(Dispatchers.IO) {
+        requireStore().clearHistory()
+        Unit
+    }
+
+    /** 把服务端设置同时投影到发送路径（[settingsFlow]）与界面（[_info]）。 */
+    private fun applySettings(snapshot: SettingsSnapshot) {
+        settingsFlow.value = settingsFlow.value.copy(
+            thinking = snapshot.preferences.thinking,
+            search = snapshot.preferences.search,
+            locale = snapshot.preferences.locale ?: systemLocale(),
+        )
+        _info.value = _info.value.copy(
+            preferences = snapshot.preferences,
+            hasApiKey = snapshot.hasApiKey,
+        )
+    }
+
+    private fun requireSettings(): SettingsRepository =
+        settingsRepo ?: throw IllegalStateException("还没有连上服务器")
+
+    private fun requireApi(): ApiClient =
+        apiClient ?: throw IllegalStateException("还没有连上服务器")
+
+    private fun requireStore(): ChatStore =
+        _store.value ?: throw IllegalStateException("还没有连上服务器")
 
     // ---- 本机 ----
 
@@ -469,34 +587,43 @@ class ChatRuntime @Inject constructor(
      *
      * 但登录本身是**两次**，一次密码：ipc 管理面（`auth.login`，20 的本机账户要它）
      * 加 HTTP 数据面（`/api/v1/auth/login`，聊天要它）。两套 token 不通用（`ScopeCLI` /
-     * `ScopeWeb`），只做 HTTP 会留下「聊天能进、本机账户说未登录」——切一次服务器
-     * （ipc 优雅退出会吊销自己的会话）就会撞上。
+     * `ScopeWeb`），只做 HTTP 会留下「聊天能进、本机账户说未登录」。
+     *
+     * 顺序是**先数据面、后管理面、最后才换连接**：46 也可能是 27 的「切换用户」，
+     * 输错一次密码不该把正在用的账号拆掉。以前开头就 `closeCurrent()`，切用户失败会
+     * 直接变成「没有登录」——旧 cookie 还在磁盘上，但当前会话已经被关掉了。
      */
     private suspend fun loginLocal(name: String, password: String): Boolean {
         log("login：本机 user=$name")
-        closeCurrent()
         val ipc = local.client()
         val who = rpcResult(ipc.call("auth.whoami"))
-        try {
-            if (who.optBoolean("initialized")) {
-                rpcResult(ipc.call("auth.login", JSONObject().put("username", name).put("password", password)))
-            } else {
-                rpcResult(ipc.call("auth.setup", JSONObject().put("username", name).put("password", password)))
-            }
-            log("login：本机 ipc 管理面已登录")
-        } catch (e: IpcError) {
-            // 普通 `User` 不能登录管理面（docs/ipc.md §4.13）：聊天照样能用，
-            // 别因为「当不了管理员」把人挡在 46。密码错（unauthenticated）才是致命的。
-            if (e.code != "permission_denied") throw e
-            log("login：本机 ipc 管理面跳过（该账户不是 Admin/Owner）")
+        // 空库没有可丢的会话：先建 Owner（与 06 同一条路），否则下面的 HTTP 登录没有账户可登。
+        if (!who.optBoolean("initialized")) {
+            rpcResult(ipc.call("auth.setup", JSONObject().put("username", name).put("password", password)))
         }
         val target = resolver.resolve()
         if (target == null) {
             log("✗ 本机登录：serve 没在运行")
             return false
         }
+        // 1) 先验证数据面。密码错 / 网络不通都在这里抛出，**旧连接还完整地活着**。
         ensureLocalProfile()
         val result = sessions.loginNew(target, ProfileIds.LOCAL, name, password)
+        // 2) 数据面确认之后才动管理面。
+        try {
+            rpcResult(ipc.call("auth.login", JSONObject().put("username", name).put("password", password)))
+            log("login：本机 ipc 管理面已登录")
+        } catch (e: IpcError) {
+            // 普通 `User` 不能登录管理面（docs/ipc.md §4.13）：聊天照样能用，
+            // 别因为「当不了管理员」把人挡在 46。
+            if (e.code != "permission_denied") throw e
+            // 但也不能把上一个账号的管理面会话留在后台（它会以 Owner 身份继续有效 12h）。
+            // 切到普通 User 时显式吊销，管理面跟着当前数据面账号走。
+            runCatching { rpcResult(ipc.call("auth.logout")) }
+                .onFailure { log("✗ 切换用户：吊销旧管理面失败 ${explain(it)}") }
+            log("login：本机 ipc 管理面跳过（该账户不是 Admin/Owner）")
+        }
+        // 3) 两边都定了，才换连接（openStore 开头会关掉旧连接）。
         seed(
             ProfileIds.LOCAL,
             ServerProfile.Kind.LOCAL,
@@ -546,12 +673,13 @@ class ChatRuntime @Inject constructor(
         val canonical = normalizeOrigin(origin)
         val host = URI(canonical).authority ?: throw IllegalArgumentException("地址里没有主机名")
         log("login：远程 $canonical user=$name")
-        closeCurrent()
         val target = ServerTarget.Remote(canonical)
         val profileId = "remote:$host"
+        // 先验证、再落档案：输错密码不该在档案里留下一条空账号，也不该关掉当前连接
+        // （46 也可能是「切换用户」，失败要继续用原来的账号）。
+        val session = sessions.login(target, profileId, name, name, password)
         // 远程账号用用户名当 accountId：同一台服务器上换账号登录时不会互相覆盖凭据。
         seed(profileId, ServerProfile.Kind.REMOTE, host, canonical, name, name)
-        val session = sessions.login(target, profileId, name, name, password)
         check(openStore(target, profileId, name, host, session)) { "登录成功，但会话列表读不出来" }
     }
 
@@ -688,21 +816,24 @@ class ChatRuntime @Inject constructor(
         session: Session,
     ): Boolean {
         closeCurrent()
-        val api = sessions.client(target, profileId, accountId)
-        val snapshot = SettingsRepository(api).load()
+        val client = sessions.client(target, profileId, accountId)
+        val repo = SettingsRepository(client)
+        val snapshot = repo.load()
         val settings = GenerationSettings(
             thinking = snapshot.preferences.thinking,
             search = snapshot.preferences.search,
             locale = snapshot.preferences.locale ?: systemLocale(),
         )
         settingsFlow.value = settings
+        apiClient = client
+        settingsRepo = repo
         val store = ChatStore(
-            backend = ChatRepository(api),
+            backend = ChatRepository(client),
             scope = freshScope(),
-            replySource = ReplySource(api::streamMessage),
+            replySource = ReplySource(client::streamMessage),
             settings = settingsFlow,
             ids = { UUID.randomUUID().toString() },
-            uploads = FileUploader(api::uploadFile),
+            uploads = FileUploader(client::uploadFile),
             localFiles = localFiles,
             stagingFiles = stagingFiles,
         )
@@ -724,6 +855,7 @@ class ChatRuntime @Inject constructor(
             groups = session.user.groups,
             hasApiKey = session.hasApiKey,
             settings = settings,
+            preferences = snapshot.preferences,
             target = target,
             profileId = profileId,
             accountId = accountId,
@@ -738,6 +870,8 @@ class ChatRuntime @Inject constructor(
         connection = null
         settingsFlow.value = GenerationSettings()
         _info.value = ConnectionInfo()
+        settingsRepo = null
+        apiClient = null
     }
 
     private fun freshScope(): CoroutineScope =

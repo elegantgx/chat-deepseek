@@ -284,6 +284,8 @@ fun ServerBackupsScreen(
     admin: LocalAdmin,
     onEvent: (UiEvent) -> Unit,
 ) {
+    // 备份属于 ipc 的「本机管理」，和 config/service 一样不要求登录态：普通 User 也能用。
+    // 要挡的只有 account.*（20/21），那里的权限门槛才是 Admin 起。
     val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf<BackupsView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -528,6 +530,7 @@ fun ServerHostScreen(
     admin: LocalAdmin,
     onEvent: (UiEvent) -> Unit,
 ) {
+    // 主机参数同样是 ipc 的本机能力，不按数据面角色收窄。
     val scope = rememberCoroutineScope()
     var host by remember { mutableStateOf<HostView?>(null) }
     var apiOrigin by remember { mutableStateOf("") }

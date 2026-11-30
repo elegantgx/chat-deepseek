@@ -112,6 +112,36 @@ class ApiClient(
         return response["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: file.id
     }
 
+    /**
+     * 改用户名（`PUT /auth/username`）。服务端返回 204，没有响应体。
+     *
+     * 只有当前账号自己的用户名能改；改完 Cookie 仍然有效，不需要重新登录。
+     */
+    suspend fun changeUsername(username: String) {
+        execute(
+            "PUT",
+            "/api/v1/auth/username",
+            buildJsonObject { put("username", username) },
+        )
+    }
+
+    /**
+     * 改密码（`POST /auth/password`）：要带当前密码，服务端校验通过才换。
+     *
+     * 当前密码错时服务端回 401 `invalid_credentials`——这是**业务拒绝**，不是会话过期。
+     * 调用方不能把它当成「登录已过期」去推登录页，否则用户输错一次旧密码就被踢出去。
+     */
+    suspend fun changePassword(currentPassword: String, newPassword: String) {
+        execute(
+            "POST",
+            "/api/v1/auth/password",
+            buildJsonObject {
+                put("currentPassword", currentPassword)
+                put("newPassword", newPassword)
+            },
+        )
+    }
+
     /** 登出失败（比如离线）不应该把用户卡住：本地凭据由调用方清。 */
     suspend fun logout() {
         runCatching { execute("POST", "/api/v1/auth/logout") }

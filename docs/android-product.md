@@ -2,7 +2,7 @@
 
 > 本文钉死 Android 端的产品形态、通道分工与工程形态。
 > 渲染细则见 `docs/android-render.md`；静态界面示意在 `docs/android/mockups/screens/`。
-> 当前状态：**连接层与数据层已落地；界面 28/45 个路由可用，聊天正文与自绘 UI 未开始。**
+> 当前状态：**连接层与数据层已落地；界面 38/45 个路由可用，聊天正文、38–43 与自绘 UI 未开始。**
 
 ## 1. 一句话
 
@@ -95,7 +95,7 @@ ServerProfile 1 ── n Account ── 1 Credential
 | 二进制可执行 | 从 `jniLibs/arm64-v8a/libchatd.so` 释放到 `nativeLibraryDir` 后可直接 `exec`，SELinux 未拦 |
 | ipc 握手 | `system.capabilities` 返回 `ipcVersion=1`、`platform=android`、22 个方法 |
 | 管理面登录 | `auth.whoami` → `auth.setup` 建 Owner 通过；`auth.login` 分支同样通过，并观察到滑动续期 |
-| 登录态跨进程复用 | SIGKILL ipc 进程后重拉，仍 `authenticated=true`；`sessions/ipc.json` 248 字节、权限 `0600` |
+| 登录态跨进程复用 | SIGKILL ipc 进程后重拉，仍 `authenticated=true`；**正常关 ipc（stdin EOF）也保留**（2026-12-01 修复，见 §8.3）；`sessions/ipc.json` 权限 `0600` |
 | 服务启停 | `service.start` 拉起 `serve` 并绑定回环端口，`/healthz` 返回 200；`service.stop` 干净退出、子进程回收 |
 | 数据面登录 | `POST /api/v1/auth/login` 拿到 Cookie 与 CSRF；`GET /auth/me` 仅凭 Cookie 换回身份 |
 | CSRF 拦截 | 不带 `X-CSRF-Token` 的写请求返回 403 `invalid_csrf`；带头才 200 |
@@ -136,7 +136,7 @@ user/csrf/expiresAt，**没有 `hasApiKey`**（只有 `/auth/me` 的 `meResponse
 所以 `SessionManager.login` 登录成功后会再打一次 `/auth/me`：既拿准确状态，也顺手证明
 cookie 真的进了 CookieJar。
 
-JVM 单测 243 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+JVM 单测 257 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
 CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
 「CSRF 失效自动重取」的**请求序列**，SSE 分帧与事件映射的宽松/严格边界
 （`ping` 与未知类型丢弃、工具块原样透传、提前 EOF 归为 `interrupted`），
@@ -160,7 +160,8 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 草稿（文字按会话分开、空草稿不占位子、选中即上传且没传完不许发、已有会话里再发一轮直接用
 草稿的 serverId 且原件落盘、整批校验的后缀/体积/数量、移除附件删服务端原件、
 删除会话与整库替换连草稿一起丢）、上传扩展名白名单的边界，
-以及本机管理面（账户/备份/主机参数的解析、参数与错误归一，24 的失败转移）。
+以及本机管理面（账户/备份/主机参数的解析、参数与错误归一，24 的失败转移）、
+账号与密码的本地校验（与服务端同一条规则）、字号偏好的默认值与白名单、两个新 auth 接口的请求信封。
 
 本节覆盖**鉴权与数据面**（本机与远程）。附件上传、语音、Markdown/公式/Mermaid 渲染、
 多账号切换、升级安装与 20–26 本机管理面都不在此列，不要拿它当「Android 端已可用」的依据。
@@ -312,16 +313,41 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 「查到的事实」到「哪一屏」的映射在 `data/connection/ConnectionMachine.kt` 的 `Route.Launch` 分支里，
 执行器只回报事实（`BootOutcome`），不自己决定跳哪。这样换一套界面不用碰执行器。
 
-### 8.3 实现进度（2026-11-30）
+### 8.3 实现进度（2026-12-01）
 
 **连接层已闭环**：`Route` 45 个、`UiEvent` 94 个、`Effect` 12 个、纯函数 `transition` 与命令表
 `effects` 都有单测；执行器单锁串行、单命令 120s 上限、冷启动幂等、日志脱敏（密码不进日志）。
 
-**28/45 个路由有界面**：01–06、08–14、16、18–26、37、44–47。
+**38/45 个路由有界面**：01–06、08–14、16、18–36、37、44–47。
 其中 11/37 共用「已连接」占位页（显示真实服务器/账号/会话条数），不是稿子里的聊天正文。
-**17 屏仍是 `TodoScreen`**：27–36（账号管理、数据管理、Key、导入导出、字体/外观/语言）、
-38–43（长按菜单、文本选中、按住说话/取消、来源卡、站内浏览）与开源许可。
-事件已经在表里，但命令表目前只覆盖连接生命周期与 20–26 的管理动作，其余屏还没有真实动作。
+**7 屏仍是 `TodoScreen`**：38–43（长按菜单、文本选中、按住说话/取消、来源卡、站内浏览）与开源许可。
+命令表 `effects` 仍只覆盖连接生命周期；20–26 的管理动作由屏幕直接调 `LocalAdmin`、
+27–36 的数据面动作直接调 `ChatRuntime`——它们不改屏，只把结果回报成一条事件，
+塞进命令表只会让表变成噪音。
+
+**27–36 设置子树已接真数据面（2026-12-01）**：
+27 账号管理（首字母头像、用户名/密码入口、切换用户）；28/29 改用户名与密码
+（`PUT /auth/username`、`POST /auth/password`，本地校验在 `AccountRules` 里与服务端逐条对齐，
+改完顺手更新档案里的账号名）；30 数据管理（API Key 状态、导出、导入、删除全部）；
+31 API Key（**先 verify 再保存**，与网页端同一顺序；已保存的可以清除）；
+32/33 删除/导入确认（稿子是盖在 30 上的一层，本屏就把 30 画在下面）。
+导出用 SAF `CreateDocument` 写 ZIP；导入用 `OpenDocument` 选中后先拷进 `cacheDir`，
+再交给 `FileZipSource`——SAF 给的是流，而归档读取要按偏移随机读。
+34 字号（跟随系统开关 + 5 档滑块）、35 外观（系统/浅色/深色）、36 语言（系统/中文/English）：
+都写服务端 `preferences`，**外观与字号已真实生效**（`DeepseekTheme` 按 `themePreference` 选亮暗，
+`LocalDensity.fontScale` 乘字号档位）；**语言只落库**，界面文案仍是硬编码中文（i18n 未做）。
+新增 `fontSize`/`fontFollowSystem` 两个 Android 先加的偏好键；Web 保存设置时只写它认识的七个键，
+会把它们抹掉（既有行为，这一轮不改）。
+这一组屏的 401 已补进状态机：会话失效的 `unauthorized` 统一推 46/16，
+改密码的 `invalid_credentials` 与验 Key 的上游 401 留在本屏贴字。
+**切换用户是「先验证、再切换」**：46/16 的登录失败留在本屏，原来的连接、档案与草稿都还在；
+只有 HTTP 数据面登录成功、以及 ipc 管理面处理完（登录成功，或普通 User 被拒后吊销旧管理面）
+才 `openStore` 换连接。以前开头就 `closeCurrent()`，输错一次密码会直接变成「没有登录」。
+切到普通 User 时显式 `auth.logout` 上一个账号的管理面会话，否则它会以 Owner 身份在后台继续有效 12h。
+远程登录同理：先验证再写档案，失败不留下空账号。
+
+**真机验收待做**：本轮只跑了 257 条 JVM 单测与 `assembleDebug` 打包，27–36 的
+表单、SAF 文件选择、导入/导出往返与主题/字号即时生效都还没有在真机上走一遍。
 
 **20–26 本机管理已接真 ipc（2026-11-30）**：
 20/21 账户列表与创建（成员省略 groups，管理员才带 `groups:["Admin"]`，角色按当前 Owner/Admin 收窄）；
@@ -334,8 +360,16 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 JVM 侧覆盖参数/解析/错误归一、24 的转移、本机账号按 `user.id` 落档。
 普通 User（HTTP `groups` 只有 `User`）不会去撞 `account.*` 的 `unauthenticated`：20 直接显示
 「当前账户没有本机管理权限」，21 不可达；只有 `groups` 为空（还没建立数据面会话）时才让 ipc
-自己回答。`ServeNeedLogin` 在 09/10 会把底层屏换成 10 并置 `localRunning=true`，从 46 返回
+自己回答。22 备份、26 主机参数不按数据面角色收窄：ipc 的 `backup.*`/`config.*`/`service.*`
+与 CLI 对应命令一样不要求登录，普通 User 也能用。`ServeNeedLogin` 在 09/10 会把底层屏换成 10 并置 `localRunning=true`，从 46 返回
 不会再落回「服务已停止」。
+
+**管理面登录态跨 ipc 保留（2026-12-01 修复）**：以前 `Serve` 在 stdin EOF 时按桌面逻辑
+吊销并删 `sessions/ipc.json`。Android 上这份文件是固定名字、跟着数据目录走的，删掉之后
+切远程再回本机、或重启 App，新 ipc 就是未登录；HTTP cookie 还在，于是界面显示已登录、
+20–26 却全报未登录，旧文案还把它翻成「没有管理权限」，Owner 也被挡。现在数据目录里的固定
+会话文件在退出时不吊销（`auth.logout` 仍删，12h 过期仍拦）；20/21 的失败文案也区分
+「权限不足」与「管理面未登录或已过期」。
 
 **P1.5 本机账号身份（2026-11-30）**：
 
@@ -400,8 +434,8 @@ JVM 侧覆盖参数/解析/错误归一、24 的转移、本机账号按 `user.i
   （缺上传前图片缩放与「删除会话时清理不再引用的附件」）；
   `runtime/`（`ChatRuntime`：冷启动恢复、本机/远程连接、硬重置、设置快照）与 `ui/`
   （Compose 壳、连接页、只摆事实的「已连接」页）已接上真链路。
-  3a-1 界面进度：连接页、会话抽屉、设置壳与 20–26 本机管理完成；
-  聊天正文、附件卡片、27–36 与 38–43 是后续小步。
+  3a-1 界面进度：连接页、会话抽屉、设置整组（13、27–36）与 20–26 本机管理完成；
+  聊天正文、附件卡片与 38–43 是后续小步。
 - **监听地址钉 `127.0.0.1:0` 已从界面移进 `LocalServer.connect()`**：`config.json` 会随卸载重装、
   清理数据被重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 就重钉一次（一次空转 RPC），
   而不是在某个 `onCreate` 里钉一次。

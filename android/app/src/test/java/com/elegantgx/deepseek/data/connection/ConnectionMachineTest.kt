@@ -431,48 +431,65 @@ class ConnectionMachineTest {
             Route.RemoteLogin(REMOTE),
         )
         edge(s, UiEvent.Back, Route.Settings(Server.Local))
+        // 这一组屏会发 /api/v1：401 一律回登录页，停在本屏只会让用户对着红字反复重试。
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
+        edge(
+            s.copy(route = Route.AccountManage(Server.Remote(REMOTE))),
+            UiEvent.AuthExpired,
+            Route.RemoteLogin(REMOTE),
+        )
 
         s = UiState(route = Route.AccountUsername(Server.Local), stack = listOf(Route.Settings(Server.Local), Route.AccountManage(Server.Local)))
         edge(s, UiEvent.SubmitUsername, Route.AccountManage(Server.Local))
         edge(s, UiEvent.Back, Route.AccountManage(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         s = UiState(route = Route.AccountPassword(Server.Local), stack = listOf(Route.Settings(Server.Local), Route.AccountManage(Server.Local)))
         edge(s, UiEvent.SubmitPassword, Route.AccountManage(Server.Local))
         edge(s, UiEvent.Back, Route.AccountManage(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         s = UiState(route = Route.DataManage(Server.Local), stack = listOf(Route.Settings(Server.Local)))
         edge(s, UiEvent.OpenApiKey, Route.DataApiKey(Server.Local))
         edge(s, UiEvent.OpenImport, Route.DataImportConfirm(Server.Local))
         edge(s, UiEvent.OpenDeleteAll, Route.DataDeleteConfirm(Server.Local))
         edge(s, UiEvent.Back, Route.Settings(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         s = UiState(route = Route.DataApiKey(Server.Local), stack = listOf(Route.Settings(Server.Local), Route.DataManage(Server.Local)))
         edge(s, UiEvent.SubmitApiKey, Route.DataManage(Server.Local))
         edge(s, UiEvent.Back, Route.DataManage(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         s = UiState(route = Route.DataDeleteConfirm(Server.Local), stack = listOf(Route.Settings(Server.Local), Route.DataManage(Server.Local)))
         edge(s, UiEvent.CancelDialog, Route.DataManage(Server.Local))
         edge(s, UiEvent.ConfirmDialog, Route.DataManage(Server.Local))
         edge(s, UiEvent.Back, Route.DataManage(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         s = UiState(route = Route.DataImportConfirm(Server.Local), stack = listOf(Route.Settings(Server.Local), Route.DataManage(Server.Local)))
         edge(s, UiEvent.CancelDialog, Route.DataManage(Server.Local))
         edge(s, UiEvent.ConfirmDialog, Route.DataManage(Server.Local))
         edge(s, UiEvent.Back, Route.DataManage(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         s = UiState(route = Route.FontSize(Server.Local), stack = listOf(Route.Settings(Server.Local)))
         edge(s, UiEvent.Back, Route.Settings(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         s = UiState(route = Route.License(Server.Local), stack = listOf(Route.Settings(Server.Local)))
         edge(s, UiEvent.Back, Route.Settings(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         s = UiState(route = Route.AppearanceDialog(Server.Local), stack = listOf(Route.Settings(Server.Local)))
         edge(s, UiEvent.ConfirmDialog, Route.Settings(Server.Local))
         edge(s, UiEvent.Back, Route.Settings(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         s = UiState(route = Route.LanguageDialog(Server.Local), stack = listOf(Route.Settings(Server.Local)))
         edge(s, UiEvent.ConfirmDialog, Route.Settings(Server.Local))
         edge(s, UiEvent.Back, Route.Settings(Server.Local))
+        edge(s, UiEvent.AuthExpired, Route.LocalLogin)
 
         // ---------- 47 ----------
         s = UiState(route = Route.LogoutConfirm(Server.Remote(REMOTE)), stack = listOf(Route.Settings(Server.Remote(REMOTE))))

@@ -11,13 +11,23 @@ import com.elegantgx.deepseek.data.connection.Route
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.ui.screens.AccountCreateScreen
+import com.elegantgx.deepseek.ui.screens.AccountManageScreen
+import com.elegantgx.deepseek.ui.screens.AccountPasswordScreen
+import com.elegantgx.deepseek.ui.screens.AccountUsernameScreen
+import com.elegantgx.deepseek.ui.screens.AppearanceDialogScreen
 import com.elegantgx.deepseek.ui.screens.BackupDeleteConfirmScreen
 import com.elegantgx.deepseek.ui.screens.BackupDetailScreen
 import com.elegantgx.deepseek.ui.screens.BackupRestoreConfirmScreen
 import com.elegantgx.deepseek.ui.screens.ChatScreen
+import com.elegantgx.deepseek.ui.screens.DataApiKeyScreen
+import com.elegantgx.deepseek.ui.screens.DataDeleteConfirmScreen
+import com.elegantgx.deepseek.ui.screens.DataImportConfirmScreen
+import com.elegantgx.deepseek.ui.screens.DataManageScreen
 import com.elegantgx.deepseek.ui.screens.DrawerScreen
+import com.elegantgx.deepseek.ui.screens.FontSizeScreen
 import com.elegantgx.deepseek.ui.screens.HealthzOkScreen
 import com.elegantgx.deepseek.ui.screens.HealthzScreen
+import com.elegantgx.deepseek.ui.screens.LanguageDialogScreen
 import com.elegantgx.deepseek.ui.screens.LaunchScreen
 import com.elegantgx.deepseek.ui.screens.LocalLoginScreen
 import com.elegantgx.deepseek.ui.screens.LogoutDialog
@@ -106,12 +116,7 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
             onEvent = send,
             onOpenSession = { id -> runtime.store.value?.selectSession(id) },
         )
-        is Route.Settings -> SettingsScreen(
-            info = info,
-            onBack = { controller.send(UiEvent.Back) },
-            onServer = { controller.send(UiEvent.OpenServerDetail) },
-            onLogout = { controller.send(UiEvent.Logout) },
-        )
+        is Route.Settings -> SettingsScreen(ui = ui, info = info, onEvent = send)
 
         // ---------- 20–26 本机管理 ----------
         Route.ServerAccounts -> ServerAccountsScreen(ui, info, admin, send)
@@ -125,12 +130,21 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
         // ---------- 47 ----------
         is Route.LogoutConfirm -> LogoutDialog(ui, send)
 
-        // ---------- 还没接的（27–36、38–43） ----------
-        is Route.AccountManage, is Route.AccountUsername, is Route.AccountPassword,
-        is Route.DataManage, is Route.DataApiKey, is Route.DataDeleteConfirm, is Route.DataImportConfirm,
-        is Route.FontSize, is Route.AppearanceDialog, is Route.LanguageDialog, is Route.License,
-        is Route.ChatMenu, is Route.ChatSelect, is Route.ChatHold, is Route.ChatHoldCancel,
-        is Route.SourceCard, is Route.ChatBrowse,
+        // ---------- 27–36：设置子树（数据面 /api/v1） ----------
+        is Route.AccountManage -> AccountManageScreen(ui, info, send)
+        is Route.AccountUsername -> AccountUsernameScreen(ui, info, runtime, send)
+        is Route.AccountPassword -> AccountPasswordScreen(ui, runtime, send)
+        is Route.DataManage -> DataManageScreen(ui, info, runtime, send)
+        is Route.DataApiKey -> DataApiKeyScreen(ui, info, runtime, send)
+        is Route.DataDeleteConfirm -> DataDeleteConfirmScreen(ui, info, runtime, send)
+        is Route.DataImportConfirm -> DataImportConfirmScreen(ui, info, runtime, send)
+        is Route.FontSize -> FontSizeScreen(ui, info, runtime, send)
+        is Route.AppearanceDialog -> AppearanceDialogScreen(ui, info, runtime, send)
+        is Route.LanguageDialog -> LanguageDialogScreen(ui, info, runtime, send)
+
+        // ---------- 38–43、许可：还没接的 ----------
+        is Route.License, is Route.ChatMenu, is Route.ChatSelect, is Route.ChatHold,
+        is Route.ChatHoldCancel, is Route.SourceCard, is Route.ChatBrowse,
         -> TodoScreen(ui.route, ui, send)
     }
 }

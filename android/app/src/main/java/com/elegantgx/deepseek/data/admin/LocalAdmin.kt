@@ -146,18 +146,20 @@ private fun JsonElement?.string(): String = (this as? JsonPrimitive)?.contentOrN
  * 把 ipc/字段校验的失败翻成能直接贴到界面上的话。
  *
  * 保留服务端 `detail`：像「服务运行中，备份已暂停」「只有 Owner 可以指定组」这种句子
- * 比客户端再编一句更准；只有 `unauthenticated` 是例外——它的 detail 可能是登录场景的
- * 「密码错误」，在管理面里真正该说的是「管理面会话过期」。
+ * 比客户端再编一句更准。`unauthenticated` 单独处理：它既可能是普通用户撞上管理面，
+ * 也可能是管理面登录态过期（ipc 重启/文件丢失）——**不能一律说成没有权限**，
+ * 那会把真正的 Owner 引去改账户，而问题其实只是一次重新登录。
  */
 internal fun failureMessage(e: Throwable): String = when (e) {
     is IpcError -> when (e.code) {
         "permission_denied" -> e.detail.ifBlank { "当前账户没有管理权限。" }
         "unauthenticated" -> when {
-            // 普通 User 登录本机时会跳过 ipc 管理面，于是 account.* 返回的是「需要先登录」。
-            // 这不是会话过期，真正的原因是权限：别让用户去反复重登。
-            e.detail.contains("需要先登录") || e.detail.contains("没有 CLI 管理权限") ->
+            // 管理面明确说了权限不足：这才是「当前账户不是管理员」。
+            e.detail.contains("没有 CLI 管理权限") ->
                 "当前账户没有本机管理权限（只有 Admin/Owner 可以管理账户）。"
-            else -> "管理面登录已失效，请重新登录后再试。"
+            // 「需要先登录」不能当成权限不足：普通 User 会走到这里，管理面过期也会。
+            // 普通 User 在 20/21 已经按 HTTP groups 被挡住，这里按更常见的过期来措辞。
+            else -> "本机管理面未登录或已过期：管理员请从「账号管理 → 切换用户」重新登录本机。"
         }
         "unavailable" -> e.detail.ifBlank { "服务当前不可用。" }
         "conflict" -> e.detail.ifBlank { "目标已存在。" }

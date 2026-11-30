@@ -92,6 +92,11 @@ pnpm dev
 - **Go 缓存**：默认 `GOPATH`/模块缓存在 workspace 外只读；构建/测试需指到 `tmp/`：
   `export GOPATH=$PWD/tmp/gopath GOMODCACHE=$PWD/tmp/gopath/pkg/mod GOCACHE=$PWD/tmp/go-build`。
 - **`/tmp` 不跨调用保留**：临时文件放 `tmp/`（已 gitignore）。
+- **Android Gradle 的 home 必须可写**：只读 home 下会报
+  `Could not initialize native services`（写不了 `~/.gradle`），打包再报 `validateSigningDebug`
+  （写不了 `~/.android/debug.keystore`）。用工作区里已被 gitignore 的三份目录跑：
+  `cd android && ANDROID_HOME=$PWD/../.android-sdk ANDROID_SDK_ROOT=$PWD/../.android-sdk ANDROID_USER_HOME=$PWD/../.android-home gradle -g $PWD/../.gradle --offline testDebugUnitTest assembleDebug`。
+  `~/.android` 只读时 Gradle 还会打一行 analytics 警告，不影响构建。
 - **上游连通性**：`git ls-remote` 可能超时；同步失败先查网络或代理。代理地址属于本机配置，不要写进仓库。
 - **分支历史**：`feature/dev` 已推送，不要重写已推送提交；需要改历史先在 GitHub 处理保护设置或换分支。
 
