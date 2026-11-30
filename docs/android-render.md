@@ -2,7 +2,7 @@
 
 > 本文钉死 Android 端「内容怎么画」。产品形态与通道分工见 `docs/android-product.md`，
 > 本地控制面见 `docs/ipc.md`。
-> 当前状态：**第 2 步（Markdown 正文排版）与第 3 步（代码高亮）都已真机走通；第 4–5 步未做**。
+> 当前状态：**第 2–5 步（Markdown 排版、代码高亮、数学、Mermaid）都已真机走通；第 6 步（流式呈现）未做**。
 > 数据侧已就绪：`stream/`（SSE 分帧与事件映射）、`reply/`（增量归并、收尾、续写资格）、
 > `state/`（发送/停止/重新生成）、`model/`（消息、块、引用、附件）。
 > 界面侧 11/37 已有聊天正文（`ui/screens/chat/`，2026-12-01 真机走通），
@@ -11,7 +11,9 @@
 > **版本钉死的理由**：alpha03 是 Kotlin 2.0.21 编译的，alpha04 起改用 Kotlin 2.3，接不进本项目；
 > commonmark 0.24 是 `SourceSpan.inputIndex` 的最低版本（抽原文要用）；Prism4j 用
 > `app.nekogram:prism4j:2.1.1`（为什么不选原版与 `dev.snipme:highlights` 见 §4 决定 6）。
-> JLaTeXMath、Mermaid 与相机资源**还没进 catalog**。从 §11 第 4 步继续。
+> 数学依赖 `ru.noties:jlatexmath-android:0.2.0`（GPL-2.0 + 链接例外，字体与配置随 AAR），
+> Mermaid 用打包进 assets 的 `mermaid.min.js`（11.10.1，MIT）+ 离屏 WebView 出 PNG；
+> 相机资源还没进 catalog。从 §11 第 6 步继续。
 
 ## 1. 一句话
 
@@ -58,8 +60,11 @@
    **不直接吃它的整套渲染器**：那等于加节点必须改它源码（即 fork）；OpenAI 与 Anthropic
    实际就是这么做的（它们的包里出现了上游没有的 `TooManyEmptyTableCells`、`DrawsMoreThanWritten`）。
    保留「必要时薄 fork」的权力，但不把 fork 当默认。
-4. **数学：JLaTeXMath + 失败枚举 + 源码降级。** 见 §6。
-5. **Mermaid：隐藏 WebView 出 PNG。** 见 §7。
+4. **数学：JLaTeXMath + 失败枚举 + 源码降级。** 依赖 `ru.noties:jlatexmath-android:0.2.0`
+   （opencollab/jlatexmath 的 Android 移植，GPL-2.0 + 链接例外，字体与 TeX 配置随 AAR 打包、
+   init provider 自动初始化），解析走 commonmark 0.24 的扩展点，细节见 §6。
+5. **Mermaid：隐藏 WebView 出 PNG。** generator 页面与 `mermaid.min.js`（11.10.1，MIT）
+   打包进 assets，页面里 SVG → canvas → `toDataURL` → base64 PNG 经 JS 桥回传原生，细节见 §7。
 6. **代码高亮：Prism4j（`app.nekogram:prism4j:2.1.1`），白名单 + 未知语言纯文本。**
    原计划是「Prism4j 或 `dev.snipme:highlights` 二选一」：`highlights` 只有 18 种语言、
    颜色只分 6 类、没有 HTML/CSS/JSON/YAML/SQL，且 KMP 没有 Android 构件；原版
@@ -128,11 +133,29 @@ message_start → content_block_start → ping → content_block_delta … → c
   **实现前必须先写一组对照用例把实际支持的写法固定下来**，不能凭印象。
 - 失败语义（任何一种都不许留白）：
   - 解析失败、未知环境、未定义命令 → 显示**源码文本**，附一行轻提示；
-  - 公式尺寸超过气泡宽度 → 显示源码（v1 不做横向滚动，也不缩字）；
+  - **块级**公式超过气泡宽度 → **横向滚动**（不换行、不缩字；横向手势不干扰外层纵向滚动）；
+    **行内**公式混在文本流里没法单独滚动，超宽只能显示源码；单边超过 4096px 的极端宽图也显示源码；
   - 失败原因用枚举上报（对齐 OpenAI 的做法：`tex_parse_error` / `empty_expression` /
     `layout_error` / `too_large` / `renderer_unavailable`），便于定位而不是一句「渲染失败」。
 - **v1 不做**：行内公式跨行拆分、自研排版引擎。Anthropic 做到了按行拆段绘制，
   代价是那套失败枚举背后的工程量；我们明确接受「行内公式不换行」这个缺口，写在这里以免被当成 bug。
+- **已落地并真机走通（2026-12-01）**：依赖 `ru.noties:jlatexmath-android:0.2.0`；
+  解析走 commonmark 0.24 的 `InlineContentParserFactory` / `BlockParserFactory` 两个扩展点，
+  语义用 JS 探针逐条对照过 Web 的 `micromark-extension-llm-math`（单美元规则、转义、跨行、
+  padding 裁剪、`$$a$$` 单行算行内、4 空格缩进在 Android 仍是代码块等，34 条解析单测）。
+  渲染：`TeXFormula.createTeXIcon` + `AndroidGraphics2D` 直接画 ARGB 位图（行内 text 样式、
+  块级 display 样式，字号 = 正文字号 × 1.05）；进程级 LruCache（8MB）键为
+  「源码 | 字号 | 颜色 | 行内/块级」。
+  行内嵌进 HaliLib 文本流：占位盒只预留**基线以上**高度（`PlaceholderVerticalAlign.AboveBaseline`），
+  深度画到盒外以换取精确基线对齐；真机若发现深度被裁/压行，把 `MathViews.kt` 的
+  `INLINE_RESERVE_ONLY_ABOVE_BASELINE` 改成 `false` 即退回保守方案（整体抬高一个 depth）。
+  块级超宽改为横向滚动（`horizontalScroll`，渲染器不再把它当失败）；行内超宽仍降级源码。
+  失败枚举与提示文案在 `render/math/MathFailure.kt`；**行内失败只显示源码、不插提示**——
+  句子中间塞「公式渲染失败」比源码更吵，Web 的 KaTeX 回退同样只显示源码；块级才带一行轻提示。
+- **已知差异/缺口**：JLaTeXMath 命令集 ≠ KaTeX（`\ce{}` 等 mhchem 命令走源码降级，两端需人眼对照）；
+  标题/引用里的公式按正文字号排（Web 继承标题字号）；行内「超宽」判定用的是整列宽度，
+  嵌套在表格/引用里的超宽行内公式可能溢出；公式在组合期同步排版（首次含 JLaTeXMath 字体加载），
+  未做后台线程/占位。
 
 ## 7. Mermaid
 
@@ -157,7 +180,21 @@ markdown ▸ ```mermaid 围栏
   与 `src/services/markdown/mermaid.ts` 的 `sanitizeMermaid` 行为一致。
 - 缓存键：`hash(源码, 主题, 显示宽度, 密度, 渲染器版本)`；磁盘 PNG + 内存有界缓存。
 - **尺寸预留**：先占位再填图，否则图下来时整段文字会跳。
-- 失败：显示原代码块 + 失败标记，可点开看源码。
+- 失败：直接显示原代码块 + 「图表渲染失败」小字（源码本来就在代码块里，不需要再点开）。
+- **已落地并真机走通（2026-12-01）**：`android/app/src/main/assets/mermaid/` 放 generator 页面与
+  `mermaid.min.js`（11.10.1，MIT，2.6MB，完全离线、无 CDN）；`render/mermaid/` 是 Kotlin 侧
+  （进程级引擎 + 串行队列 + `addJavascriptInterface` 回传；页面加载 10s / 单次调用 15s 超时）。
+  协议：`prepare(id, code, theme)` 回 SVG 内容尺寸 → 原生算 canvas 像素 →
+  `rasterize(id, w, h)` 回 base64 PNG → `BitmapFactory` → Compose `Image`。
+  缓存：内存 24MB（按像素字节）+ 磁盘 64MB（`cacheDir/mermaid`），键 =
+  hash(源码, 主题, 宽度px, 密度, 渲染器版本)；渲染中按行数占位（160–420dp）；
+  失败会记住 cacheKey，滚动回来不再反复拉 WebView。
+  WebView 只放行 `file:///android_asset/mermaid/`，`blockNetworkLoads` + `blockNetworkImage` 双保险，
+  禁止 `WebView.draw()`。
+- **已知风险**：`mermaid.min.js` 用了现代语法（约 Chromium 85+），老 WebView 会加载失败并降级成
+  代码块（图永远不出，但不会崩，也不会卡）；离屏 WebView 在个别 OEM 的兼容性待真机确认；
+  CJK 字体走系统 fallback，与 Web 观感可能有差异；极窄很高的图按 4000px 上限整体缩小，会比 Web 略小；
+  渲染结果 PNG 落在 App 私有缓存（系统可清，源码内容以位图形式短暂落盘）。
 
 ## 8. 与 `src/` 的行为对齐
 
@@ -179,6 +216,9 @@ Android 渲染器必须复刻 Web 端的既有行为，包括它的「怪癖」�
 | 代码块高亮 | 只高亮 Prism4j 有语法包的语言（31 种 + 别名）；语言名**大小写不敏感**（Web 区分大小写，主动放宽）；未知语言按纯文本。Web 白名单里的 TypeScript/Rust/Ruby/PHP/TOML/Docker/GraphQL 等 Android 端没有语法包，按纯文本 |
 | 代码块外壳 | 语言角标显示围栏原文（`infostring`，可能为空），右侧「复制 / 已复制」；背景、圆角、字号照 `src/app/theme.css` 的 `markdown-code-block`，配色照 `highlight.css` 的 One Light / Night Owl |
 | token 配色 | 按 Web 的两张主题表映射；个别嵌套 CSS 规则（如 `.token.string .token.url-link`）与 Markdown 专属规则未逐条复刻，未知 token 继承外层或正文色 |
+| 数学分隔符 | 与 Web 同一套 micromark 语义：`$…$`、`$$…$$`、`\(…\)`、`\[…\]`；单美元规则、转义、跨行、padding 裁剪逐条对照过（34 条解析单测） |
+| 数学失败/超宽 | 块级真失败（空/解析失败/排版失败/宽于 4096px）：源码 + 一行轻提示；块级超宽（放不下但未到上限）：**横向滚动**，不换行不缩字；行内：只显示源码（不插提示；Web 的 KaTeX 回退同样只显示源码，§6 的「附一行轻提示」按行内不适用） |
+| Mermaid | 源码 sanitize（`<img>/<image>` 转义）与主题（dark/default）照 Web，渲染器同为 mermaid 11.10.1；但输出是位图，不可选、不参与文本重排 |
 
 验收方式：**先用真机对照 + 这张行为表**。共享 golden 语料（Markdown 输入 + 期望结构）
 **暂缓**——先写测试容易为了迎合测试改动实现，等文档稳定、渲染器成型后再补；
@@ -211,6 +251,12 @@ Android 渲染器必须复刻 Web 端的既有行为，包括它的「怪癖」�
 7. **代码高亮依赖的是第三方维护分支**（`app.nekogram:prism4j:2.1.1`，2023 年后无更新）。
    语法包比 Web 的 Prism 1.30 旧，个别 token 分类可能不同、少数语言缺失；JVM 单测只能钉住
    「区间铺满原文」这类结构问题，颜色与观感差异要靠真机对照。换库之前先看 §4 决定 6。
+8. **公式在组合期同步排版**：首次出现的公式（含 JLaTeXMath 首次字体加载）会占住组合线程，
+   一屏多公式时有一次性卡顿风险；LruCache 命中后不再付这个成本。若真机明显，再挪后台 + 占位。
+9. **JLaTeXMath 命令集 ≠ KaTeX**：`\ce{}`（mhchem）与部分新命令走源码降级，两端差异只能人眼对照；
+   行内基线对齐用的是「只预留基线以上高度」的方案，真机若裁掉深度要切回保守方案（见 §6）。
+10. **离屏 WebView 的 OEM 差异**：不 attach 的 WebView + canvas `toDataURL` 在个别 ROM 上可能出空白，
+   已用 `onRenderProcessGone` 与超时降级兜住（不会崩）；WebView 内核过旧时 Mermaid 永远降级成代码块。
 
 ## 11. 实现顺序（只定形状，不排期）
 
@@ -225,7 +271,11 @@ Android 渲染器必须复刻 Web 端的既有行为，包括它的「怪癖」�
    `render/CodeBlockView.kt` 自绘代码块；7 条 JVM 单测钉住「区间铺满原文、别名、未知语言纯文本」；
    真机验过多语言高亮、语言角标、复制、深浅色跟随、未知语言纯文本）
 4. 数学（JLaTeXMath）与失败降级
+   —— **2026-12-01 已落地并真机走通**（依赖 jlatexmath-android 0.2.0；`render/math/` 5 个文件 +
+   34 条解析单测 + 9 条失败分类单测；真机验过行内基线、块级居中、超宽横向滚动与失败降级）
 5. Mermaid 离屏管线
+   —— **2026-12-01 已落地并真机走通**（`assets/mermaid/` + `render/mermaid/` 8 个文件 +
+   41 条纯逻辑单测；真机验过 flowchart/sequence、深浅色、失败降级与缓存命中）
 6. 流式呈现（淡入、保底高度、平滑滚动、防抖）
 
 > 已知缺口（2026-12-01 真机发现）：边想边搜时服务端会下发「思考 → 搜索 → 思考」的块序列，

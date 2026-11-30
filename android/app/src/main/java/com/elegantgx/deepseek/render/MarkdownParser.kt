@@ -1,5 +1,9 @@
 package com.elegantgx.deepseek.render
 
+import com.elegantgx.deepseek.render.math.MathBlockNode
+import com.elegantgx.deepseek.render.math.MathBlockParserFactory
+import com.elegantgx.deepseek.render.math.MathInlineNode
+import com.elegantgx.deepseek.render.math.MathInlineParserFactory
 import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableBody
@@ -50,7 +54,9 @@ import java.net.URI
  * - Markdown 图片渲染成指向图片地址的链接文字，不内嵌；
  * - 关闭 `codeIndented`（Web 的显式选择）：四空格缩进的列表会被当成代码块，这里按列表重解析。
  *
- * 数学与公式是第 4 步：现在 `$…$` 按字面文本显示。
+ * 数学（第 4 步）：`$…$`、`$$…$$`、`\(…\)`、`\[…\]` 由 `render/math/` 的两个扩展点解析，
+ * 语义对齐 Web 端的 micromark-extension-llm-math；代码块、行内代码、转义里的这些字符不受影响。
+ * 模型里只留 tex 与原文，渲染是 Android 侧的事（[MarkdownText]），解析层可以纯 JVM 单测。
  */
 object MarkdownParser {
 
@@ -62,6 +68,9 @@ object MarkdownParser {
                 TaskListItemsExtension.create(),
             ),
         )
+        // 自定义扩展先于内置解析器尝试：数学的定界符优先级（代码 > 数学 > 文本）由此保证。
+        .customBlockParserFactory(MathBlockParserFactory)
+        .customInlineContentParserFactory(MathInlineParserFactory)
         .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
         .build()
 
@@ -109,6 +118,7 @@ object MarkdownParser {
         is BulletList -> listOf(listBlock(node, ordered = false, start = 1, input, sources))
         is OrderedList -> listOf(listBlock(node, ordered = true, start = node.startNumber, input, sources))
         is TableBlock -> listOf(table(node, input, sources))
+        is MathBlockNode -> listOf(MdBlock.Math(node.tex, node.source))
         is ThematicBreak -> listOf(MdBlock.ThematicBreak)
         else -> literal(raw(node, input))
     }
@@ -208,6 +218,7 @@ object MarkdownParser {
             is Code -> out += MdInline.CodeSpan(node.literal.orEmpty())
             is Link -> link(node, input, sources, out)
             is Image -> image(node, input, out)
+            is MathInlineNode -> out += MdInline.Math(node.tex, node.source)
             is HtmlInline -> {
                 val value = node.literal.orEmpty()
                 out += MdInline.Text(if (brTagPattern.matches(value)) "\n" else value)

@@ -1,0 +1,179 @@
+package com.elegantgx.deepseek.render.mermaid
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.render.CodeBlockView
+import com.elegantgx.deepseek.ui.LocalDarkTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 正文里的 Mermaid 块：缓存命中直接出图；没命中就交给离屏 WebView 画成 PNG。
+ *
+ * 流程（顺序即优先级）：
+ * 1. 内存缓存（按像素字节数 LRU）→ 同步出图，不创建 WebView；
+ * 2. 磁盘 PNG 缓存 → IO 线程读+解码后出图，仍不创建 WebView；
+ * 3. 离屏 WebView 渲染（串行队列）；
+ * 4. 任何失败都降级为「原代码块 + 图表渲染失败」，并把 cacheKey 记入失败集合，滚动回来不再重试。
+ *
+ * 宽度用 `BoxWithConstraints` 拿真实可用宽度（气泡/列表约束），按它算缓存键与 canvas 像素；
+ * 渲染中先按源码行数占位，图回来再替换，避免整段文字跳动。
+ */
+@Composable
+internal fun MermaidBlockView(
+    code: String,
+    modifier: Modifier = Modifier,
+) {
+    val dark = LocalDarkTheme.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        // maxWidth 可能无界（Infinity）；此时退回屏幕宽度，避免 roundToPx 溢出成负数。
+        val maxWidthValue = maxWidth.value
+        val availableWidthDp = if (maxWidthValue.isFinite() && maxWidthValue > 0f) maxWidthValue else screenWidthDp
+        val availableWidthPx = remember(availableWidthDp, density.density) {
+            MermaidSizing.displayWidthPx(availableWidthDp, density.density)
+        }
+        val cacheKey = remember(code, dark, availableWidthPx, density.density) {
+            MermaidCacheKey.of(code = code, dark = dark, widthPx = availableWidthPx, density = density.density)
+        }
+
+        // 初值直接查内存缓存：命中时不闪占位。失败集合也在这里查，滚动回来直接降级、不再拉 WebView。
+        var state by remember(cacheKey) {
+            val cached = MermaidImageCache.get(cacheKey)
+            mutableStateOf<MermaidUiState>(
+                when {
+                    cached != null -> MermaidUiState.Ready(cached.asImageBitmap())
+                    code.isBlank() || MermaidFailureStore.isFailed(cacheKey) -> MermaidUiState.Failed
+                    else -> MermaidUiState.Loading
+                },
+            )
+        }
+
+        // 只要这张图还在组合里就保留引擎（WebView），滚动时不必每张图重新加载 2.6MB 的 mermaid.min.js。
+        DisposableEffect(Unit) {
+            MermaidRenderEngine.retain()
+            onDispose { MermaidRenderEngine.release() }
+        }
+
+        LaunchedEffect(cacheKey) {
+            if (state !is MermaidUiState.Loading) return@LaunchedEffect
+
+            // 磁盘缓存先试：命中就不创建 WebView。磁盘/解码都放 IO 线程，不卡主线程。
+            val cachedPng = withContext(Dispatchers.IO) { MermaidRenderEngine.diskCache(context).read(cacheKey) }
+            if (cachedPng != null) {
+                val cachedBitmap = withContext(Dispatchers.IO) { decodePng(cachedPng) }
+                if (cachedBitmap != null) {
+                    MermaidImageCache.put(cacheKey, cachedBitmap)
+                    state = MermaidUiState.Ready(cachedBitmap.asImageBitmap())
+                    return@LaunchedEffect
+                }
+            }
+
+            // 源码 sanitize 只做一次；WebView 会持有 mermaid 全局状态，引擎保证一次只画一张。
+            val outcome = MermaidRenderEngine.render(
+                context = context,
+                request = MermaidRequest(
+                    cacheKey = cacheKey,
+                    code = MermaidSanitizer.sanitize(code),
+                    dark = dark,
+                    displayWidthPx = availableWidthPx,
+                    density = density.density,
+                ),
+            ).await()
+            state = when (outcome) {
+                is MermaidRenderOutcome.Success -> MermaidUiState.Ready(outcome.bitmap.asImageBitmap())
+                is MermaidRenderOutcome.Failure -> {
+                    MermaidFailureStore.markFailed(cacheKey)
+                    MermaidUiState.Failed
+                }
+            }
+        }
+
+        when (val current = state) {
+            MermaidUiState.Loading -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(MermaidSizing.placeholderHeightDp(code).dp),
+            )
+
+            is MermaidUiState.Ready -> {
+                // 位图像素 / density 就是它该占的 dp：小图不被拉大，大图已被压到可用宽度。
+                val displayWidthDp = MermaidSizing
+                    .displayWidthDp(current.image.width, density.density, availableWidthDp)
+                    .coerceAtLeast(1f)
+                Image(
+                    bitmap = current.image,
+                    contentDescription = null,
+                    modifier = Modifier.width(displayWidthDp.dp),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+
+            MermaidUiState.Failed -> MermaidFallback(code)
+        }
+    }
+}
+
+/**
+ * 失败降级：原代码块 + 一行小字。
+ *
+ * 不额外做「点开看源码」的交互：失败时源码本身已经整块显示出来了，
+ * 和 Web 端「渲染失败显示源码」的语义一致，也避免多一个没稿的按钮。
+ */
+@Composable
+private fun MermaidFallback(code: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        CodeBlockView(code = code, language = "mermaid")
+        Text(
+            text = "图表渲染失败",
+            modifier = Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** PNG 解码；OOM/坏数据都返回 null，由调用方降级。 */
+private fun decodePng(bytes: ByteArray): Bitmap? = runCatching {
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+}.getOrNull()
+
+private sealed interface MermaidUiState {
+    data object Loading : MermaidUiState
+
+    data class Ready(val image: ImageBitmap) : MermaidUiState
+
+    data object Failed : MermaidUiState
+}

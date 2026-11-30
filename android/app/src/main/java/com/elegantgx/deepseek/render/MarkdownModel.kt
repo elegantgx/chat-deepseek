@@ -7,8 +7,7 @@ package com.elegantgx.deepseek.render
  * （见 `docs/android-render.md` §8）钉死在了 UI 代码里，没法用 JVM 单测验；这里先收敛成
  * 一份纯数据，[MarkdownParser] 负责「AST → 模型」（可测），[MarkdownText] 只负责「模型 → Compose」。
  *
- * 与 Web 端 `MarkdownAstRenderer.tsx` 的节点集合一一对应；数学、Mermaid、代码高亮是后续步骤，
- * 这里没有对应节点。
+ * 与 Web 端 `MarkdownAstRenderer.tsx` 的节点集合一一对应；Mermaid 是第 5 步，这里没有对应节点。
  */
 sealed interface MdBlock {
 
@@ -20,6 +19,15 @@ sealed interface MdBlock {
 
     /** 代码块。[language] 是围栏里写的语言名（原样，可能为 null），高亮按它查 [CodeHighlighter]。 */
     data class CodeBlock(val code: String, val language: String?) : MdBlock
+
+    /**
+     * 块级公式（`$$…$$` 或 `\[…\]`）。
+     *
+     * [tex] 是交给 JLaTeXMath 的源码；[source] 是原文（含定界符），只在公式为空/渲染失败时
+     * 降级显示用——`docs/android-render.md` §6 要求任何失败都不许留白，而空公式的 tex 恰恰是空串。
+     * 公式是位图，行内混排与基线对齐由 `render/math/` 处理。
+     */
+    data class Math(val tex: String, val source: String) : MdBlock
 
     data class BlockQuote(val blocks: List<MdBlock>) : MdBlock
 
@@ -68,4 +76,12 @@ sealed interface MdInline {
 
     /** 正文引用角标 `[citation:N]`；N 已确认存在（来源不存在时整段删除）。 */
     data class Citation(val number: Int) : MdInline
+
+    /**
+     * 行内公式（`$…$`、`$$…$$` 同行、`\(…\)`、`\[…\]` 行内）。
+     *
+     * 与 [MdBlock.Math] 同构：[tex] 给 JLaTeXMath，[source] 是含定界符的原文，仅空/失败时降级显示。
+     * 位图由 `render/math/` 渲染后嵌入 HaliLib 的文本流（见 `MarkdownText.kt` 的说明）。
+     */
+    data class Math(val tex: String, val source: String) : MdInline
 }

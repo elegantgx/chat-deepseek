@@ -28,6 +28,13 @@ hali-richtext = "1.0.0-alpha03"
 # （需要 kapt + 生成器，且生成器依赖 JDK 21 下跑不起来的 google-java-format）；
 # 这个分支把 31 种常用语法与 DefaultGrammarLocator 一起编进了 jar，纯 Java 8，无额外依赖。
 prism4j = "2.1.1"
+# 数学公式：JLaTeXMath（opencollab/jlatexmath）的 Android 移植，由 noties 打包发布。
+# 选它是因为它把字体与 XML 配置随 AAR 一起打包（`assets/org/scilab/forge/jlatexmath/`）、
+# 自带 init provider 建 Context，解析与排版全在本地做，不需要 WebView/KaTeX。
+# 许可证 GPL-2.0 + 链接例外：例外允许把库与独立模块链接后按自选许可分发整包，
+# 本项目仍以 MIT 分发，保留库的声明（见 THIRD_PARTY_NOTICES.md），与文档 §4 决定 4 一致。
+# 0.2.0 是这个坐标的最后一个版本（2020 年后不再维护），API 够用：TeXFormula / TeXIcon 直接可用。
+jlatexmath = "0.2.0"
 
 [libraries]
 androidx-activity-ktx = { module = "androidx.activity:activity-ktx", version.ref = "androidx-activity" }
@@ -56,6 +63,8 @@ commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-
 hali-richtext-ui = { module = "com.halilibo.compose-richtext:richtext-ui", version.ref = "hali-richtext" }
 hali-richtext-ui-material3 = { module = "com.halilibo.compose-richtext:richtext-ui-material3", version.ref = "hali-richtext" }
 prism4j = { module = "app.nekogram:prism4j", version.ref = "prism4j" }
+# 数学公式排版（第 4 步）。AAR 约 636KB，字体资源解压后约 2.2MB；POM 只依赖 androidx.annotation。
+jlatexmath = { module = "ru.noties:jlatexmath-android", version.ref = "jlatexmath" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 

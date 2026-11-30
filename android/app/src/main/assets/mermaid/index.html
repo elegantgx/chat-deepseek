@@ -1,0 +1,216 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!--
+  离屏 Mermaid 光栅化页面（Android assets，完全离线；不引用任何 CDN、字体或图片资源）。
+
+  为什么长这样（见 docs/android-render.md §7）：
+  - 原生侧只把这个 WebView 当渲染器：不 attach 到视图树、也不用 WebView.draw() 截图
+    （未 attach 的 WebView 在部分 OEM 上会截出空白）。唯一的出口是把 SVG 画到 canvas 再
+    toDataURL('image/png')，base64 经 dshBridge 回传原生。
+  - 页面自己也断网：资源请求由原生的 shouldInterceptRequest 兜底，mermaid.min.js 是同目录
+    的本地文件，所以这里没有任何网络依赖。
+  - 安全配置（securityLevel / suppressErrorRendering / 主题）每次渲染前 initialize，
+    与 Web 端 src/services/markdown/mermaid.ts 一致；<img>/<image> 的转义在原生侧用
+    MermaidSanitizer 完成（JS 里不再重复一遍，避免两处规则漂移）。
+  - mermaid.render 有全局配置与同名 id 冲突，所以原生侧用队列串行调用；页面假定
+    prepare / rasterize 是成对且不并发发生的。
+-->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  /* mermaid 需要元素在文档里才能量尺寸，但用户永远看不到它：挪到屏幕外而不是 display:none
+     （display:none 的节点量出来是 0）。 */
+  #stage { position: fixed; left: -100000px; top: 0; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="mermaid.min.js"></script>
+<script>
+(function () {
+  'use strict'
+
+  var stage = document.getElementById('stage')
+  // prepare 成功后的 SVG 文本与内容尺寸，rasterize 时按原生算好的像素尺寸光栅化。
+  var preparedSvg = null
+  var renderSeq = 0
+
+  /** 所有回传都走同一个桥方法，第二个参数是 JSON 字符串（原生用 kotlinx.serialization 解析）。 */
+  function emit(id, payload) {
+    dshBridge.onEvent(id, JSON.stringify(payload))
+  }
+
+  function fail(id, kind, message) {
+    emit(id, { type: 'error', kind: kind, message: String(message == null ? '' : message) })
+  }
+
+  function describe(error) {
+    if (error == null) return 'unknown error'
+    // mermaid 的状态机错误把可读文本放在 str / hash 上，message 往往只有一句 "Parse error"。
+    if (error.str) return String(error.str)
+    if (error.message) return String(error.message)
+    return String(error)
+  }
+
+  /**
+   * 从 SVG 里取「内容尺寸」。优先 viewBox：它是图自身的坐标系尺寸，与容器宽度、CSS 无关；
+   * getBBox 是退回方案（有些主题/图形不带 viewBox），最后才用 width/height 属性。
+   * 量不出来就返回 null，由原生按失败降级，绝不猜一个尺寸把图拉花。
+   */
+  function measure(svg) {
+    var viewBox = svg.getAttribute('viewBox')
+    if (viewBox) {
+      var parts = viewBox.trim().split(/[\s,]+/)
+      if (parts.length === 4) {
+        var boxWidth = parseFloat(parts[2])
+        var boxHeight = parseFloat(parts[3])
+        if (boxWidth > 0 && boxHeight > 0) return { width: boxWidth, height: boxHeight }
+      }
+    }
+    try {
+      var bbox = svg.getBBox()
+      if (bbox && bbox.width > 0 && bbox.height > 0) {
+        return { width: bbox.width, height: bbox.height }
+      }
+    } catch (ignored) {
+      // getBBox 在未渲染的节点上会抛异常；下面还有 width/height 属性的兜底。
+    }
+    var width = parseFloat(svg.getAttribute('width'))
+    var height = parseFloat(svg.getAttribute('height'))
+    if (width > 0 && height > 0) return { width: width, height: height }
+    return null
+  }
+
+  /**
+   * 把 SVG 序列化成 data URL，用 <img> 解码后画到 canvas。
+   * 为什么不用 blob URL：file:// 源下 blob 的可用性受 WebView 版本影响，data URL 到处都能用；
+   * 为什么直接画 DOM 里的 svg 不行：canvas.drawImage 不吃 SVG 元素，必须先过 <img>。
+   */
+  function drawToCanvas(svgText, widthPx, heightPx, onDone, onError) {
+    var doc
+    try {
+      doc = new DOMParser().parseFromString(svgText, 'image/svg+xml')
+    } catch (error) {
+      onError(error)
+      return
+    }
+    var svg = doc && doc.documentElement
+    if (!svg || String(svg.nodeName).toLowerCase() !== 'svg') {
+      onError(new Error('invalid svg document'))
+      return
+    }
+    // mermaid 输出的 svg 常带 width="100%" 与 max-width；序列化后按 100% 画会得到 0 宽，
+    // 所以这里写死像素尺寸，viewBox 负责把内容缩放过去。
+    svg.setAttribute('width', String(widthPx))
+    svg.setAttribute('height', String(heightPx))
+    if (!svg.getAttribute('xmlns')) svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!svg.getAttribute('xmlns:xlink')) {
+      svg.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    var serialized = new XMLSerializer().serializeToString(svg)
+    // SVG 里若带外部资源引用，画到 canvas 会污染画布并让 toDataURL 抛 SecurityError；
+    // 原生侧的 sanitize 已经把 <img>/<image> 转义成文本，这里再 catch 一次兜底。
+    var image = new Image()
+    image.onload = function () {
+      try {
+        var canvas = document.createElement('canvas')
+        canvas.width = widthPx
+        canvas.height = heightPx
+        var context = canvas.getContext('2d')
+        if (!context) {
+          onError(new Error('2d context unavailable'))
+          return
+        }
+        // 透明底：Compose 把图直接画在正文背景上，深浅主题的节点颜色由 mermaid 主题提供，
+        // 这里铺背景色反而会在圆角/留白处露出色块。
+        context.clearRect(0, 0, widthPx, heightPx)
+        context.drawImage(image, 0, 0, widthPx, heightPx)
+        onDone(canvas.toDataURL('image/png'))
+      } catch (error) {
+        onError(error)
+      }
+    }
+    image.onerror = function () {
+      onError(new Error('svg image decode failed'))
+    }
+    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(serialized)
+  }
+
+  window.dshMermaid = {
+    /**
+     * 第一步：渲染 SVG 并把内容尺寸回传原生。原生据此算 canvas 的像素尺寸
+     * （按显示宽度、密度与 4000px 上限，在 Kotlin 侧可单测），再调 rasterize。
+     */
+    prepare: function (id, code, theme) {
+      preparedSvg = null
+      try {
+        if (!code || !code.trim()) {
+          fail(id, 'empty', 'empty mermaid source')
+          return
+        }
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          suppressErrorRendering: true,
+          theme: theme === 'dark' ? 'dark' : 'default',
+        })
+        // 每次都用新 id：mermaid 会把 id 写进 svg 的 DOM id，重名会让 d3 选错节点。
+        var renderId = 'dsh-mermaid-' + (renderSeq++)
+        Promise.resolve(mermaid.render(renderId, code)).then(function (result) {
+          try {
+            var svgText = result && result.svg
+            if (!svgText) {
+              fail(id, 'empty_result', 'mermaid returned empty svg')
+              return
+            }
+            stage.innerHTML = svgText
+            var svg = stage.querySelector('svg')
+            var size = svg ? measure(svg) : null
+            if (!size) {
+              fail(id, 'measure', 'cannot measure svg')
+              return
+            }
+            preparedSvg = svgText
+            emit(id, { type: 'prepared', width: size.width, height: size.height })
+          } catch (error) {
+            fail(id, 'js_error', describe(error))
+          }
+        }).catch(function (error) {
+          // mermaid 的语法错误走这里：原生只需要「渲染失败」，message 仅用于诊断日志。
+          fail(id, 'parse', describe(error))
+        })
+      } catch (error) {
+        fail(id, 'js_error', describe(error))
+      }
+    },
+
+    /** 第二步：按原生算好的像素尺寸把上一步的 SVG 光栅化成 PNG。 */
+    rasterize: function (id, widthPx, heightPx) {
+      try {
+        if (!preparedSvg) {
+          fail(id, 'empty_result', 'no prepared svg')
+          return
+        }
+        var width = Math.max(1, Math.round(widthPx))
+        var height = Math.max(1, Math.round(heightPx))
+        drawToCanvas(preparedSvg, width, height, function (dataUrl) {
+          var comma = dataUrl.indexOf(',')
+          if (comma < 0) {
+            fail(id, 'encode', 'unexpected canvas data url')
+            return
+          }
+          emit(id, { type: 'encoded', base64: dataUrl.substring(comma + 1) })
+        }, function (error) {
+          fail(id, 'encode', describe(error))
+        })
+      } catch (error) {
+        fail(id, 'js_error', describe(error))
+      }
+    },
+  }
+})()
+</script>
+</body>
+</html>
