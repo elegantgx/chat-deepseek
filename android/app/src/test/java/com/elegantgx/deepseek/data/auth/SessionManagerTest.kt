@@ -110,6 +110,54 @@ class SessionManagerTest {
     }
 
     @Test(timeout = 15_000)
+    fun `远程首次登录：空档案先建档再落凭据，一次就能成功`() = runBlocking {
+        // 全新安装第一次连远程时，档案里连 remote profile 都没有。凭据必须等回调把账号
+        // 写进档案之后再落盘，否则 save 静默丢掉，下一个请求就成了匿名请求。
+        val freshProfiles = ProfileStore(File(dir, "fresh.json"))
+        val freshManager = SessionManager(
+            OkHttpClient(),
+            freshProfiles,
+            CredentialStore(freshProfiles, FakeSecretBox()),
+        )
+        enqueueLogin()
+
+        val session = freshManager.login(target, PROFILE, ACCOUNT, "owner", "verify-pass-2026") {
+            // 生产里这就是 ChatRuntime.seed()：认证通过后才写档案，密码错不留空账号。
+            freshProfiles.update { book ->
+                book.copy(
+                    profiles = listOf(
+                        ServerProfile(
+                            id = PROFILE,
+                            kind = ServerProfile.Kind.REMOTE,
+                            displayName = "remote",
+                            origin = target.baseUrl,
+                            accounts = listOf(Account(id = ACCOUNT, username = "owner")),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        assertEquals("owner", session.user.username)
+        assertNotNull(
+            freshProfiles.load().account(PROFILE, ACCOUNT)?.credential,
+            "建档必须发生在凭据落盘之前，否则这次保存会被静默丢掉",
+        )
+        drainLogin()
+
+        // 落盘的凭据真的能用：新实例恢复时请求要带上登录时的 cookie。
+        val restarted = SessionManager(
+            OkHttpClient(),
+            freshProfiles,
+            CredentialStore(freshProfiles, FakeSecretBox()),
+        )
+        server.enqueue(meResponse())
+        assertNotNull(restarted.restore(target, PROFILE, ACCOUNT))
+        val cookieHeader = server.takeRequest(2, TimeUnit.SECONDS)?.getHeader("Cookie").orEmpty()
+        assertTrue(cookieHeader.contains("tok-1"), "恢复时必须带上 cookie，实际：$cookieHeader")
+    }
+
+    @Test(timeout = 15_000)
     fun `换一个实例（模拟进程重启）仍能恢复，并且真的带上了 cookie`() {
         enqueueLogin()
         runBlocking { manager.login(target, PROFILE, ACCOUNT, "owner", "verify-pass-2026") }

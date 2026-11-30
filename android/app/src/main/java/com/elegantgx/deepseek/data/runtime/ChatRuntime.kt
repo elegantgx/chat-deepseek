@@ -677,9 +677,12 @@ class ChatRuntime @Inject constructor(
         val profileId = "remote:$host"
         // 先验证、再落档案：输错密码不该在档案里留下一条空账号，也不该关掉当前连接
         // （46 也可能是「切换用户」，失败要继续用原来的账号）。
-        val session = sessions.login(target, profileId, name, name, password)
-        // 远程账号用用户名当 accountId：同一台服务器上换账号登录时不会互相覆盖凭据。
-        seed(profileId, ServerProfile.Kind.REMOTE, host, canonical, name, name)
+        // 建档放在 `me()` 之后、凭据落盘之前（`login` 的回调）：远程账号用用户名当 accountId，
+        // 而 `CredentialStore.save` 只更新已存在的账号——全新档案不先建档，cookie 会只留在内存，
+        // 紧接着 openStore 的 `GET /settings` 就成了匿名请求（真机日志里的「请先登录」）。
+        val session = sessions.login(target, profileId, name, name, password) {
+            seed(profileId, ServerProfile.Kind.REMOTE, host, canonical, name, name)
+        }
         check(openStore(target, profileId, name, host, session)) { "登录成功，但会话列表读不出来" }
     }
 

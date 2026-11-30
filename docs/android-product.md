@@ -136,7 +136,7 @@ user/csrf/expiresAt，**没有 `hasApiKey`**（只有 `/auth/me` 的 `meResponse
 所以 `SessionManager.login` 登录成功后会再打一次 `/auth/me`：既拿准确状态，也顺手证明
 cookie 真的进了 CookieJar。
 
-JVM 单测 269 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+JVM 单测 270 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
 CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
 「CSRF 失效自动重取」的**请求序列**，SSE 分帧与事件映射的宽松/严格边界
 （`ping` 与未知类型丢弃、工具块原样透传、提前 EOF 归为 `interrupted`），
@@ -379,6 +379,13 @@ JVM 侧覆盖参数/解析/错误归一、24 的转移、本机账号按 `user.i
 20–26 却全报未登录，旧文案还把它翻成「没有管理权限」，Owner 也被挡。现在数据目录里的固定
 会话文件在退出时不吊销（`auth.logout` 仍删，12h 过期仍拦）；20/21 的失败文案也区分
 「权限不足」与「管理面未登录或已过期」。
+
+**远程首次登录必失败一次（2026-12-01 修）**：以前 `loginRemote` 先 `sessions.login`（内含凭据落盘）
+再 `seed` 建档，而 `CredentialStore.save` 只更新**已存在**的账号——全新档案下这次保存是空操作，
+cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿名请求（服务端回「请先登录」），
+第二次登录才成功。现在 `SessionManager.login` 在 `me()` 成功后、凭据落盘**之前**回调调用方建档：
+既保持「先验证、再落档案」（密码错不留空账号），也保证落盘时账号已存在；
+`SessionManagerTest` 有对应回归（空档案一次登录即可恢复）。
 
 **P1.5 本机账号身份（2026-11-30）**：
 

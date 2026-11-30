@@ -51,6 +51,18 @@ class SessionManager(
         accountId: String,
         username: String,
         password: String,
+        /**
+         * 认证成功之后、凭据落盘之前调用，给调用方一个「把账号写进档案」的机会。
+         *
+         * 远程服务器第一次登录时，档案里还没有这个账号；而 [CredentialStore.save]
+         * 只更新**已存在**的账号，不先建档这次保存会静默变成空操作——cookie 只留在内存里，
+         * 下一个请求（`openStore` 的 `GET /settings`）就成了匿名请求，服务端回「请先登录」。
+         * 真机上表现为「全新档案第一次连远程必失败一次，重试就好」。
+         *
+         * 放在 `me()` 之后而不是登录之前，是为了保持既有的「先验证、再落档案」：
+         * 密码输错不会在档案里留下一条空账号。
+         */
+        onAuthenticated: (Session) -> Unit = {},
     ): Session {
         val jar = jarFor(profileId, accountId)
         val api = ApiClient(target, http, jar, json)
@@ -60,6 +72,7 @@ class SessionManager(
             code = "unauthorized",
             message = "登录成功但会话立刻失效（cookie 没有存进 CookieJar）",
         )
+        onAuthenticated(session)
         credentials.save(profileId, accountId, jar.snapshot(), session.expiresAt)
         return session
     }
