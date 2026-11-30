@@ -2,15 +2,16 @@
 
 > 本文钉死 Android 端「内容怎么画」。产品形态与通道分工见 `docs/android-product.md`，
 > 本地控制面见 `docs/ipc.md`。
-> 当前状态：**第 2 步（Markdown 正文排版）已真机走通；第 3–5 步未做**。
+> 当前状态：**第 2 步（Markdown 正文排版）与第 3 步（代码高亮）都已真机走通；第 4–5 步未做**。
 > 数据侧已就绪：`stream/`（SSE 分帧与事件映射）、`reply/`（增量归并、收尾、续写资格）、
 > `state/`（发送/停止/重新生成）、`model/`（消息、块、引用、附件）。
 > 界面侧 11/37 已有聊天正文（`ui/screens/chat/`，2026-12-01 真机走通），
 > 正文由 `render/` 用 commonmark-java 0.24 解析 + 自写 AST 遍历、HaliLib `1.0.0-alpha03`
-> 排版（2026-12-01 真机走通）。**版本钉死的理由**：alpha03 是 Kotlin 2.0.21 编译的，
-> alpha04 起改用 Kotlin 2.3，接不进本项目；commonmark 0.24 是 `SourceSpan.inputIndex`
-> 的最低版本（抽原文要用）。代码高亮、JLaTeXMath、Mermaid 与相机资源**还没进 catalog**。
-> 从 §11 第 3 步继续。
+> 排版（2026-12-01 真机走通），代码块由 Prism4j 分词 + 自绘外壳（语言角标/复制/主题配色）。
+> **版本钉死的理由**：alpha03 是 Kotlin 2.0.21 编译的，alpha04 起改用 Kotlin 2.3，接不进本项目；
+> commonmark 0.24 是 `SourceSpan.inputIndex` 的最低版本（抽原文要用）；Prism4j 用
+> `app.nekogram:prism4j:2.1.1`（为什么不选原版与 `dev.snipme:highlights` 见 §4 决定 6）。
+> JLaTeXMath、Mermaid 与相机资源**还没进 catalog**。从 §11 第 4 步继续。
 
 ## 1. 一句话
 
@@ -59,8 +60,16 @@
    保留「必要时薄 fork」的权力，但不把 fork 当默认。
 4. **数学：JLaTeXMath + 失败枚举 + 源码降级。** 见 §6。
 5. **Mermaid：隐藏 WebView 出 PNG。** 见 §7。
-6. **代码高亮：用库**（Prism4j 或 `dev.snipme:highlights`，实现前二选一），
-   白名单 + 懒加载 + 未知语言纯文本。不自建二进制语法表。
+6. **代码高亮：Prism4j（`app.nekogram:prism4j:2.1.1`），白名单 + 未知语言纯文本。**
+   原计划是「Prism4j 或 `dev.snipme:highlights` 二选一」：`highlights` 只有 18 种语言、
+   颜色只分 6 类、没有 HTML/CSS/JSON/YAML/SQL，且 KMP 没有 Android 构件；原版
+   `io.noties:prism4j` 只有解析器，语法要用 kapt 生成器生成（生成器依赖
+   google-java-format 1.6，在 JDK 21 下跑不起来）。Nekogram 作者的维护分支把 31 种语法与
+   `DefaultGrammarLocator` 一起编进了 jar（Apache-2.0，纯 Java 8，无额外依赖），
+   token 类型与 Web 的 Prism 同构，配色能照 `highlight.css` 直接搬。
+   代价：第三方维护分支、语法版本比 Web 的 Prism 1.30 旧；**缺 TypeScript/Rust/Ruby/PHP/
+   TOML/Docker/GraphQL/Mermaid 等语法**，这些按纯文本显示。语言别名（`sh`/`py`/`md`…）
+   与大小写不敏感在 `CodeHighlighter` 里补，差异记进 §8。不自建二进制语法表。
 7. **流式：纯文本预览 + 定稿切换。** 见 §5。
 
 ## 5. 流式协议
@@ -167,6 +176,9 @@ Android 渲染器必须复刻 Web 端的既有行为，包括它的「怪癖」�
 | Markdown 图片 | 渲染成指向图片地址的链接文字，不内嵌 |
 | CJK 粗体 | `**注意。**后面接着写` 必须闭合（CommonMark 默认闭合不了，需自行处理；`src/` 目前也缺这条） |
 | 裸 URL 自动链接 | `https://…` 会自动成链接；`www.…` 不会（commonmark 的 autolink 扩展不识别，Web 的 GFM 会）。已知差异 |
+| 代码块高亮 | 只高亮 Prism4j 有语法包的语言（31 种 + 别名）；语言名**大小写不敏感**（Web 区分大小写，主动放宽）；未知语言按纯文本。Web 白名单里的 TypeScript/Rust/Ruby/PHP/TOML/Docker/GraphQL 等 Android 端没有语法包，按纯文本 |
+| 代码块外壳 | 语言角标显示围栏原文（`infostring`，可能为空），右侧「复制 / 已复制」；背景、圆角、字号照 `src/app/theme.css` 的 `markdown-code-block`，配色照 `highlight.css` 的 One Light / Night Owl |
+| token 配色 | 按 Web 的两张主题表映射；个别嵌套 CSS 规则（如 `.token.string .token.url-link`）与 Markdown 专属规则未逐条复刻，未知 token 继承外层或正文色 |
 
 验收方式：**先用真机对照 + 这张行为表**。共享 golden 语料（Markdown 输入 + 期望结构）
 **暂缓**——先写测试容易为了迎合测试改动实现，等文档稳定、渲染器成型后再补；
@@ -196,6 +208,9 @@ Android 渲染器必须复刻 Web 端的既有行为，包括它的「怪癖」�
 5. **体积**：mermaid.js 打包约 2.6MB（参照 Android 端），JLaTeXMath 字体是否全量需要称重。
 6. **两套实现会分叉**：golden 语料延后，意味着网页端与 Android 端的行为差异只能靠人眼发现。
    改 `src/services/markdown/` 或 `src/components/markdown/` 时要顺手在真机上对一次。
+7. **代码高亮依赖的是第三方维护分支**（`app.nekogram:prism4j:2.1.1`，2023 年后无更新）。
+   语法包比 Web 的 Prism 1.30 旧，个别 token 分类可能不同、少数语言缺失；JVM 单测只能钉住
+   「区间铺满原文」这类结构问题，颜色与观感差异要靠真机对照。换库之前先看 §4 决定 6。
 
 ## 11. 实现顺序（只定形状，不排期）
 
@@ -206,6 +221,9 @@ Android 渲染器必须复刻 Web 端的既有行为，包括它的「怪癖」�
    —— **2026-12-01 已落地并真机走通**（`render/`：commonmark 0.24 + 自写遍历 +
    HaliLib alpha03；18 条行为对齐单测与 5 条引用编号单测）
 3. 代码高亮
+   —— **2026-12-01 已落地并真机走通**（`render/CodeHighlight.kt` 分词 +
+   `render/CodeBlockView.kt` 自绘代码块；7 条 JVM 单测钉住「区间铺满原文、别名、未知语言纯文本」；
+   真机验过多语言高亮、语言角标、复制、深浅色跟随、未知语言纯文本）
 4. 数学（JLaTeXMath）与失败降级
 5. Mermaid 离屏管线
 6. 流式呈现（淡入、保底高度、平滑滚动、防抖）

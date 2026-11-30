@@ -6,8 +6,15 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+
+/**
+ * 当前是否深色。`MaterialTheme.colorScheme` 分不出明暗，而正文代码块这类
+ * 「不跟 Material 配色、照 Web 主题表」的地方需要这个判断。
+ */
+val LocalDarkTheme = staticCompositionLocalOf { false }
 
 /**
  * 3a-1 的主题：配色仍是 Material 3 默认，但**外观与字号听服务端偏好**。
@@ -35,6 +42,7 @@ fun DeepseekTheme(
     val base = LocalDensity.current
     CompositionLocalProvider(
         LocalDensity provides Density(base.density, base.fontScale * fontScale),
+        LocalDarkTheme provides dark,
     ) {
         MaterialTheme(
             colorScheme = if (dark) darkColorScheme() else lightColorScheme(),

@@ -22,6 +22,12 @@ commonmark = "0.24.0"
 # HaliLib（compose-richtext）只提供 RichTextString / FormattedList / Table 这些原语，
 # 不吃它的整套渲染器。**必须是 alpha03**：alpha04 起改用 Kotlin 2.3 编译，接不进本项目。
 hali-richtext = "1.0.0-alpha03"
+# 代码块高亮：Prism4j 是 Prism.js 的 Java 移植，token 类型与 Web 端 Prism 一致，
+# 配色可以照 `src/components/markdown/highlight.css` 直接搬。
+# **用 Nekogram 作者的维护分支**：原版 io.noties:prism4j 只有解析器、语法要自己生成
+# （需要 kapt + 生成器，且生成器依赖 JDK 21 下跑不起来的 google-java-format）；
+# 这个分支把 31 种常用语法与 DefaultGrammarLocator 一起编进了 jar，纯 Java 8，无额外依赖。
+prism4j = "2.1.1"
 
 [libraries]
 androidx-activity-ktx = { module = "androidx.activity:activity-ktx", version.ref = "androidx-activity" }
@@ -49,6 +55,7 @@ commonmark-ext-autolink = { module = "org.commonmark:commonmark-ext-autolink", v
 commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
 hali-richtext-ui = { module = "com.halilibo.compose-richtext:richtext-ui", version.ref = "hali-richtext" }
 hali-richtext-ui-material3 = { module = "com.halilibo.compose-richtext:richtext-ui-material3", version.ref = "hali-richtext" }
+prism4j = { module = "app.nekogram:prism4j", version.ref = "prism4j" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 

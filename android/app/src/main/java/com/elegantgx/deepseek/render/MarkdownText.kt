@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.halilibo.richtext.ui.BlockQuote
-import com.halilibo.richtext.ui.CodeBlock
 import com.halilibo.richtext.ui.FormattedList
 import com.halilibo.richtext.ui.Heading
 import com.halilibo.richtext.ui.HorizontalRule
@@ -22,12 +21,13 @@ import com.halilibo.richtext.ui.string.withFormat
 /**
  * 正文 Markdown 的 Compose 渲染入口。
  *
- * 只用 HaliLib 的排版原语（RichTextString / Heading / FormattedList / Table / CodeBlock），
+ * 只用 HaliLib 的排版原语（RichTextString / Heading / FormattedList / Table），
  * **AST 遍历与块分派是自己写的**（[MarkdownParser]）：这样加自定义节点、按块给稳定 key、
- * 以后换渲染实现（代码高亮、数学）都不用改库源码，也不需要 fork。
+ * 以后换渲染实现（数学、Mermaid）都不用改库源码，也不需要 fork。代码块是高亮过的
+ * [CodeBlockView]，没有用 HaliLib 的 CodeBlock（它只收纯文本、没法上色）。
  *
- * 这一轮按 `docs/android-render.md` §11 第 2 步：段落/标题/列表/引用/表格/代码块的纯文本排版，
- * 不做代码高亮、公式、Mermaid（第 3–5 步）。
+ * 这一轮按 `docs/android-render.md` §11：第 2 步的段落/标题/列表/引用/表格排版，
+ * 第 3 步的代码块高亮（[CodeBlockView]）已经接上；公式、Mermaid 是第 4–5 步。
  */
 @Composable
 fun MarkdownText(
@@ -58,7 +58,8 @@ private fun RichTextScope.RenderBlock(block: MdBlock) {
         is MdBlock.Heading -> Heading(level = (block.level - 1).coerceAtLeast(0)) {
             RichTextStringText(block.inlines.toRichTextString())
         }
-        is MdBlock.CodeBlock -> CodeBlock(text = block.code)
+        // 代码块自带背景、语言角标与复制按钮，不复用 HaliLib 的 CodeBlock（它只收纯文本）。
+        is MdBlock.CodeBlock -> CodeBlockView(code = block.code, language = block.language)
         is MdBlock.BlockQuote -> BlockQuote {
             block.blocks.forEach { RenderBlock(it) }
         }

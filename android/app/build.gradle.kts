@@ -106,6 +106,8 @@ dependencies {
     implementation(libs.commonmark.ext.task.list.items)
     implementation(libs.hali.richtext.ui)
     implementation(libs.hali.richtext.ui.material3)
+    // 代码块语法高亮（第 3 步）：Prism4j 分支自带语法与 GrammarLocator，见 version catalog。
+    implementation(libs.prism4j)
 
     // JVM 单测只跑纯逻辑（档案序列化、SSE 解析这类），不碰 Android 框架，也不需要设备。
     testImplementation(libs.junit)

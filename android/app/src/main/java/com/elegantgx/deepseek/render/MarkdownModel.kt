@@ -18,7 +18,7 @@ sealed interface MdBlock {
     /** 标题；[level] 是 Markdown 的 1–6 级（HaliLib 用 0 起算，渲染时减一）。 */
     data class Heading(val level: Int, val inlines: List<MdInline>) : MdBlock
 
-    /** 代码块。语言只留给后续的高亮步骤，这一轮按纯文本画。 */
+    /** 代码块。[language] 是围栏里写的语言名（原样，可能为 null），高亮按它查 [CodeHighlighter]。 */
     data class CodeBlock(val code: String, val language: String?) : MdBlock
 
     data class BlockQuote(val blocks: List<MdBlock>) : MdBlock

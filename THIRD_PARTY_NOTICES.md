@@ -24,3 +24,13 @@
 - Copyright 2014 The DM Sans Project Authors。
 - 以 [SIL Open Font License 1.1](https://openfontlicense.org/) 发布；许可证全文见 `src/assets/fonts/OFL.txt`，构建后也会复制为 `DMSans-OFL.txt`。
 - 官方 DeepSeek 字标是定制字形，不能公开使用；这里用官方界面字体 DM Sans 做近似，并把首字母改为大写 `D`。
+
+## Prism4j / Prism.js
+
+Android 客户端的代码块语法高亮用 [Prism4j](https://github.com/noties/Prism4j)（Prism.js 的 Java 移植）。
+依赖的是 Telegram 客户端 Nekogram 作者的维护分支 [`app.nekogram:prism4j`](https://github.com/tehcneko/prism4j)：
+原版只有解析器，这个分支把 31 种语法包与 `DefaultGrammarLocator` 一起发布到 Maven Central。
+
+- Prism4j 由 Dimitry Ivanov 以 [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) 发布；该分支同样声明 Apache-2.0。
+- 语法定义移植自 [Prism.js](https://github.com/PrismJS/prism)（MIT）。
+- 语法版本比 Web 端用的 Prism 1.30 旧，两端 token 分类允许有差异，见 `docs/android-render.md` §8。
