@@ -85,7 +85,7 @@ fun effects(state: UiState, event: UiEvent): List<Effect> = when (val route = st
             if (route.current is Server.Remote) Effect.CloseSession else null,
             Effect.StartIpc,
         )
-        // 选远程就离开本机：不停 serve，切走之后它还占着数据库锁。
+        // 选远程就离开本机：CloseLocal 会停 serve、关 ipc 再关连接。
         UiEvent.PickRemote -> listOf(Effect.CloseLocal)
         else -> emptyList()
     }

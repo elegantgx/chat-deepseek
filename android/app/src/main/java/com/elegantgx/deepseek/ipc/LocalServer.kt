@@ -87,10 +87,22 @@ class LocalServer @Inject constructor(
         //
         // 放在这里而不是某个界面里，是因为它是「壳对后端」的职责：config.json 会被卸载重装、
         // 清理数据重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 都重钉一次，代价是一次空转 RPC。
-        runCatching { rpcResult(fresh.call("config.set", JSONObject().put("listen", EPHEMERAL_LISTEN))) }
+        pinEphemeralListen(fresh)
+        return fresh
+    }
+
+    /**
+     * 把 `config.listen` 重钉成 `127.0.0.1:0`。
+     *
+     * 恢复备份后要再调一次：备份里的 `config.json` 可能带着旧的固定端口（比如 8090），
+     * 直接起 serve 会和别的程序抢端口，也破坏「本机只监听回环、端口由内核分配」这条约束。
+     * 没有活着的 ipc 时什么都不做——下次 [connect] 会钉。
+     */
+    fun pinEphemeralListen(ipc: IpcClient? = peek()) {
+        val target = ipc ?: return
+        runCatching { rpcResult(target.call("config.set", JSONObject().put("listen", EPHEMERAL_LISTEN))) }
             .onSuccess { onNotice?.invoke("listen 钉为 $EPHEMERAL_LISTEN（端口由内核分配）") }
             .onFailure { error -> onNotice?.invoke("钉 listen 失败：${error.message}") }
-        return fresh
     }
 
     private companion object {

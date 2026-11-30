@@ -149,6 +149,10 @@ fun ServerStoppedScreen(
         Text("服务停着，数据都还在。启动后就能继续聊天。", style = MaterialTheme.typography.bodyMedium)
         FactsColumn(serverFacts(info))
         WideButton("启动服务", ui) { onEvent(UiEvent.StartService) }
+        // 09/10 上的三个本机管理入口：出口表里有，界面不能缺，否则 20–26 点不进去。
+        WideOutlinedButton("本机账户", ui) { onEvent(UiEvent.OpenServerAccounts) }
+        WideOutlinedButton("本机备份", ui) { onEvent(UiEvent.OpenBackups) }
+        WideOutlinedButton("主机参数", ui) { onEvent(UiEvent.OpenHost) }
         WideOutlinedButton("切换或添加服务器", ui) { onEvent(UiEvent.OpenPicker) }
     }
 }
@@ -163,6 +167,10 @@ fun ServerLocalScreen(
         FactsColumn(serverFacts(info))
         WideButton("重启", ui) { onEvent(UiEvent.RestartService) }
         WideOutlinedButton("停止服务", ui) { onEvent(UiEvent.StopService) }
+        // 09/10 上的三个本机管理入口：出口表里有，界面不能缺，否则 20–26 点不进去。
+        WideOutlinedButton("本机账户", ui) { onEvent(UiEvent.OpenServerAccounts) }
+        WideOutlinedButton("本机备份", ui) { onEvent(UiEvent.OpenBackups) }
+        WideOutlinedButton("主机参数", ui) { onEvent(UiEvent.OpenHost) }
         WideOutlinedButton("切换或添加服务器", ui) { onEvent(UiEvent.OpenPicker) }
     }
 }

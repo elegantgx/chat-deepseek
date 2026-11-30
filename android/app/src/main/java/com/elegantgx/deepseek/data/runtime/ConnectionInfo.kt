@@ -17,10 +17,16 @@ data class ConnectionInfo(
     /** 显示用：本机或远程主机名。 */
     val serverLabel: String = "",
     val username: String = "",
+    /** HTTP 数据面账户的组；本机管理面只允许 Admin/Owner。 */
+    val groups: List<String> = emptyList(),
     val hasApiKey: Boolean = false,
     val settings: GenerationSettings = GenerationSettings(),
     /** 当前连接的目标；没连上为 null。 */
     val target: ServerTarget? = null,
     val profileId: String? = null,
     val accountId: String? = null,
-)
+) {
+    /** 账户管理（20/21）要求 ipc 管理面登录，而只有 Admin/Owner 能登录管理面。 */
+    val canManageAccounts: Boolean
+        get() = groups.any { it.equals("Owner", ignoreCase = true) || it.equals("Admin", ignoreCase = true) }
+}

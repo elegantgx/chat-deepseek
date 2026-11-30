@@ -1,6 +1,8 @@
 package com.elegantgx.deepseek.di
 
 import android.content.Context
+import com.elegantgx.deepseek.data.admin.AdminApi
+import com.elegantgx.deepseek.data.admin.IpcAdminApi
 import com.elegantgx.deepseek.data.auth.CredentialStore
 import com.elegantgx.deepseek.data.auth.SessionManager
 import com.elegantgx.deepseek.data.connection.ConnectionPort
@@ -136,6 +138,10 @@ object AppModule {
 
     @Provides
     fun localTargetResolver(local: LocalServer): LocalTargetResolver = LocalTargetResolver(local)
+
+    /** 管理面 RPC 的接口实现；抽接口是为了让 `LocalAdmin` 的参数与错误分支能在 JVM 上测。 */
+    @Provides
+    fun adminApi(local: LocalServer): AdminApi = IpcAdminApi(local)
 
     /**
      * 状态机只认这个接口。绑成 [ChatRuntime] 的同一个单例，是为了让执行器那层能在 JVM 测试里

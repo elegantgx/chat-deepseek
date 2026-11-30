@@ -5,11 +5,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.elegantgx.deepseek.data.admin.LocalAdmin
 import com.elegantgx.deepseek.data.connection.ConnectionController
 import com.elegantgx.deepseek.data.connection.Route
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.ui.screens.AccountCreateScreen
+import com.elegantgx.deepseek.ui.screens.BackupDeleteConfirmScreen
+import com.elegantgx.deepseek.ui.screens.BackupDetailScreen
+import com.elegantgx.deepseek.ui.screens.BackupRestoreConfirmScreen
 import com.elegantgx.deepseek.ui.screens.ChatScreen
 import com.elegantgx.deepseek.ui.screens.DrawerScreen
 import com.elegantgx.deepseek.ui.screens.HealthzOkScreen
@@ -22,7 +26,11 @@ import com.elegantgx.deepseek.ui.screens.RemoteDetailScreen
 import com.elegantgx.deepseek.ui.screens.RemoteFailedScreen
 import com.elegantgx.deepseek.ui.screens.RemoteLoginScreen
 import com.elegantgx.deepseek.ui.screens.RemoteOfflineScreen
+import com.elegantgx.deepseek.ui.screens.ServerAccountsAddScreen
+import com.elegantgx.deepseek.ui.screens.ServerAccountsScreen
+import com.elegantgx.deepseek.ui.screens.ServerBackupsScreen
 import com.elegantgx.deepseek.ui.screens.ServerFailedScreen
+import com.elegantgx.deepseek.ui.screens.ServerHostScreen
 import com.elegantgx.deepseek.ui.screens.ServerLocalScreen
 import com.elegantgx.deepseek.ui.screens.ServerPreparingScreen
 import com.elegantgx.deepseek.ui.screens.ServerReadyScreen
@@ -41,7 +49,7 @@ import com.elegantgx.deepseek.ui.screens.TodoScreen
  * 这是故意的——默认分支恰恰是「新屏悄悄走进了上一屏的界面」的入口。
  */
 @Composable
-fun AppRoot(controller: ConnectionController, runtime: ChatRuntime) {
+fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: LocalAdmin) {
     val ui by controller.state.collectAsStateWithLifecycle()
     val info by runtime.info.collectAsStateWithLifecycle()
     val chat by runtime.chatState.collectAsStateWithLifecycle()
@@ -105,12 +113,19 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime) {
             onLogout = { controller.send(UiEvent.Logout) },
         )
 
+        // ---------- 20–26 本机管理 ----------
+        Route.ServerAccounts -> ServerAccountsScreen(ui, info, admin, send)
+        Route.ServerAccountsAdd -> ServerAccountsAddScreen(ui, info, admin, send)
+        Route.ServerBackups -> ServerBackupsScreen(ui, admin, send)
+        Route.BackupDetail -> BackupDetailScreen(ui, admin, send)
+        Route.BackupRestoreConfirm -> BackupRestoreConfirmScreen(ui, admin, runtime, send)
+        Route.BackupDeleteConfirm -> BackupDeleteConfirmScreen(ui, admin, send)
+        Route.ServerHost -> ServerHostScreen(ui, admin, send)
+
         // ---------- 47 ----------
         is Route.LogoutConfirm -> LogoutDialog(ui, send)
 
-        // ---------- 还没接的（20–36、38–43） ----------
-        Route.ServerAccounts, Route.ServerAccountsAdd, Route.ServerBackups, Route.BackupDetail,
-        Route.BackupRestoreConfirm, Route.BackupDeleteConfirm, Route.ServerHost,
+        // ---------- 还没接的（27–36、38–43） ----------
         is Route.AccountManage, is Route.AccountUsername, is Route.AccountPassword,
         is Route.DataManage, is Route.DataApiKey, is Route.DataDeleteConfirm, is Route.DataImportConfirm,
         is Route.FontSize, is Route.AppearanceDialog, is Route.LanguageDialog, is Route.License,

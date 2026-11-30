@@ -93,6 +93,15 @@ sealed interface UiEvent {
     data object CancelDialog : UiEvent
     data object ConfirmDialog : UiEvent
 
+    /**
+     * 24 的「恢复并重启」失败。
+     *
+     * [serviceRunning] 是执行器回报的现场：服务还在就跑，留在 24 贴红字；已经停了就落 09，
+     * 否则 24 会显示「运行中」而实际没服务。消息来自 ipc 的 detail（例如归档损坏），
+     * 不在状态机里另编一句。
+     */
+    data class BackupRestoreFailed(val message: String, val serviceRunning: Boolean) : UiEvent
+
     // ---------- 11 / 12 / 13 / 37 ----------
     data object OpenDrawer : UiEvent
     data object CloseDrawer : UiEvent

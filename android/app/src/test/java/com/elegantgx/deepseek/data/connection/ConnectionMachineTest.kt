@@ -174,7 +174,11 @@ class ConnectionMachineTest {
             assertTrue(it.stack.isEmpty())
         }
         // 服务起来了但数据面没有登录态：去 46 补一次登录，不能假装连上了。
-        edge(s, UiEvent.ServeNeedLogin, Route.LocalLogin)
+        // 底下的 09 必须换成 10：serve 已经在跑，从 46 返回不能落回「服务已停止」。
+        edge(s, UiEvent.ServeNeedLogin, Route.LocalLogin) {
+            assertEquals(true, it.localRunning)
+            assertEquals(listOf<Route>(Route.ChatWelcome(Server.Local), Route.ServerLocal), it.stack)
+        }
         edge(s, UiEvent.ServeFailed) {
             assertEquals(Busy.None, it.busy)
             assertNotNull(it.error)
@@ -193,7 +197,10 @@ class ConnectionMachineTest {
             assertEquals(true, it.localRunning)
         }
         edge(s, UiEvent.ServeStopped, Route.ServerStopped) { assertEquals(false, it.localRunning) }
-        edge(s, UiEvent.ServeNeedLogin, Route.LocalLogin)
+        edge(s, UiEvent.ServeNeedLogin, Route.LocalLogin) {
+            assertEquals(true, it.localRunning)
+            assertEquals(listOf<Route>(Route.ChatWelcome(Server.Local), Route.ServerLocal), it.stack)
+        }
         edge(s, UiEvent.ServeFailed) { assertNotNull(it.error) }
         edge(s, UiEvent.OpenServerAccounts, Route.ServerAccounts)
         edge(s, UiEvent.OpenBackups, Route.ServerBackups)
@@ -374,12 +381,28 @@ class ConnectionMachineTest {
         edge(s, UiEvent.DeleteBackup, Route.BackupDeleteConfirm)
         edge(s, UiEvent.Back, Route.ServerBackups)
 
-        s = UiState(route = Route.BackupRestoreConfirm, stack = listOf(Route.ServerLocal, Route.BackupDetail), backupId = "b1")
+        s = UiState(route = Route.BackupRestoreConfirm, stack = listOf(Route.ServerLocal, Route.BackupDetail), backupId = "b1", localRunning = true)
         edge(s, UiEvent.CancelDialog, Route.BackupDetail)
         edge(s, UiEvent.Back, Route.BackupDetail)
         edge(s, UiEvent.ConfirmDialog, Route.ServerLocal) {
             assertEquals(true, it.localRunning)
             assertNull(it.backupId)
+        }
+        // 恢复成功但会话被换掉：服务在跑，去 46 重新登录，而不是停在 10 假装能聊。
+        // 恢复后旧来路（22/23/24）都是过期现场，栈收成 [10]，返回不会回到旧备份页。
+        edge(s, UiEvent.ServeNeedLogin, Route.LocalLogin) {
+            assertEquals(true, it.localRunning)
+            assertEquals(listOf<Route>(Route.ServerLocal), it.stack)
+        }
+        // 恢复失败且服务还在：留在 24 贴 ipc 的原话，现场没丢。
+        edge(s, UiEvent.BackupRestoreFailed("归档损坏", serviceRunning = true), Route.BackupRestoreConfirm) {
+            assertEquals("归档损坏", it.error)
+            assertEquals(true, it.localRunning)
+        }
+        // 恢复失败且服务已经停了：落 09，别让 24 显示「运行中」。
+        edge(s, UiEvent.BackupRestoreFailed("归档损坏", serviceRunning = false), Route.ServerStopped) {
+            assertEquals("归档损坏", it.error)
+            assertEquals(false, it.localRunning)
         }
 
         s = UiState(route = Route.BackupDeleteConfirm, stack = listOf(Route.ServerLocal, Route.BackupDetail), backupId = "b1")
@@ -682,6 +705,7 @@ class ConnectionMachineTest {
             UiEvent.StopService, UiEvent.OpenServerAccounts, UiEvent.OpenBackups, UiEvent.OpenHost,
             UiEvent.SaveHost, UiEvent.AddAccount, UiEvent.CreateLocalAccount, UiEvent.OpenBackup("x"),
             UiEvent.RestoreBackup, UiEvent.DeleteBackup, UiEvent.CancelDialog, UiEvent.ConfirmDialog,
+            UiEvent.BackupRestoreFailed("x", serviceRunning = true),
             UiEvent.OpenDrawer, UiEvent.CloseDrawer, UiEvent.OpenSession, UiEvent.NewChat,
             UiEvent.OpenSettings, UiEvent.OpenServerDetail, UiEvent.OpenAccountManage,
             UiEvent.OpenDataManage, UiEvent.OpenLanguage, UiEvent.OpenAppearance, UiEvent.OpenFontSize,

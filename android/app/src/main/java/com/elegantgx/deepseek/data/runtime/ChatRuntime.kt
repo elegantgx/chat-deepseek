@@ -1,5 +1,8 @@
 package com.elegantgx.deepseek.data.runtime
 
+import com.elegantgx.deepseek.data.admin.AdminResult
+import com.elegantgx.deepseek.data.admin.LocalAdmin
+import com.elegantgx.deepseek.data.admin.RestoreOutcome
 import com.elegantgx.deepseek.data.auth.SessionManager
 import com.elegantgx.deepseek.data.chat.ChatRepository
 import com.elegantgx.deepseek.data.connection.BootOutcome
@@ -81,6 +84,7 @@ class ChatRuntime @Inject constructor(
     @StagingDir private val stagingFiles: LocalFiles,
     /** 诊断日志落盘位置；写失败不影响任何流程（排查手段不该成为失败原因）。 */
     @ClientLog private val logFile: File,
+    private val admin: LocalAdmin,
 ) : ConnectionPort {
 
     /** 常驻作用域：只跑 `chatState` 的转发，连接怎么重置都不该把它一起杀掉。 */
@@ -243,6 +247,50 @@ class ChatRuntime @Inject constructor(
 
     override suspend fun restartServe(): ServeEntry = withContext(Dispatchers.IO) {
         enterLocal(restart = true)
+    }
+
+    /**
+     * 24 屏的「恢复并重启」：停 serve → 用备份替换数据目录 → 重钉 `:0` → 重新起 serve。
+     *
+     * 为什么恢复不能只调一次 `backup.restore`：那条 RPC 要求服务停着，而「恢复并重启」
+     * 结束时服务又该是跑着的。中间还必须在起服务前把 `listen` 重钉成 `:0`——备份里的
+     * `config.json` 可能是旧的固定端口，直接起会和别的程序抢，也违背本机只监听回环的约束。
+     *
+     * 失败时按「服务还在不在跑」分流：还在跑就保留现场（24 贴红字），已经停了就关掉旧 store，
+     * 由界面落 09。不能让 24 显示「运行中」而服务其实已经倒了。
+     */
+    suspend fun restoreBackupAndRestart(file: String): RestoreOutcome = withContext(Dispatchers.IO) {
+        log("restore：$file")
+        val ipc = runCatching { local.client() }.getOrNull()
+        try {
+            // 先停服务再恢复；不在这里 closeCurrent，失败且服务没停时旧 store 还能用。
+            stopServeQuietly()
+            when (val restored = admin.restoreBackup(file)) {
+                is AdminResult.Failed -> {
+                    val running = ipc?.let { serviceRunning(it) } ?: false
+                    if (!running) closeCurrent()
+                    log("✗ 恢复备份：${restored.message}（serve 在跑=$running）")
+                    RestoreOutcome.Failed(restored.message, running)
+                }
+                is AdminResult.Ok -> {
+                    closeCurrent()
+                    local.pinEphemeralListen()
+                    when (enterLocal(restart = false)) {
+                        ServeEntry.Started -> RestoreOutcome.Started
+                        ServeEntry.NeedLogin -> RestoreOutcome.NeedLogin
+                        ServeEntry.Failed -> RestoreOutcome.Failed("备份已恢复，但服务没起来。", false)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // 界面直接调这个方法，异常不能漏出去打死协程（表现为闪退）。
+            val running = ipc?.let { runCatching { serviceRunning(it) }.getOrDefault(false) } ?: false
+            if (!running) closeCurrent()
+            log("✗ 恢复备份异常：${explain(e)}（serve 在跑=$running）")
+            RestoreOutcome.Failed(explain(e), running)
+        }
     }
 
     override suspend fun stopServe(): Boolean = withContext(Dispatchers.IO) {
@@ -603,6 +651,7 @@ class ChatRuntime @Inject constructor(
         _info.value = ConnectionInfo(
             serverLabel = label,
             username = session.user.username,
+            groups = session.user.groups,
             hasApiKey = session.hasApiKey,
             settings = settings,
             target = target,

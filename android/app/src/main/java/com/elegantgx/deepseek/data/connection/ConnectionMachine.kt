@@ -187,7 +187,12 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         // 否则在聊天里按一次返回就弹回选服务器，和 11 是根的说法对不上。
         UiEvent.ServeStarted -> state.rooted(Route.ChatWelcome(Server.Local)).copy(localRunning = true)
         UiEvent.ServeFailed -> state.copy(busy = Busy.None, error = "服务没起来，检查存储空间后重试。")
-        UiEvent.ServeNeedLogin -> state.push(Route.LocalLogin)
+        // ServeNeedLogin 只在 serve 已经起来后发出：底下这一屏应变成 10，而不是继续显示 09。
+        // 否则用户从 46 按返回会落回「服务已停止」，服务其实在跑——这就是真机上看到的
+        // 「薛定谔的服务」。
+        UiEvent.ServeNeedLogin -> state.swap(Route.ServerLocal)
+            .copy(localRunning = true)
+            .push(Route.LocalLogin)
         UiEvent.OpenServerAccounts -> state.push(Route.ServerAccounts)
         UiEvent.OpenBackups -> state.push(Route.ServerBackups)
         UiEvent.OpenHost -> state.push(Route.ServerHost)
@@ -203,7 +208,7 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         UiEvent.ServeStarted -> state.copy(busy = Busy.None, localRunning = true)
         UiEvent.ServeStopped -> state.swap(Route.ServerStopped).copy(localRunning = false)
         UiEvent.ServeFailed -> state.copy(busy = Busy.None, error = "服务没起来，检查存储空间后重试。")
-        UiEvent.ServeNeedLogin -> state.push(Route.LocalLogin)
+        UiEvent.ServeNeedLogin -> state.push(Route.LocalLogin).copy(localRunning = true)
         UiEvent.OpenServerAccounts -> state.push(Route.ServerAccounts)
         UiEvent.OpenBackups -> state.push(Route.ServerBackups)
         UiEvent.OpenHost -> state.push(Route.ServerHost)
@@ -360,6 +365,18 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         UiEvent.Back -> state.back()
         // 服务被重启，落回运行中。
         UiEvent.ConfirmDialog -> state.swap(Route.ServerLocal).copy(localRunning = true, backupId = null)
+        // 恢复成功但磁盘上的 cookie 已经不认了：服务在跑，去 46 重新登录，别停在 10 假装能聊。
+        UiEvent.ServeNeedLogin -> state.rooted(Route.ServerLocal)
+            .copy(localRunning = true)
+            .push(Route.LocalLogin)
+        // 恢复失败分两种现场：服务还在（例如 IPC 报「服务运行中，恢复已暂停」）就留在 24 贴字；
+        // 已经停了就落 09，让用户能看见「服务已停止」并手动启动。
+        is UiEvent.BackupRestoreFailed ->
+            if (event.serviceRunning) {
+                state.copy(error = event.message)
+            } else {
+                state.swap(Route.ServerStopped).copy(localRunning = false, error = event.message)
+            }
         else -> state
     }
 
