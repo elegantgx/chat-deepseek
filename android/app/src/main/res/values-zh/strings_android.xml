@@ -31,6 +31,7 @@
     <string name="android_attachment" formatted="false">"附件"</string>
     <string name="android_attachment_prefix" formatted="false">"附件：{name}"</string>
     <string name="android_attachment_read_failed" formatted="false">"读取附件失败"</string>
+    <string name="android_auto_read" formatted="false">"自动朗诵"</string>
     <string name="android_back" formatted="false">"返回"</string>
     <string name="android_backup" formatted="false">"备份"</string>
     <string name="android_backup_dir" formatted="false">"备份目录：{dir}"</string>
@@ -194,6 +195,7 @@
     <string name="android_mic_granted" formatted="false">"麦克风已授权，按住说话开始录音"</string>
     <string name="android_mic_permission_needed" formatted="false">"需要麦克风权限才能语音输入"</string>
     <string name="android_mic_start_failed" formatted="false">"麦克风启动失败，请重试"</string>
+    <string name="android_mute" formatted="false">"静音"</string>
     <string name="android_network_failed" formatted="false">"连不上服务器，检查网络。"</string>
     <string name="android_new_backup" formatted="false">"新建备份"</string>
     <string name="android_new_password" formatted="false">"新密码"</string>

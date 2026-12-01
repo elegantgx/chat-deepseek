@@ -208,6 +208,10 @@ internal class MemoryFiles : LocalFiles {
     override suspend fun delete(id: String) {
         saved.remove(id)
     }
+
+    override suspend fun clear() {
+        saved.clear()
+    }
 }
 
 /** 默认开关的一次性快照；测试中途要改开关就直接传 `MutableStateFlow`。 */

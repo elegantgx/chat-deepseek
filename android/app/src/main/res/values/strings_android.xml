@@ -31,6 +31,7 @@
     <string name="android_attachment" formatted="false">"Attachment"</string>
     <string name="android_attachment_prefix" formatted="false">"Attachment: {name}"</string>
     <string name="android_attachment_read_failed" formatted="false">"Unable to read the attachment"</string>
+    <string name="android_auto_read" formatted="false">"Auto read-aloud"</string>
     <string name="android_back" formatted="false">"Back"</string>
     <string name="android_backup" formatted="false">"Backup"</string>
     <string name="android_backup_dir" formatted="false">"Backup directory: {dir}"</string>
@@ -194,6 +195,7 @@
     <string name="android_mic_granted" formatted="false">"Microphone granted. Hold to talk to record."</string>
     <string name="android_mic_permission_needed" formatted="false">"Microphone permission is required for voice input"</string>
     <string name="android_mic_start_failed" formatted="false">"Unable to start the microphone. Please try again."</string>
+    <string name="android_mute" formatted="false">"Mute"</string>
     <string name="android_network_failed" formatted="false">"Cannot reach the server. Check your network."</string>
     <string name="android_new_backup" formatted="false">"New backup"</string>
     <string name="android_new_password" formatted="false">"New password"</string>

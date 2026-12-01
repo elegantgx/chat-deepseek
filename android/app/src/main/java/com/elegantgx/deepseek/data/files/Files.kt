@@ -29,6 +29,12 @@ interface LocalFiles {
     suspend fun load(id: String): ByteArray?
 
     suspend fun delete(id: String)
+
+    /**
+     * 清空全部原件：历史被整库替换（导入/清空）后，旧会话一件都不剩，这些字节再没有归属。
+     * 失败当尽力而为，不该挡住替换本身。
+     */
+    suspend fun clear()
 }
 
 /**
@@ -60,6 +66,11 @@ class DirLocalFiles(private val dir: File) : LocalFiles {
 
     override suspend fun delete(id: String) {
         fileOf(id).delete()
+    }
+
+    /** 只删目录里的普通文件；目录本身留着，下一次 [save] 还要用。 */
+    override suspend fun clear() {
+        dir.listFiles()?.forEach { if (it.isFile) it.delete() }
     }
 
     private fun fileOf(id: String): File {

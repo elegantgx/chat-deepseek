@@ -128,6 +128,11 @@ fun ChatScreen(
     // 朗读器要用 AudioManager，所以 Context 必须先于它声明（录音器那段也复用它）。
     val context = LocalContext.current
 
+    // 顶栏「静音」= 全局自动朗诵开关。开关落设备本地 SharedPreferences（见 AutoReadPrefs），
+    // 换服务器/账号、Activity 重建都不复位；默认关，升级上来不会被突然念出声。
+    val autoReadPrefs = remember(context) { AutoReadPrefs(context) }
+    var autoRead by remember { mutableStateOf(autoReadPrefs.enabled) }
+
     // 朗读器跟页面同生共死：离开聊天页就停声、放掉 AudioTrack、归还音频焦点。
     // 焦点实现只在真机上用，JVM 测试里 ReadAloudPlayer 直接注入 fake。
     val readAloud = remember { ReadAloudPlayer(scope, audioFocus = AndroidAudioFocus(context)) }
@@ -183,6 +188,17 @@ fun ChatScreen(
         val text = replyPlainText(message)
         if (text.isNotEmpty()) {
             readAloud.toggle(message.id) { runtime.synthesizeSpeech(text) }
+        }
+    }
+
+    // 自动朗诵：只看当前可见分支；刚打开会话时的历史回答不重播（判定在 AutoReadTracker 里）。
+    // 开关关着也照常登记「已经见过」，这样打开开关后不会补念上一轮旧回答。
+    val autoReadTracker = remember(activeId) { AutoReadTracker() }
+    LaunchedEffect(activeId, session, autoRead) {
+        val messages = session?.visibleMessages ?: return@LaunchedEffect
+        val candidate = autoReadTracker.next(messages) ?: return@LaunchedEffect
+        if (autoRead) {
+            speak(candidate)
         }
     }
 
@@ -335,6 +351,26 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    // 静音/自动朗诵：切开关本身不改当前这条；从「开」切到「静音」时立即停声。
+                    IconButton(
+                        onClick = {
+                            val next = !autoRead
+                            autoRead = next
+                            autoReadPrefs.enabled = next
+                            if (!next) {
+                                readAloud.stop()
+                            }
+                        },
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (autoRead) R.drawable.ic_volume_up else R.drawable.ic_volume_off,
+                            ),
+                            contentDescription = stringResource(
+                                if (autoRead) R.string.android_mute else R.string.android_auto_read,
+                            ),
+                        )
+                    }
                     TextButton(
                         onClick = {
                             readAloud.stop()

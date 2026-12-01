@@ -657,6 +657,16 @@ class ChatStore(
             if (epoch != historyEpoch) {
                 return false
             }
+            // 先记下这个会话用到的原件：删完服务端记录，本地那几份字节就没有归属了。
+            // 详情不在内存里时补读一次——列表里删老会话是最常见的情形，跳过等于永远不清。
+            val originals = runCatching {
+                val cached = mutable.value.sessionCache[id]
+                if (cached != null) {
+                    attachmentIdsOf(cached)
+                } else {
+                    backend.get(id)?.let { attachmentIdsOf(ChatSession.from(it)) }.orEmpty()
+                }
+            }.getOrDefault(emptySet())
             backend.delete(id)
             if (epoch != historyEpoch) {
                 return true
@@ -675,6 +685,7 @@ class ChatStore(
                     activeId = if (state.activeId == id) null else state.activeId,
                 )
             }
+            deleteLocalOriginals(originals)
             return true
         } catch (e: CancellationException) {
             throw e
@@ -757,6 +768,9 @@ class ChatStore(
             pendingSources.clear()
             // 旧历史整库换成新的，挂在旧会话上的草稿（和刚传上去的附件）全都失去归属。
             clearAllDrafts()
+            // 本地原件同理：旧会话一件不剩，这些字节再没有归属；导入进来的附件原件在暂存区，
+            // 不在这里（下一次补传会退化成从服务端重下）。
+            runCatching { localFiles.clear() }
             mutable.update { state ->
                 state.copy(
                     ready = true,
@@ -831,6 +845,45 @@ class ChatStore(
     /** 附件原件优先用本地那份（就是当初上传的字节），没有再问服务端要。 */
     private suspend fun loadOriginal(file: Attachment): ByteArray? =
         localFiles.load(file.id) ?: backend.downloadFile(file.id)
+
+    /** 一份会话里所有用户消息引用的附件 id（含未选中的分支：整棵消息树都会被删掉）。 */
+    private fun attachmentIdsOf(session: ChatSession): Set<String> {
+        val ids = HashSet<String>()
+        for (message in session.messages) {
+            if (message is Message.User) {
+                message.files.forEach { ids += it.id }
+            }
+        }
+        return ids
+    }
+
+    /**
+     * 删掉一批本地原件：只删「确定不再被引用」的。
+     *
+     * 服务端会清独占附件，但 App 私有目录里的原件不会自己消失。判断依据是当前内存状态：
+     * 其它已加载会话的附件、草稿里的附件、还没上传到服务端的原件都保留。没加载过的会话若
+     * 恰好引用同一个 id，这里看不见——那种情况下原件丢了也只是退化成「从服务端重下」
+     * （[loadOriginal] 有兜底），不会坏数据；反过来留着没人引用的字节才是纯占空间。
+     */
+    private suspend fun deleteLocalOriginals(ids: Set<String>) {
+        if (ids.isEmpty()) {
+            return
+        }
+        val referenced = HashSet<String>()
+        for (session in mutable.value.sessionCache.values) {
+            referenced += attachmentIdsOf(session)
+        }
+        for (draft in mutable.value.drafts.values) {
+            draft.attachments.forEach { referenced += it.id }
+        }
+        for (id in ids) {
+            pendingSources.remove(id)
+            if (id in referenced) {
+                continue
+            }
+            runCatching { localFiles.delete(id) }
+        }
+    }
 
     /**
      * 暂存 → 正式数据（`db.ts` 的 `commitStaging`）：先给附件换新 ID 并上传，

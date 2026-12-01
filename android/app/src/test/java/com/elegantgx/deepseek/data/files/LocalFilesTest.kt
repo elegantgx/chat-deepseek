@@ -54,6 +54,18 @@ class LocalFilesTest {
     }
 
     @Test
+    fun `清空会删掉全部原件但留下目录`() = runBlocking {
+        store.save("f1", byteArrayOf(1))
+        store.save("f2", byteArrayOf(2))
+        store.clear()
+        assertNull(store.load("f1"))
+        assertNull(store.load("f2"))
+        assertTrue(dir.isDirectory, "目录要留着，下一次发送还要往里写")
+        store.save("f3", byteArrayOf(3))
+        assertContentEquals(byteArrayOf(3), store.load("f3"))
+    }
+
+    @Test
     fun `id 不能穿越目录`() {
         assertFailsWith<IllegalArgumentException> { runBlocking { store.save("../evil", byteArrayOf(1)) } }
         assertFailsWith<IllegalArgumentException> { runBlocking { store.load("a/b") } }
