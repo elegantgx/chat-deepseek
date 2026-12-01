@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.net
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.data.files.UploadRequest
 import com.elegantgx.deepseek.data.profile.ProfileStore
 import com.elegantgx.deepseek.data.stream.StreamClient
@@ -360,7 +362,12 @@ class ApiClient(
             return
         }
         if (me() == null) {
-            throw ApiException(status = 401, code = "unauthorized", message = "未登录")
+            throw ApiException(
+                status = 401,
+                code = "unauthorized",
+                message = "未登录",
+                uiText = UiText.res(R.string.android_not_signed_in),
+            )
         }
     }
 

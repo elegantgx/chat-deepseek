@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DO NOT EDIT：此文件由 tools/gen-android-strings.mjs 自动生成。
+     来源：src/i18n/zh.ts；改文案请改 src/i18n，然后重新运行生成器
+     （Gradle 的 genAndroidStrings 任务会自动跑；Node 22.12 需手动开启类型剥离开关）。
+     语言：zh；生成时间不写进文件，保证内容只随文案变化。
+     注意：XML 注释里不能出现连续两个短横线，所以这里不写完整的命令行。 -->
+<resources>
+    <string name="about_content" formatted="false">"chat-deepseek 是一个自托管的 DeepSeek 聊天客户端。账户、会话、附件、设置和 API Key 都保存在你的服务器上，浏览器只保留登录 Cookie。\n\n它支持多会话和消息分支、流式回复、停止与继续生成；支持深度思考、联网搜索、链接阅读和引用来源；支持 Markdown、代码高亮、KaTeX 公式和 Mermaid 图表；支持附件上传、语音输入与回复朗读，以及历史对话导入导出。\n\n账户和组由服务器 CLI 管理；Web 端登录后只能修改自己的用户名、密码和头像，API Key 在“数据管理”中设置。API Key 使用 AES-256-GCM 加密后保存在服务器上，不会返回给浏览器。\n\n服务端使用 Go 和 SQLite，数据目录在二进制同级目录下。"</string>
+    <string name="account_avatar" formatted="false">"头像"</string>
+    <string name="account_avatar_invalid" formatted="false">"无法读取这张图片，请换一张 PNG/JPEG/WebP 图片"</string>
+    <string name="account_avatar_too_large" formatted="false">"头像图片过大，请换一张"</string>
+    <string name="account_change_password" formatted="false">"修改密码"</string>
+    <string name="account_confirm_password" formatted="false">"确认新密码"</string>
+    <string name="account_current_password" formatted="false">"当前密码"</string>
+    <string name="account_new_password" formatted="false">"新密码（至少 8 位）"</string>
+    <string name="account_password" formatted="false">"修改密码"</string>
+    <string name="account_password_description" formatted="false">"修改后当前登录状态继续有效。"</string>
+    <string name="account_password_mismatch" formatted="false">"两次输入的新密码不一致"</string>
+    <string name="account_password_title" formatted="false">"密码"</string>
+    <string name="account_password_too_short" formatted="false">"新密码至少 8 位"</string>
+    <string name="account_password_updated" formatted="false">"密码已更新"</string>
+    <string name="account_password_wrong" formatted="false">"当前密码错误"</string>
+    <string name="account_remove_avatar" formatted="false">"移除头像"</string>
+    <string name="account_save" formatted="false">"保存"</string>
+    <string name="account_save_failed" formatted="false">"保存失败，请重试"</string>
+    <string name="account_upload_avatar" formatted="false">"上传头像"</string>
+    <string name="account_username" formatted="false">"用户名"</string>
+    <string name="account_username_invalid" formatted="false">"用户名需为 1-64 个字母、数字或 . _ -"</string>
+    <string name="account_username_taken" formatted="false">"用户名已被占用"</string>
+    <string name="api_key_edit" formatted="false">"修改 API Key"</string>
+    <string name="api_key_invalid" formatted="false">"API Key 无效，请检查后重试"</string>
+    <string name="api_key_invalid_retry" formatted="false">"API Key 无效，请更换后重试"</string>
+    <string name="api_key_placeholder" formatted="false">"请输入 API Key"</string>
+    <string name="api_key_saved" formatted="false">"API Key 已保存在服务器"</string>
+    <string name="api_key_start" formatted="false">"输入 API Key 开始使用"</string>
+    <string name="api_key_verification_failed" formatted="false">"校验失败：{message}"</string>
+    <string name="api_key_verifying" formatted="false">"正在验证..."</string>
+    <string name="avatar_menu_settings_dialog_theme_item_label" formatted="false">"主题"</string>
+    <string name="avatar_menu_settings_dialog_theme_select_dark_option" formatted="false">"深色"</string>
+    <string name="avatar_menu_settings_dialog_theme_select_light_option" formatted="false">"浅色"</string>
+    <string name="avatar_menu_settings_dialog_theme_select_system_option" formatted="false">"跟随系统"</string>
+    <string name="backup_incomplete" formatted="false">"文件内容不完整，无法导入"</string>
+    <string name="backup_invalid_branches" formatted="false">"文件中的消息分支已损坏，无法导入"</string>
+    <string name="backup_invalid_files" formatted="false">"文件中的附件数据已损坏，无法导入"</string>
+    <string name="backup_invalid_json" formatted="false">"文件不是有效的 JSON"</string>
+    <string name="backup_invalid_version" formatted="false">"文件版本无效，无法导入"</string>
+    <string name="backup_newer_version" formatted="false">"文件版本过新，请升级后再导入"</string>
+    <string name="backup_unrecognized" formatted="false">"无法识别该文件，请选择 DeepSeek 导出的历史对话 ZIP 文件"</string>
+    <string name="cancel" formatted="false">"取消"</string>
+    <string name="change_api_key" formatted="false">"更换 API Key"</string>
+    <string name="chat_input_placeholder_chat" formatted="false">"请输入消息"</string>
+    <string name="chat_input_stop_button_tooltip" formatted="false">"停止生成"</string>
+    <string name="close" formatted="false">"关闭"</string>
+    <string name="collapse_siderbar_button" formatted="false">"收起边栏"</string>
+    <string name="common_network_error_toast" formatted="false">"网络异常，请检查你的网络状况"</string>
+    <string name="completion_server_busy_toast" formatted="false">"服务器繁忙，请稍后再试"</string>
+    <string name="confirm" formatted="false">"确定"</string>
+    <string name="content_caveat" formatted="false">"内容由 AI 生成，请仔细甄别"</string>
+    <string name="continue_generating" formatted="false">"继续生成"</string>
+    <string name="copied" formatted="false">"已复制"</string>
+    <string name="copy" formatted="false">"复制"</string>
+    <string name="copy_failed" formatted="false">"复制失败，请长按或选中文本后复制"</string>
+    <string name="deactivated_search_tooltip" formatted="false">"按需搜索网页"</string>
+    <string name="deactivated_think_tooltip" formatted="false">"先思考后回答，解决推理问题"</string>
+    <string name="deep_search_searching" formatted="false">"正在搜索"</string>
+    <string name="delete" formatted="false">"删除"</string>
+    <string name="delete_all_sessions" formatted="false">"删除所有对话"</string>
+    <string name="delete_all_sessions_description" formatted="false">"服务器附件和未发送草稿也会删除。"</string>
+    <string name="delete_all_sessions_modal_description" formatted="false">"服务器上的附件及未发送的草稿也将被删除。"</string>
+    <string name="delete_all_sessions_modal_title" formatted="false">"删除后，所有对话都将被清空且无法找回"</string>
+    <string name="delete_session_modal_content_title" formatted="false">"永久删除对话"</string>
+    <string name="delete_session_with_files_description" formatted="false">"删除后，该对话及其中上传的文件将不可恢复。确认删除吗？"</string>
+    <string name="drag_file_desc" formatted="false">"最多 {count} 个，每个 {size}MB"</string>
+    <string name="drag_file_to_upload" formatted="false">"文件拖动到此处即可上传"</string>
+    <string name="edit_message" formatted="false">"编辑消息"</string>
+    <string name="expand_siderbar_button" formatted="false">"打开边栏"</string>
+    <string name="export_all_download" formatted="false">"下载"</string>
+    <string name="export_all_label" formatted="false">"导出所有历史对话"</string>
+    <string name="group_title_tool_open" formatted="false">"正在浏览网页"</string>
+    <string name="history_delete_failed" formatted="false">"删除失败，请重试"</string>
+    <string name="history_deleted" formatted="false">"删除成功"</string>
+    <string name="history_deleting" formatted="false">"删除中..."</string>
+    <string name="history_export_description" formatted="false">"包含对话和图片原件，不含 API Key。"</string>
+    <string name="history_export_failed" formatted="false">"导出失败：{message}"</string>
+    <string name="history_import" formatted="false">"导入历史对话"</string>
+    <string name="history_import_confirm" formatted="false">"确认导入"</string>
+    <string name="history_import_confirm_description" formatted="false">"上传的历史对话会覆盖当前所有对话记录，是否确认导入？"</string>
+    <string name="history_import_confirm_title" formatted="false">"确认导入历史对话？"</string>
+    <string name="history_import_description" formatted="false">"用 ZIP 覆盖当前全部对话和附件。"</string>
+    <string name="history_import_failed" formatted="false">"文件导入失败，可能是文件格式错误或使用了旧版的对话导出 ZIP 文件，请前往 DeepSeek 重新导出历史对话文件后再次导入。"</string>
+    <string name="history_imported" formatted="false">"已导入 {count} 个对话"</string>
+    <string name="history_imported_one" formatted="false">"已导入 1 个对话"</string>
+    <string name="image_searching" formatted="false">"图像搜索中..."</string>
+    <string name="insufficient_balance" formatted="false">"账户余额不足"</string>
+    <string name="latest_reminder_language" formatted="false">"中文"</string>
+    <string name="login_action" formatted="false">"登录"</string>
+    <string name="login_aside_description" formatted="false">"账户、会话和附件保存在你的服务器上。"</string>
+    <string name="login_aside_title" formatted="false">"自托管"</string>
+    <string name="login_description" formatted="false">"使用管理员在服务器上创建的账户。"</string>
+    <string name="login_failed" formatted="false">"用户名或密码错误"</string>
+    <string name="login_footer" formatted="false">"自托管实例"</string>
+    <string name="login_loading" formatted="false">"正在连接服务器..."</string>
+    <string name="login_password" formatted="false">"密码"</string>
+    <string name="login_pending" formatted="false">"正在登录..."</string>
+    <string name="login_retry" formatted="false">"重试"</string>
+    <string name="login_server_unavailable" formatted="false">"无法连接服务器，请确认服务已启动"</string>
+    <string name="login_title" formatted="false">"登录 Deepseek"</string>
+    <string name="login_username" formatted="false">"用户名"</string>
+    <string name="logout" formatted="false">"退出登录"</string>
+    <string name="logout_failed" formatted="false">"退出登录失败，请重试"</string>
+    <string name="mermaid_code" formatted="false">"代码"</string>
+    <string name="mermaid_diagram" formatted="false">"图表"</string>
+    <string name="mermaid_empty" formatted="false">"图表为空"</string>
+    <string name="mermaid_loading" formatted="false">"图表生成中..."</string>
+    <string name="mermaid_render_fail" formatted="false">"渲染失败"</string>
+    <string name="mermaid_switch_label" formatted="false">"Mermaid 图表与代码切换"</string>
+    <string name="message_search_no_result" formatted="false">"未搜索到相关内容"</string>
+    <string name="message_search_result" formatted="false">"已阅读 1 个网页"</string>
+    <string name="message_search_results" formatted="false">"已阅读 {count} 个网页"</string>
+    <string name="message_search_summaries" formatted="false">"{count} 个网页"</string>
+    <string name="message_search_summary" formatted="false">"1 个网页"</string>
+    <string name="message_searching" formatted="false">"搜索中..."</string>
+    <string name="message_think_duration" formatted="false">"已思考（用时 {count} 秒）"</string>
+    <string name="message_think_duration_plural" formatted="false">"已思考（用时 {count} 秒）"</string>
+    <string name="message_think_stopped" formatted="false">"已停止"</string>
+    <string name="message_thinking" formatted="false">"正在思考"</string>
+    <string name="message_versions" formatted="false">"消息版本"</string>
+    <string name="more" formatted="false">"更多"</string>
+    <string name="new_chat" formatted="false">"开启新对话"</string>
+    <string name="next_version" formatted="false">"下一个版本"</string>
+    <string name="previous_version" formatted="false">"上一个版本"</string>
+    <string name="rate_limited" formatted="false">"操作过于频繁，请稍后再试"</string>
+    <string name="reading_link" formatted="false">"正在阅读"</string>
+    <string name="regenerate" formatted="false">"重新生成"</string>
+    <string name="reply_insufficient_balance" formatted="false">"账户余额不足，请充值后重试"</string>
+    <string name="reply_invalid_api_key" formatted="false">"API Key 无效或已被删除，请更换后重试"</string>
+    <string name="reply_rate_limited" formatted="false">"请求过于频繁，请稍后再试"</string>
+    <string name="reply_refused" formatted="false">"你好，这个问题我暂时无法回答，让我们换个话题再聊聊吧。"</string>
+    <string name="retry" formatted="false">"重试"</string>
+    <string name="search" formatted="false">"智能搜索"</string>
+    <string name="search_result" formatted="false">"搜索结果"</string>
+    <string name="search_stopped" formatted="false">"搜索已停止"</string>
+    <string name="send" formatted="false">"发送"</string>
+    <string name="session_delete_failed" formatted="false">"删除对话失败，请重试"</string>
+    <string name="session_history_timeline_label_today" formatted="false">"今天"</string>
+    <string name="session_history_timeline_label_yesterday" formatted="false">"昨天"</string>
+    <string name="session_history_timeline_label30days" formatted="false">"30 天内"</string>
+    <string name="session_history_timeline_label7days" formatted="false">"7 天内"</string>
+    <string name="session_item_menu_rename_option" formatted="false">"重命名"</string>
+    <string name="session_list_load_failed" formatted="false">"对话列表加载失败，请重试"</string>
+    <string name="session_load_failed" formatted="false">"对话加载失败，请重试"</string>
+    <string name="session_loading" formatted="false">"正在加载对话..."</string>
+    <string name="session_save_failed" formatted="false">"对话尚未保存到服务器，关闭页面可能丢失，请重试"</string>
+    <string name="setting_dialog_aside_about_option_label" formatted="false">"关于"</string>
+    <string name="setting_dialog_aside_account_option_label" formatted="false">"账户管理"</string>
+    <string name="setting_dialog_aside_data_option_label" formatted="false">"数据管理"</string>
+    <string name="setting_dialog_aside_general_option_label" formatted="false">"通用设置"</string>
+    <string name="settings" formatted="false">"系统设置"</string>
+    <string name="settings_locale_en_us" formatted="false">"English"</string>
+    <string name="settings_locale_preference" formatted="false">"语言"</string>
+    <string name="settings_locale_zh_cn" formatted="false">"简体中文"</string>
+    <string name="settings_location" formatted="false">"位置信息"</string>
+    <string name="settings_location_city" formatted="false">"请选择市"</string>
+    <string name="settings_location_province" formatted="false">"请选择省份/地区"</string>
+    <string name="settings_location_region" formatted="false">"请选择国家或地区"</string>
+    <string name="settings_tts_voice" formatted="false">"朗读音色"</string>
+    <string name="settings_tts_voice_stella" formatted="false">"海星（女声）"</string>
+    <string name="settings_tts_voice_tide" formatted="false">"暗潮（男声）"</string>
+    <string name="thinking_switch" formatted="false">"深度思考"</string>
+    <string name="tool_find_fail" formatted="false">"查找失败"</string>
+    <string name="tool_find_fail_tooltip" formatted="false">"未查找到相关内容"</string>
+    <string name="tool_find_intro" formatted="false">"查找关键词"</string>
+    <string name="tool_open_fail" formatted="false">"浏览页面失败"</string>
+    <string name="tool_open_fail_tooltip" formatted="false">"浏览失败"</string>
+    <string name="tool_open_one_intro" formatted="false">"浏览 1 个页面"</string>
+    <string name="tool_open_view_all" formatted="false">"查看全部"</string>
+    <string name="tool_opens_intro" formatted="false">"浏览 {count} 个页面"</string>
+    <string name="tool_search_fail" formatted="false">"联网搜索暂不可用"</string>
+    <string name="tool_search_intro" formatted="false">"搜索"</string>
+    <string name="tool_search_no_result" formatted="false">"未搜索到合适内容"</string>
+    <string name="tool_search_results" formatted="false">"搜索到 {count} 个网页"</string>
+    <string name="tool_search1_result" formatted="false">"搜索到 1 个网页"</string>
+    <string name="top_up" formatted="false">"前往充值"</string>
+    <string name="tts_failed" formatted="false">"朗读失败，请稍后再试"</string>
+    <string name="tts_play" formatted="false">"朗读"</string>
+    <string name="tts_stop" formatted="false">"停止朗读"</string>
+    <string name="tts_unavailable" formatted="false">"这条回答暂时无法朗读"</string>
+    <string name="unknown_error" formatted="false">"未知错误"</string>
+    <string name="untitled_chat" formatted="false">"新对话"</string>
+    <string name="upload" formatted="false">"上传"</string>
+    <string name="upload_delete_files" formatted="false">"删除文件"</string>
+    <string name="upload_file" formatted="false">"上传文件"</string>
+    <string name="upload_file_count_limit" formatted="false">"已上传文件数达到上限（{limit} 个），可 "</string>
+    <string name="upload_file_status_failed" formatted="false">"上传失败"</string>
+    <string name="upload_file_status_uploading" formatted="false">"上传中..."</string>
+    <string name="upload_max_files" formatted="false">"上传文件最多支持 {count} 个"</string>
+    <string name="upload_max_mb_size" formatted="false">"单个文件大小超过限制（{size}MB），请调整后重试"</string>
+    <string name="upload_parse_failed" formatted="false">"解析失败"</string>
+    <string name="upload_retry" formatted="false">"{message}，点击重试"</string>
+    <string name="upload_server_busy" formatted="false">"服务器繁忙"</string>
+    <string name="upload_storage_limit" formatted="false">"已上传文件占用空间达到上限（{limit}GB），可 "</string>
+    <string name="upload_unsupported_format" formatted="false">"上传的文件包含暂未支持的文件格式，请转换文件格式后重试。支持 PDF、DOC、XLSX、PPT、图片、文本、代码等。"</string>
+    <string name="voice_input" formatted="false">"语音输入"</string>
+    <string name="voice_input_cancel" formatted="false">"正在转写，点击取消"</string>
+    <string name="voice_input_empty" formatted="false">"未识别到语音内容"</string>
+    <string name="voice_input_failed" formatted="false">"语音识别失败，请稍后再试"</string>
+    <string name="voice_input_limit_reached" formatted="false">"已达到单次录音时长上限"</string>
+    <string name="voice_input_no_device" formatted="false">"未检测到麦克风"</string>
+    <string name="voice_input_permission_denied" formatted="false">"无法使用麦克风，请在浏览器设置中允许访问"</string>
+    <string name="voice_input_requires_https" formatted="false">"非 HTTPS 页面无法使用语音输入"</string>
+    <string name="voice_input_stop" formatted="false">"结束录音并转写"</string>
+    <string name="voice_input_timer" formatted="false">"录音中 {seconds}s"</string>
+    <string name="voice_input_too_long" formatted="false">"录音过长，请缩短后重试"</string>
+    <string name="welcome_message_chat250808" formatted="false">"今天有什么可以帮到你？"</string>
+</resources>

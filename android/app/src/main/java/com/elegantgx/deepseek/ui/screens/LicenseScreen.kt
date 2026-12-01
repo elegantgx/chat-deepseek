@@ -7,10 +7,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.ui.i18n.resolve
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
 
 /**
  * 开源许可（13 的「开源许可」出口，纯文本页，不做视觉）。
@@ -21,16 +29,17 @@ import com.elegantgx.deepseek.data.connection.UiState
  */
 @Composable
 fun LicenseScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold(title = "开源许可", ui = ui, onEvent = onEvent) {
+    val context = LocalContext.current
+    // 组内排序要看「当前语言的名字」；取值能力只在界面层，所以在这里构造 resolver。
+    val resolve: (UiText) -> String = remember(context) { { it.resolve(context) } }
+    ScreenScaffold(title = tr(R.string.android_open_source_licenses), ui = ui, onEvent = onEvent) {
         Text(
-            text = "本 App 分发了以 GPL-2.0 + 链接例外发布的 JLaTeXMath（Android 移植），" +
-                "也在 WebView 内运行 Mermaid 等第三方组件。GPL-2.0 要求把许可信息随产物提供，" +
-                "所以这里按许可类型分组列出实际用到的组件；同一组内按名称排列。",
+            text = stringResource(R.string.android_license_intro),
             style = MaterialTheme.typography.bodyMedium,
         )
 
-        licenseSections().forEach { section ->
-            SectionCard(title = section.title) {
+        orderedLicenseSections(resolve).forEach { section ->
+            SectionCard(title = section.title.text()) {
                 section.entries.forEachIndexed { index, entry ->
                     // 最后一条下面不留分隔线，避免卡片底部多出一条悬空的线。
                     if (index > 0) HorizontalDivider()
@@ -40,8 +49,7 @@ fun LicenseScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
         }
 
         Text(
-            "完整的第三方说明见仓库根目录的 THIRD_PARTY_NOTICES.md（含字体、桌面端与 Web 端依赖）；" +
-                "本项目自身的许可全文见仓库根目录的 LICENSE。",
+            stringResource(R.string.android_license_footer),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -56,7 +64,7 @@ private fun LicenseEntryView(entry: LicenseEntry) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(entry.name, style = MaterialTheme.typography.titleSmall)
+            Text(entry.name.text(), style = MaterialTheme.typography.titleSmall)
             if (entry.version != null) {
                 Text(
                     entry.version,
@@ -65,10 +73,13 @@ private fun LicenseEntryView(entry: LicenseEntry) {
                 )
             }
         }
-        Text("许可：${entry.license}", style = MaterialTheme.typography.bodySmall)
+        Text(
+            tr(R.string.android_license_prefix, "license" to entry.license.text()),
+            style = MaterialTheme.typography.bodySmall,
+        )
         if (entry.note != null) {
             Text(
-                entry.note,
+                entry.note.text(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -139,7 +139,7 @@ class ReplyMarkdownTest {
     }
 
     @Test
-    fun `来源卡只收搜索结果的网页，deep_search 读过的网页只进引用表`() {
+    fun `searchResults 只收搜索结果的网页，deep_search 读过的网页只进完整来源表`() {
         val reply = Message.assistant(
             id = "r8",
             createdAt = 0,
@@ -159,6 +159,39 @@ class ReplyMarkdownTest {
             rendered.sources.map { it.url },
         )
         assertEquals(listOf("https://a.example/x"), rendered.searchResults.map { it.url })
+    }
+
+    @Test
+    fun `42 全量来源与正文角标同源，deep_search 读过的网页进 sources 不进 searchResults`() {
+        val reply = Message.assistant(
+            id = "r10",
+            createdAt = 0,
+            blocks = listOf(
+                serverToolUse("t1", "search"),
+                searchResult("t1", "https://a.example/x" to "A"),
+                serverToolUse("t2", "deep_search"),
+                fetchResult("t2", "https://f.example/page", "F"),
+                Block.text(
+                    text = "答案",
+                    citations = listOf(Citation.of("https://f.example/page", "F", "答案")),
+                ),
+            ),
+        )
+
+        val rendered = ReplyMarkdown.prepare(reply)
+
+        // 42 与「N 个网页」现在都用完整 sources：index 就是正文角标里的 N（从 1 起顺排），
+        // 角标 [citation:2] 直接对应 sources[1]（deep_search 读过的网页）。
+        assertEquals(
+            listOf(1 to "https://a.example/x", 2 to "https://f.example/page"),
+            rendered.sources.map { it.index to it.url },
+        )
+        // searchResults 的语义不变（只收搜索结果），index 与完整表同源，不重新编号。
+        assertEquals(
+            listOf(1 to "https://a.example/x"),
+            rendered.searchResults.map { it.index to it.url },
+        )
+        assertEquals("答案[citation:2]", rendered.textBlocks[4])
     }
 
     @Test

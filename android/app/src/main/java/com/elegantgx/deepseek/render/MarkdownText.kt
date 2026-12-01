@@ -5,9 +5,12 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -77,6 +80,11 @@ internal val HeadingStyle: (Int, TextStyle) -> TextStyle = { level, base ->
  * **不再在这里套 `BoxWithConstraints`**：它是子组合布局，内容在测量阶段才组合，更新会晚一帧
  * （2026-12-01 真机：流式每拍会把上一拍的 layout 先画出来，表现为正文从第一句重排闪一下）。
  * 宽度不属于「每次文本变化都要重新计算」的东西，放在调用方量一次即可。
+ *
+ * [onCitationClick] 是可选的角标点击回调，参数是 `[citation:N]` 里的 N（1 起的来源编号）。
+ * 传 null（默认）时整条链路与以前完全一致：角标只有 10sp 上标数字，不带任何可点注解。
+ * 传了才在每个定稿角标上注入一个**透明**的 `LinkAnnotation.Clickable`（styles = null），
+ * 视觉不变、点击落到监听器里的回调；流式档位（[MarkdownBlock]）不传，保持原样。
  */
 @Composable
 fun MarkdownText(
@@ -86,6 +94,7 @@ fun MarkdownText(
     onMathFailure: ((MathFailure, String) -> Unit)? = null,
     streaming: Boolean = false,
     maxWidthPx: Int = 0,
+    onCitationClick: ((Int) -> Unit)? = null,
 ) {
     // 解析与流式档位无关：同一份文本只解析一次，定稿时只是换渲染分支，不重新解析。
     val blocks = remember(markdown, sources) {
@@ -94,7 +103,8 @@ fun MarkdownText(
     if (blocks.isEmpty()) {
         return
     }
-    RichTextBody(blocks, streaming, modifier, maxWidthPx, onMathFailure)
+    val citationListener = rememberCitationLinkListener(onCitationClick)
+    RichTextBody(blocks, streaming, modifier, maxWidthPx, onMathFailure, citationListener)
 }
 
 /**
@@ -112,7 +122,7 @@ fun MarkdownBlock(
     streaming: Boolean = false,
     maxWidthPx: Int = 0,
 ) {
-    RichTextBody(listOf(block), streaming, modifier, maxWidthPx, onMathFailure)
+    RichTextBody(listOf(block), streaming, modifier, maxWidthPx, onMathFailure, null)
 }
 
 @Composable
@@ -122,6 +132,8 @@ private fun RichTextBody(
     modifier: Modifier,
     maxWidthPx: Int,
     onMathFailure: ((MathFailure, String) -> Unit)?,
+    /** 注入角标可点注解用的监听器；null 表示这批块保持纯文本角标（流式档也传 null）。 */
+    citationListener: LinkInteractionListener?,
 ) {
     val bodyStyle = MaterialTheme.typography.bodyLarge
     val density = LocalDensity.current
@@ -142,19 +154,23 @@ private fun RichTextBody(
         // HaliLib 的 RichText 取 LocalTextStyle；正文按 bodyLarge 排版，与纯文本阶段的行高一致。
         ProvideTextStyle(bodyStyle) {
             RichText(modifier = modifier, style = richTextStyle) {
-                blocks.forEach { RenderBlock(it, streaming) }
+                blocks.forEach { RenderBlock(it, streaming, citationListener) }
             }
         }
     }
 }
 
 @Composable
-private fun RichTextScope.RenderBlock(block: MdBlock, streaming: Boolean) {
+private fun RichTextScope.RenderBlock(
+    block: MdBlock,
+    streaming: Boolean,
+    citationListener: LinkInteractionListener?,
+) {
     when (block) {
-        is MdBlock.Paragraph -> RenderedInlineText(block.inlines, streaming)
+        is MdBlock.Paragraph -> RenderedInlineText(block.inlines, streaming, citationListener)
         // Markdown 的 h1–h6 对应 HaliLib 的 0–5 级。
         is MdBlock.Heading -> Heading(level = (block.level - 1).coerceAtLeast(0)) {
-            RenderedInlineText(block.inlines, streaming)
+            RenderedInlineText(block.inlines, streaming, citationListener)
         }
         // 代码块自带背景、语言角标与复制按钮，不复用 HaliLib 的 CodeBlock（它只收纯文本）。
         // mermaid 围栏改走离屏 WebView 出图；语言名判定与 Web 一致（忽略大小写）。
@@ -181,7 +197,7 @@ private fun RichTextScope.RenderBlock(block: MdBlock, streaming: Boolean) {
             MathBlockView(block)
         }
         is MdBlock.BlockQuote -> BlockQuote {
-            block.blocks.forEach { RenderBlock(it, streaming) }
+            block.blocks.forEach { RenderBlock(it, streaming, citationListener) }
         }
         is MdBlock.ListBlock -> FormattedList(
             listType = if (block.ordered) ListType.Ordered else ListType.Unordered,
@@ -193,9 +209,9 @@ private fun RichTextScope.RenderBlock(block: MdBlock, streaming: Boolean) {
             // 就会分成两行（2026-12-01 真机反馈）。
             val marker = item.task?.let { checked -> if (checked) "☑  " else "□  " }
             val blocks = if (marker == null) item.blocks else item.withTaskMarker(marker)
-            blocks.forEach { RenderBlock(it, streaming) }
+            blocks.forEach { RenderBlock(it, streaming, citationListener) }
         }
-        is MdBlock.Table -> RenderTable(block, streaming)
+        is MdBlock.Table -> RenderTable(block, streaming, citationListener)
         MdBlock.ThematicBreak -> HorizontalRule()
         is MdBlock.Literal -> RichTextStringText(richTextString { append(block.text) })
     }
@@ -221,19 +237,27 @@ internal fun MdBlock.ListItem.withTaskMarker(marker: String): List<MdBlock> {
 }
 
 @Composable
-private fun RichTextScope.RenderedInlineText(inlines: List<MdInline>, streaming: Boolean) {
-    RichTextStringText(inlines.toRichTextString(streaming))
+private fun RichTextScope.RenderedInlineText(
+    inlines: List<MdInline>,
+    streaming: Boolean,
+    citationListener: LinkInteractionListener?,
+) {
+    RichTextStringText(inlines.toRichTextString(streaming, citationListener))
 }
 
 @Composable
-private fun RichTextScope.RenderTable(table: MdBlock.Table, streaming: Boolean) {
+private fun RichTextScope.RenderTable(
+    table: MdBlock.Table,
+    streaming: Boolean,
+    citationListener: LinkInteractionListener?,
+) {
     Table(
         headerRow = if (table.header.isEmpty()) {
             null
         } else {
             {
                 table.header.forEach { inlines ->
-                    cell { RenderedInlineText(inlines, streaming) }
+                    cell { RenderedInlineText(inlines, streaming, citationListener) }
                 }
             }
         },
@@ -241,7 +265,7 @@ private fun RichTextScope.RenderTable(table: MdBlock.Table, streaming: Boolean) 
             table.rows.forEach { cells ->
                 row {
                     cells.forEach { inlines ->
-                        cell { RenderedInlineText(inlines, streaming) }
+                        cell { RenderedInlineText(inlines, streaming, citationListener) }
                     }
                 }
             }
@@ -258,7 +282,10 @@ private fun RichTextScope.RenderTable(table: MdBlock.Table, streaming: Boolean) 
  * 再在构建时按节点查表。
  */
 @Composable
-private fun List<MdInline>.toRichTextString(streaming: Boolean): RichTextString {
+private fun List<MdInline>.toRichTextString(
+    streaming: Boolean,
+    citationListener: LinkInteractionListener?,
+): RichTextString {
     val mathVisuals = LinkedHashMap<MdInline.Math, MathInlineVisual>()
     // 流式中不渲染公式位图：半截 tex 每个 tick 都会产生新缓存键，而且排版结果马上作废。
     if (!streaming) {
@@ -269,7 +296,9 @@ private fun List<MdInline>.toRichTextString(streaming: Boolean): RichTextString 
             }
         }
     }
-    return richTextString { appendInlines(this@toRichTextString, mathVisuals, streaming) }
+    return richTextString {
+        appendInlines(this@toRichTextString, mathVisuals, streaming, citationListener)
+    }
 }
 
 /** 深度优先收集所有数学节点（含粗体/斜体/链接里嵌套的）。 */
@@ -292,23 +321,29 @@ private fun RichTextString.Builder.appendInlines(
     inlines: List<MdInline>,
     mathVisuals: Map<MdInline.Math, MathInlineVisual>,
     streaming: Boolean,
+    citationListener: LinkInteractionListener?,
 ) {
     inlines.forEach { inline ->
         when (inline) {
             is MdInline.Text -> append(inline.text)
             is MdInline.Bold -> withFormat(RichTextString.Format.Bold) {
-                appendInlines(inline.children, mathVisuals, streaming)
+                appendInlines(inline.children, mathVisuals, streaming, citationListener)
             }
             is MdInline.Italic -> withFormat(RichTextString.Format.Italic) {
-                appendInlines(inline.children, mathVisuals, streaming)
+                appendInlines(inline.children, mathVisuals, streaming, citationListener)
             }
             is MdInline.CodeSpan -> withFormat(RichTextString.Format.Code) { append(inline.text) }
             // 链接交给 Compose 的 LinkAnnotation；Compose 默认用系统浏览器/mailto 打开。
             is MdInline.Link -> withFormat(RichTextString.Format.Link(inline.url)) {
-                appendInlines(inline.children, mathVisuals, streaming)
+                appendInlines(inline.children, mathVisuals, streaming, citationListener)
             }
-            is MdInline.Citation -> withFormat(RichTextString.Format.Superscript) {
-                append(inline.number.toString())
+            // A′：角标默认仍是 10sp 上标数字；只有调用方给了点击回调时才额外注入注解。
+            is MdInline.Citation -> if (citationListener == null) {
+                withFormat(RichTextString.Format.Superscript) {
+                    append(inline.number.toString())
+                }
+            } else {
+                append(citationBadge(inline.number, citationListener))
             }
             is MdInline.Math -> if (streaming) {
                 // 流式中只显示源码（含定界符），定稿后换成位图。
@@ -326,4 +361,87 @@ private fun RichTextString.Builder.appendInlines(
             }
         }
     }
+}
+
+/**
+ * 角标点击监听器：**整篇正文只建一次**，回调用 `State` 取最新的那份。
+ *
+ * 稳定性是性能前提：`LinkAnnotation.Clickable.equals` 会比较 tag/styles/listener，监听器若每次
+ * 重组都新建，新旧注解就不相等；HaliLib 的 `Text` 会认为整段 `AnnotatedString` 变了，
+ * 于是整篇正文重新排版（流式定稿后仍有公式/图片高度变化触发的重组）。`remember` 住监听器、
+ * 只让 `rememberUpdatedState` 里的回调随组合更新，注解的相等性就只由 tag（与来源编号绑定）决定。
+ *
+ * 回调为 null 时返回 null，[MdInline.Citation] 走原来的「纯 10sp 上标数字」分支，行为与接
+ * A′ 之前完全一致。
+ */
+@Composable
+private fun rememberCitationLinkListener(
+    onCitationClick: ((Int) -> Unit)?,
+): LinkInteractionListener? {
+    val latest = rememberUpdatedState(onCitationClick)
+    return remember(onCitationClick == null) {
+        if (onCitationClick == null) {
+            null
+        } else {
+            object : LinkInteractionListener {
+                // 只有 Clickable 注解会调到这里；角标的 N 存在 tag 里。
+                override fun onClick(link: LinkAnnotation) {
+                    val tag = (link as? LinkAnnotation.Clickable)?.tag ?: return
+                    citationIndexFromTag(tag)?.let { index -> latest.value?.invoke(index) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A′ 的角标注入：10sp 上标数字 + 一层**透明**的可点注解。
+ *
+ * 做法是先把角标包成一个迷你 `RichTextString`（外观仍由 `withFormat(Superscript)` 决定：
+ * 10sp 上标数字，与 A′ 之前完全相同），再用 `withAnnotatedString` 在这段数字上 `addLink`，
+ * 最后 `append` 回当前 builder。链路成立的原因是：
+ * - HaliLib `Builder.append(RichTextString)` 直接调 Compose `AnnotatedString.Builder.append`，
+ *   后者会复制 span/paragraph/annotations（含 `LinkAnnotation`，见 Compose `addLink` 把注解
+ *   放进 `annotations` 列表）；`formatObjects` 也由 `append` 合并；
+ * - HaliLib `RichTextString.toAnnotatedString` 开头同样先 append 原串再上样式，注解一路带到
+ *   交给 Compose `Text` 的最终 `AnnotatedString`。
+ *
+ * **不用 `Format.Link`**：它按链接渲染（链接色/下划线），会改掉角标的视觉；
+ * `styles = null` 的 [LinkAnnotation.Clickable] 不带任何样式，命中区就是这 10sp 数字本身。
+ */
+internal fun citationBadge(
+    number: Int,
+    listener: LinkInteractionListener,
+): RichTextString = richTextString {
+    withFormat(RichTextString.Format.Superscript) { append(number.toString()) }
+    withAnnotatedString {
+        // 命中区就是这段 10sp 数字本身：不扩范围、不加 padding。
+        addLink(
+            LinkAnnotation.Clickable(
+                tag = citationTag(number),
+                styles = null,
+                linkInteractionListener = listener,
+            ),
+            0,
+            length,
+        )
+    }
+}
+
+/** 角标可点注解的 tag 前缀；tag 只用于点击时还原 N，不参与视觉。 */
+internal const val CITATION_TAG_PREFIX = "citation:"
+
+/** `[citation:N]` 角标可点注解的 tag。N 是 1 起的来源编号，与 [MdInline.Citation.number] 同源。 */
+internal fun citationTag(index: Int): String = "$CITATION_TAG_PREFIX$index"
+
+/**
+ * 从注解 tag 还原来源编号；不是本渲染器造的 tag 时返回 null（以后正文里别的链接不会误触发）。
+ * 只认规范形状 `citation:<十进制正整数>`：前导零、负数、带后缀的一律不认。
+ */
+internal fun citationIndexFromTag(tag: String): Int? {
+    if (!tag.startsWith(CITATION_TAG_PREFIX)) return null
+    val digits = tag.substring(CITATION_TAG_PREFIX.length)
+    if (digits.isEmpty() || digits.any { it !in '0'..'9' }) return null
+    val index = digits.toIntOrNull() ?: return null
+    return index.takeIf { it > 0 && it.toString() == digits }
 }

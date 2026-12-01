@@ -143,7 +143,7 @@ go test ./... && go vet ./...
   8s `callTimeout` 封顶 DNS，45 的「重连」用已存凭据恢复会话而不是只探活，
   19/45 补了 `ProbeFailed` 出口（探活失败清忙碌态，不再无限转圈），2026-12-01 修并真机确认
   （根因是 Tailscale MagicDNS 解析不稳定，Chrome 的 DNS 策略更宽容所以网页能开）），
-  452 条 JVM 单测（含「表外的事件一律原样返回」「每一屏都至少有一个出口」
+  534 条 JVM 单测（含「表外的事件一律原样返回」「每一屏都至少有一个出口」
   「挂上忙碌就必须有命令解下来」「登录命令带走当前屏的服务器」「栈里不会混两台服务器」
   「换服务器后返回不落回上一台」与执行器整链 fake 测试；本机入口「先服务、后登录」
   也有专项：服务停着落 09、服务在跑但会话不可用才落 46）；
@@ -157,11 +157,13 @@ go test ./... && go vet ./...
   载荷放路由：`ChatMenu/ChatSelect/SourceCard(server, messageId)`、`ChatBrowse(server, url, title)`，
   事件 `LongPressMessage(id)`/`SelectText(id)`/`OpenSourceCard(id)`/`OpenBrowse(url,title)` 同载荷，
   `UiState` 不再另存聊天选择；38 的「选择文本」用 swap 换成 39，39 返回落 37。
-  42 的数据就是回复的 `searchResults`（序号/站点/日期/标题/摘要，编号与正文角标同源；
-  点一条 → 43）；43 是只放行 http(s) 的 WebView 整页（关闭/标题/外部浏览器，离屏 destroy；
+  42 的数据是回复的完整 `sources`（含 deep_search 读过的网页；序号/站点/日期/标题/摘要，
+  编号与正文角标同源；`searchResults` 保留给 Web 对齐/测试；点一条 → 43）；
+  43 是只放行 http(s) 的 WebView 整页（关闭/标题/外部浏览器，离屏 destroy；
   **已知限制**：网络安全策略只对回环放行明文，非本机 http 来源只能走外部浏览器）。
-  37 正文下的「N 个网页」只在定稿后出现，是 42 的入口；**引用角标 3a-1 不可点**
-  （HaliLib 画布文本没有注释点击回调），3a-2 再补。
+  37 正文下的「N 个网页」只在定稿后出现，是 42 的入口；**引用角标 2026-12-02 起可点（A′）**：
+  定稿角标注入透明 `LinkAnnotation.Clickable`（styles=null，10sp 上标外观不变），点击打开 42；
+  HaliLib 文本是 Compose `BasicText`（不是画布），不需要 fork。42 不新增高亮/自动滚动。
   思考折叠区展开后按块顺序显示「思考 → 搜索 → 思考」，工具调用各占一行中文
   （`replySteps`，修掉边想边搜看起来断成两截的缺口）；开源许可是纯文本页
   （本项目/宽松/copyleft 分组，JLaTeXMath 的 GPL-2.0 + 链接例外单列）。
@@ -176,8 +178,8 @@ go test ./... && go vet ./...
   不做增量 parser；正文超过 20k 字符时流式退回纯文本。
   **2026-12-01 渲染修正（待真机验收）**：标题行高（HaliLib 默认无 lineHeight，h1 换行叠行）、
   任务列表勾选框并入第一段、Mermaid 强制 `<text>` 标签/无语言围栏兜底/失败重试与日志。
-  真机实测过 Markdown、链接/`mailto:`、引用角标与定稿排版；**已知缺口**：正文引用角标在 3a-1
-  不可点（HaliLib 画布文本没有注释点击回调），进来源只能走「N 个网页」来源条 → 42 → 43，3a-2 补。
+  真机实测过 Markdown、链接/`mailto:`、引用角标与定稿排版；2026-12-02 正文角标已可点（A′），
+  点角标打开 42 全量来源；42 不新增高亮/自动滚动，真机待复验。
   **正文渲染第 3 步（代码高亮）已真机走通（2026-12-01）**：`render/CodeHighlight.kt`
   用 Prism4j `app.nekogram:prism4j:2.1.1` 分词（31 种语法 + 别名，未知语言按纯文本；
   不选原版/`dev.snipme:highlights` 的理由与缺口见 `docs/android-render.md` §4 决定 6），
@@ -188,7 +190,8 @@ go test ./... && go vet ./...
   并做基线对齐、块级居中、失败枚举 + 源码降级；
   Mermaid 用 assets 里的 `mermaid.min.js`（11.10.1，MIT）+ 离屏 WebView（SVG→canvas→PNG 经 JS 桥回传），
   内存 24MB/磁盘 64MB 缓存、尺寸占位与失败降级（41 条管线单测 + 3 条识别单测）。
-  **流式呈现已接（连续纯文本 + 120/150/200ms 前缀格式化，见上），淡入/保底高度/平滑滚动/防抖仍未做。**
+  **流式呈现已接（连续纯文本 + 120/150/200ms 前缀格式化，见上）；2026-12-02 跟随滚动已修
+  （`FollowPolicy` + `requestScrollToItem`），淡入/保底高度/防抖仍未做。**
   **20–26 本机管理已接真 ipc**（2026-11-30）：入口、账户列表/创建、备份列表、主机参数、
   非 Owner 权限提示已在真机走通；24 的恢复成功路径已走通，失败分支仍待验收。
   ipc 管理面登录态在 Android 上跨进程保留（2026-12-01 修：退出不再删 `sessions/ipc.json`，
@@ -205,7 +208,9 @@ go test ./... && go vet ./...
   `ChatStore.clearHistory`；API Key 先 `verify` 再保存，可清除）；34–36 应用页（字号、外观、语言
   写服务端 `preferences`；32/33 与 35/36 是「设置页上盖一层」）。**外观与字号已经真实生效**
   （`DeepseekTheme` 读 `themePreference`，`LocalDensity.fontScale` 乘字号档位）；
-  语言只落库，界面文案仍是硬编码中文（i18n 未做）。新增 `fontSize`/`fontFollowSystem` 两个
+  语言已生效（2026-12-02 i18n：生成式 `strings_web.xml` + 手写 `strings_android.xml`、
+  `LocaleStore` + `attachBaseContext`/`recreate`、数据层 `UiText`；UI/render/许可/归档描述已迁）。
+  新增 `fontSize`/`fontFollowSystem` 两个
   Android 先加的偏好键；Web 保存设置时只写它认识的七个键，会把这两个抹掉（既有已知行为）。
   这一组屏的 401 已补成「统一回登录页」。**切换用户是「先验证、再切换」**：登录失败留在
   46/16，旧连接与档案不动；登录成功才 `openStore`，切到普通 User 会吊销上一个账号的管理面。
@@ -213,9 +218,9 @@ go test ./... && go vet ./...
   语言弹窗；改名改密、导入导出、Key 保存/清除仍待走。
   **远程 HTTPS 也已实测**：tailnet 域名证书（系统信任）、HTTP/2、登录/设置/写 Key/流式/会话全通，
   非回环明文被网络安全策略拦掉（清单见产品文档 §7）。
-  已定但**未实现**：上传前图片缩放、「删除会话时清理不再引用的附件」、
-  流式呈现的淡入/保底高度/平滑滚动/防抖
-  （正文已按 Markdown 排版、代码块已高亮、公式与 Mermaid 已出图，但整条消息仍不做位图）。
+  已定但**未实现**：「删除会话时清理本地原件」、流式淡入/保底高度/防抖、顶栏静音、语音波形
+  （上传前图片缩放、TTS AudioFocus、跟随滚动、i18n 已补；正文已按 Markdown 排版、代码块已高亮、
+  公式与 Mermaid 已出图，整条消息仍不做位图）。
   **3a-1 继续用原生 Material3，37 只保留交互（2026-12-01）**：37 这轮把「功能」和「视觉」
   混在一起做，现在只留功能——按钮都在，但一律用 Material3 默认组件，不套设计稿。
   保留的交互：思考展开/收起（简单 TextButton，不做 5 行限行窗口/渐隐/竖向箭头）、
@@ -246,9 +251,10 @@ go test ./... && go vet ./...
   文件 = 原 SAF；上限取状态层 `MAX_DRAFT_FILES`（50），校验仍只在 `addDraftFiles`。
   来源是**输入卡下方内联的一块**（不是弹窗）：展开时「+」变成「×」、再点收起，选完来源自动收起；
   3a-1 用三个 M3 默认按钮排成一行，瓷砖视觉留 3a-2。
-  **下一步**：转入 **3a-2 统一做视觉**（按 `docs/android-render.md` §5.2 与 47 张稿逐屏换皮，
-  先 37 再 13/12/20–36）；视觉阶段顺带补引用角标可点、来源条圆标、限行窗口与渐隐、等待三点、
-  平滑滚动/淡入/保底高度、语音波形；顶栏静音与 TTS 的 AudioFocus 仍未做。
+  **下一步**：功能批次已完成并提交（534 条 JVM 单测 + clean `assembleDebug`，待真机验收）；
+  详细 TODO 见 `docs/android-product.md` §12（先真机验收，用户批准后转 3a-2 视觉）；
+  视觉阶段补来源条圆标、限行窗口与渐隐、等待三点、淡入/保底高度、语音波形、顶栏静音。
+  引用角标可点、TTS AudioFocus、跟随滚动、i18n、图片缩放已补，真机待验。
   切到远程时停掉本机 `serve` 已由 `Effect.CloseLocal` 接上（停 serve → 关 ipc → 关连接），2026-12-01 真机复验通过。
   状态层照搬 `src/` 语义，不改 `src/`，保上游可合并。
   静态界面示意 47 张 + 37 的 7 张中间态稿（`docs/android/mockups/`），聊天这一组（37–43）已定稿：

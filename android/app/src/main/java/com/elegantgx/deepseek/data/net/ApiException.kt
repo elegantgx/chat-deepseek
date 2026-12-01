@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.net
 
+import com.elegantgx.deepseek.data.text.UiText
+
 /**
  * `/api/v1` 的失败分类。上层只需要区分三件事：需要重新登录、这个操作被拒、网络不通。
  *
@@ -11,6 +13,11 @@ class ApiException(
     val code: String,
     message: String,
     cause: Throwable? = null,
+    /**
+     * 本地已经知道该跟用户说什么时带上它（例如「登录成功但会话立刻失效」），
+     * 界面优先用它，`message` 只留给日志。服务端给的 message 仍是 `Raw` 透出。
+     */
+    val uiText: UiText? = null,
 ) : Exception(message, cause) {
 
     val isUnauthorized: Boolean get() = status == 401

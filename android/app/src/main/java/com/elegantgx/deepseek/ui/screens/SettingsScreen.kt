@@ -6,13 +6,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.BuildConfig
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.net.ServerTarget
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.data.settings.Preferences
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
 
 /**
  * 13 设置。出口表里的八行在这里：服务器、账号管理、数据管理、语言、外观、字体大小、
@@ -28,60 +32,63 @@ fun SettingsScreen(
     dialog: (@Composable () -> Unit)? = null,
 ) {
     ScreenScaffold(
-        title = "设置",
+        title = stringResource(R.string.android_settings),
         ui = ui,
         onEvent = onEvent,
-        subtitle = info.serverLabel.ifBlank { "未连接" },
+        subtitle = info.serverLabel?.text() ?: stringResource(R.string.android_not_connected),
     ) {
-        SettingsGroup(title = "服务器") {
+        SettingsGroup(title = stringResource(R.string.android_server)) {
             SettingsRow(
-                title = info.serverLabel.ifBlank { "未连接" },
+                title = info.serverLabel?.text() ?: stringResource(R.string.android_not_connected),
                 detail = serverDetail(info),
                 onClick = { onEvent(UiEvent.OpenServerDetail) },
             )
         }
 
-        SettingsGroup(title = "账户") {
+        SettingsGroup(title = stringResource(R.string.android_group_account)) {
             SettingsRow(
-                title = "账号管理",
+                title = stringResource(R.string.android_account_manage),
                 onClick = { onEvent(UiEvent.OpenAccountManage) },
             )
             SettingsDivider()
             SettingsRow(
-                title = "数据管理",
+                title = stringResource(R.string.android_data_manage),
                 onClick = { onEvent(UiEvent.OpenDataManage) },
             )
         }
 
-        SettingsGroup(title = "应用") {
+        SettingsGroup(title = stringResource(R.string.android_group_app)) {
             SettingsRow(
-                title = "语言",
+                title = stringResource(R.string.settings_locale_preference),
                 value = languageLabel(info.preferences.locale),
                 onClick = { onEvent(UiEvent.OpenLanguage) },
             )
             SettingsDivider()
             SettingsRow(
-                title = "外观",
+                title = stringResource(R.string.android_appearance),
                 value = themeLabel(info.preferences.themePreference),
                 onClick = { onEvent(UiEvent.OpenAppearance) },
             )
             SettingsDivider()
             SettingsRow(
-                title = "字体大小",
+                title = stringResource(R.string.android_font_size),
                 value = fontLabel(info.preferences),
                 onClick = { onEvent(UiEvent.OpenFontSize) },
             )
         }
 
-        SettingsGroup(title = "关于") {
-            SettingsRow(title = "版本", value = BuildConfig.VERSION_NAME)
+        SettingsGroup(title = stringResource(R.string.setting_dialog_aside_about_option_label)) {
+            SettingsRow(title = stringResource(R.string.android_version), value = BuildConfig.VERSION_NAME)
             SettingsDivider()
-            SettingsRow(title = "开源许可", onClick = { onEvent(UiEvent.OpenLicense) })
+            SettingsRow(
+                title = stringResource(R.string.android_open_source_licenses),
+                onClick = { onEvent(UiEvent.OpenLicense) },
+            )
         }
 
         SettingsGroup {
             SettingsRow(
-                title = "退出登录",
+                title = stringResource(R.string.logout),
                 danger = true,
                 onClick = { onEvent(UiEvent.Logout) },
             )
@@ -94,7 +101,7 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            "内容由 AI 生成，请仔细甄别",
+            stringResource(R.string.content_caveat),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -102,34 +109,38 @@ fun SettingsScreen(
     dialog?.invoke()
 }
 
+@Composable
 private fun serverDetail(info: ConnectionInfo): String? = when (val target = info.target) {
-    is ServerTarget.Local -> "本机 ${target.listen}"
+    is ServerTarget.Local -> tr(R.string.android_server_detail_local, "listen" to target.listen)
     is ServerTarget.Remote -> target.origin
     null -> null
 }
 
-/** 语言偏好不存在 = 跟随系统（与 Web 的 `initialLocale` 同一个语义）。 */
+/** 语言偏好不存在 = 跟随系统。 */
+@Composable
 private fun languageLabel(locale: String?): String = when (locale) {
-    "zh-CN" -> "中文"
+    "zh-CN" -> tr(R.string.android_language_zh)
     "en-US" -> "English"
-    else -> "跟随系统"
+    else -> stringResource(R.string.android_follow_system)
 }
 
+@Composable
 private fun themeLabel(theme: String?): String = when (theme) {
-    "light" -> "浅色"
-    "dark" -> "深色"
-    else -> "跟随系统"
+    "light" -> stringResource(R.string.avatar_menu_settings_dialog_theme_select_light_option)
+    "dark" -> stringResource(R.string.avatar_menu_settings_dialog_theme_select_dark_option)
+    else -> stringResource(R.string.avatar_menu_settings_dialog_theme_select_system_option)
 }
 
+@Composable
 private fun fontLabel(preferences: Preferences): String {
     if (preferences.fontFollowSystem) {
-        return "跟随系统"
+        return stringResource(R.string.android_follow_system)
     }
     return when (preferences.fontSizePercent) {
-        85 -> "小"
-        95 -> "较小"
-        110 -> "较大"
-        125 -> "大"
-        else -> "标准"
+        85 -> tr(R.string.android_font_small)
+        95 -> tr(R.string.android_font_smaller)
+        110 -> tr(R.string.android_font_larger)
+        125 -> tr(R.string.android_font_large)
+        else -> tr(R.string.android_font_standard)
     }
 }

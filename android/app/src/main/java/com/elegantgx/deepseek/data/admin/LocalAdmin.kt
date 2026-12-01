@@ -1,5 +1,9 @@
 package com.elegantgx.deepseek.data.admin
 
+import androidx.annotation.StringRes
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.data.text.UiTextException
 import com.elegantgx.deepseek.ipc.IpcError
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
@@ -45,8 +49,12 @@ class LocalAdmin @Inject constructor(
         "account.add",
         params = {
             val name = username.trim()
-            require(name.isNotEmpty()) { "用户名不能为空" }
-            require(password.length >= 8) { "密码至少 8 位" }
+            if (name.isEmpty()) {
+                throw UiTextException(UiText.res(R.string.android_username_empty))
+            }
+            if (password.length < MIN_PASSWORD_LENGTH) {
+                throw UiTextException(UiText.res(R.string.android_password_min))
+            }
             buildMap {
                 put("username", name)
                 put("password", password)
@@ -67,7 +75,9 @@ class LocalAdmin @Inject constructor(
     suspend fun restoreBackup(file: String): AdminResult<Unit> = request(
         "backup.restore",
         params = {
-            require(file.isNotBlank()) { "没有选中备份" }
+            if (file.isBlank()) {
+                throw UiTextException(UiText.res(R.string.android_no_backup_chosen))
+            }
             mapOf("file" to file)
         },
     ) { Unit }
@@ -75,7 +85,9 @@ class LocalAdmin @Inject constructor(
     suspend fun deleteBackup(file: String): AdminResult<Unit> = request(
         "backup.delete",
         params = {
-            require(file.isNotBlank()) { "没有选中备份" }
+            if (file.isBlank()) {
+                throw UiTextException(UiText.res(R.string.android_no_backup_chosen))
+            }
             mapOf("file" to file)
         },
     ) { Unit }
@@ -115,11 +127,13 @@ class LocalAdmin @Inject constructor(
         "config.set",
         params = {
             val origin = apiOrigin.trim()
-            require(origin.startsWith("http://") || origin.startsWith("https://")) {
-                "API 地址要以 http:// 或 https:// 开头"
+            if (!origin.startsWith("http://") && !origin.startsWith("https://")) {
+                throw UiTextException(UiText.res(R.string.android_api_address_invalid))
             }
             val dir = backupDir.trim()
-            require(dir.isEmpty() || dir.startsWith("/")) { "备份目录必须是绝对路径，或留空" }
+            if (dir.isNotEmpty() && !dir.startsWith("/")) {
+                throw UiTextException(UiText.res(R.string.android_backup_dir_invalid))
+            }
             mapOf("apiOrigin" to origin, "backupDir" to dir)
         },
     ) { Unit }
@@ -150,23 +164,41 @@ private fun JsonElement?.string(): String = (this as? JsonPrimitive)?.contentOrN
  * 也可能是管理面登录态过期（ipc 重启/文件丢失）——**不能一律说成没有权限**，
  * 那会把真正的 Owner 引去改账户，而问题其实只是一次重新登录。
  */
-internal fun failureMessage(e: Throwable): String = when (e) {
+internal fun failureMessage(e: Throwable): UiText = when (e) {
+    is UiTextException -> e.text
     is IpcError -> when (e.code) {
-        "permission_denied" -> e.detail.ifBlank { "当前账户没有管理权限。" }
+        // 服务端 detail 比客户端再编一句更准：有 detail 就原样透出。
+        "permission_denied" -> detailOr(e.detail, R.string.android_admin_permission_denied)
         "unauthenticated" -> when {
             // 管理面明确说了权限不足：这才是「当前账户不是管理员」。
             e.detail.contains("没有 CLI 管理权限") ->
-                "当前账户没有本机管理权限（只有 Admin/Owner 可以管理账户）。"
+                UiText.res(R.string.android_admin_manage_restricted)
             // 「需要先登录」不能当成权限不足：普通 User 会走到这里，管理面过期也会。
             // 普通 User 在 20/21 已经按 HTTP groups 被挡住，这里按更常见的过期来措辞。
-            else -> "本机管理面未登录或已过期：管理员请从「账号管理 → 切换用户」重新登录本机。"
+            else -> UiText.res(R.string.android_admin_not_logged_in)
         }
-        "unavailable" -> e.detail.ifBlank { "服务当前不可用。" }
-        "conflict" -> e.detail.ifBlank { "目标已存在。" }
-        "not_found" -> e.detail.ifBlank { "目标不存在。" }
-        "bad_request" -> e.detail.ifBlank { "请求参数不合法。" }
-        else -> e.detail.ifBlank { "操作失败（${e.code}）。" }
+        "unavailable" -> detailOr(e.detail, R.string.android_admin_unavailable)
+        "conflict" -> detailOr(e.detail, R.string.android_admin_conflict)
+        "not_found" -> detailOr(e.detail, R.string.android_admin_not_found)
+        "bad_request" -> detailOr(e.detail, R.string.android_admin_bad_request)
+        else -> detailOr(
+            e.detail,
+            R.string.android_admin_failed_code,
+            "code" to e.code,
+        )
     }
-    is IllegalArgumentException -> e.message ?: "填写的内容不对。"
-    else -> "操作失败：${e.message ?: e.javaClass.simpleName}"
+    // 参数校验现在是 UiTextException；留这一条兜内部误用的 IllegalArgumentException。
+    is IllegalArgumentException -> e.message?.takeIf { it.isNotBlank() }?.let(UiText::raw)
+        ?: UiText.res(R.string.android_input_invalid)
+    else -> UiText.res(
+        R.string.android_operation_failed_detail,
+        "message" to (e.message ?: e.javaClass.simpleName),
+    )
 }
+
+/** 服务端 detail 为空时回落到本地资源文案；有 detail 就原样透出。 */
+private fun detailOr(detail: String, @StringRes fallback: Int, vararg args: Pair<String, Any?>): UiText =
+    if (detail.isBlank()) UiText.res(fallback, *args) else UiText.raw(detail)
+
+/** 与服务端 `auth.ValidatePassword` 一致的最小长度（本地表单先挡一次）。 */
+private const val MIN_PASSWORD_LENGTH = 8

@@ -1,24 +1,31 @@
 package com.elegantgx.deepseek.ui.screens
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
+
 /**
  * 开源许可清单，纯 Kotlin：不依赖 Android 框架，也不依赖 Compose。
  *
  * 之所以把数据单独拆出来：许可信息是分发义务（要能查、能测），不是界面；单测跑在
- * JVM 上，不该为了核对条目去启动 Compose。界面只把这份数据原样摆出来。
+ * JVM 上，不该为了核对条目去启动 Compose。界面只把这份数据摆出来。
+ *
+ * 文案（分组标题、组件名、说明、含中文的许可名）全部是 [UiText]：数据层只说是哪句话，
+ * 界面层按当前语言取（见 `LicenseScreen`）。英文的组件名/许可名用 [UiText.Raw]——它们是
+ * 专有名词，不需要翻译。
  *
  * 版本号的唯一依据是 `android/gradle/libs.versions.toml`。改依赖时必须一起改，
  * 页面写着过期版本会由 [LicenseContentTest] 直接拦下。
  */
 data class LicenseEntry(
-    val name: String,
+    val name: UiText,
     val version: String?,
-    val license: String,
-    val note: String? = null,
+    val license: UiText,
+    val note: UiText? = null,
 )
 
-/** 一个许可类型分组；[entries] 已在组内按名称排好，界面不重复排序。 */
+/** 一个许可类型分组；[entries] 在界面渲染时按当前语言的名称排序（见 [orderedLicenseSections]）。 */
 data class LicenseSection(
-    val title: String,
+    val title: UiText,
     val entries: List<LicenseEntry>,
 )
 
@@ -44,115 +51,129 @@ private const val MERMAID_VERSION = "11.10.1"
  * 混进宽松许可里会让人以为整包都只有一个许可。
  */
 fun licenseSections(): List<LicenseSection> = listOf(
-    LicenseSection(title = "本项目", entries = listOf(projectEntry())),
-    LicenseSection(title = "宽松许可", entries = permissiveEntries().sortedBy { it.name }),
-    LicenseSection(title = "copyleft 许可", entries = listOf(jlatexMathEntry())),
+    LicenseSection(
+        title = UiText.res(R.string.android_license_section_project),
+        entries = listOf(projectEntry()),
+    ),
+    LicenseSection(
+        title = UiText.res(R.string.android_license_section_permissive),
+        entries = permissiveEntries(),
+    ),
+    LicenseSection(
+        title = UiText.res(R.string.android_license_section_copyleft),
+        entries = listOf(jlatexMathEntry()),
+    ),
 )
+
+/**
+ * 组内按**当前界面语言**的名称排序：许可清单是给人扫的，跟着语言排才对。
+ *
+ * [resolve] 由界面层传入（`UiText` 的取值能力只在界面层有）；这里保持纯函数，
+ * 单测可以用假 resolver 钉住排序规则。
+ */
+fun orderedLicenseSections(resolve: (UiText) -> String): List<LicenseSection> =
+    licenseSections().map { section ->
+        section.copy(entries = section.entries.sortedBy { resolve(it.name) })
+    }
 
 private fun projectEntry(): LicenseEntry = LicenseEntry(
-    name = "chat-deepseek",
+    name = UiText.raw("chat-deepseek"),
     version = APP_VERSION,
-    license = "MIT",
-    note = "Copyright (c) 2026 DeepSeek。许可全文见仓库根目录的 LICENSE；" +
-        "本项目 fork 自 deepseek-ai/chat-demo，同样以 MIT 发布。",
+    license = UiText.raw("MIT"),
+    note = UiText.res(R.string.android_license_note_project),
 )
 
-/** 只放真正随 APK 分发的第三方组件；组内名称由调用方排序。 */
+/** 只放真正随 APK 分发的第三方组件；渲染时按名称排序，这里不排序。 */
 private fun permissiveEntries(): List<LicenseEntry> = listOf(
     LicenseEntry(
-        name = "AndroidX Jetpack Compose（含 Material3）",
+        name = UiText.res(R.string.android_license_name_compose),
         version = COMPOSE_BOM_VERSION,
-        license = "Apache-2.0",
-        note = "版本由 Compose BOM 2024.12.01 决定：UI / Foundation / Runtime 为 1.7.6，" +
-            "Material3 为 1.3.1。",
+        license = UiText.raw("Apache-2.0"),
+        note = UiText.res(R.string.android_license_note_compose),
     ),
     LicenseEntry(
-        name = "commonmark-java",
+        name = UiText.raw("commonmark-java"),
         version = COMMONMARK_VERSION,
-        license = "BSD-2-Clause",
-        note = "Markdown 解析器；同一发行版的三个语法扩展也分别列一条。",
+        license = UiText.raw("BSD-2-Clause"),
+        note = UiText.res(R.string.android_license_note_commonmark),
     ),
     LicenseEntry(
-        name = "commonmark-java autolink 扩展",
+        name = UiText.res(R.string.android_license_name_commonmark_autolink),
         version = COMMONMARK_VERSION,
-        license = "BSD-2-Clause",
-        note = "把裸 URL 与邮箱地址自动识别成链接。",
+        license = UiText.raw("BSD-2-Clause"),
+        note = UiText.res(R.string.android_license_note_autolink),
     ),
     LicenseEntry(
-        name = "commonmark-java gfm-tables 扩展",
+        name = UiText.res(R.string.android_license_name_commonmark_gfm_tables),
         version = COMMONMARK_VERSION,
-        license = "BSD-2-Clause",
-        note = "GFM 表格语法。",
+        license = UiText.raw("BSD-2-Clause"),
+        note = UiText.res(R.string.android_license_note_gfm_tables),
     ),
     LicenseEntry(
-        name = "commonmark-java task-list-items 扩展",
+        name = UiText.res(R.string.android_license_name_commonmark_task_list),
         version = COMMONMARK_VERSION,
-        license = "BSD-2-Clause",
-        note = "GFM 任务列表的勾选项。",
+        license = UiText.raw("BSD-2-Clause"),
+        note = UiText.res(R.string.android_license_note_task_list),
     ),
     LicenseEntry(
-        name = "Go 服务端依赖",
+        name = UiText.res(R.string.android_license_name_go_deps),
         version = null,
-        license = "BSD-3-Clause",
-        note = "APK 内嵌的 Go 本机服务端所依赖的模块：golang.org/x/crypto、golang.org/x/sys、" +
-            "golang.org/x/term 与 modernc.org/sqlite，许可均为 BSD-3-Clause；完整清单见仓库 go.mod。",
+        license = UiText.raw("BSD-3-Clause"),
+        note = UiText.res(R.string.android_license_note_go_deps),
     ),
     LicenseEntry(
-        name = "HaliLib compose-richtext",
+        name = UiText.raw("HaliLib compose-richtext"),
         version = HALILIB_VERSION,
-        license = "Apache-2.0",
-        note = "只用到 RichTextString、列表、表格这些排版原语，不启用它的整套渲染器。" +
-            "alpha04 起改用 Kotlin 2.3 编译，与本项目的 Kotlin 2.0.21 不兼容，所以锁在 alpha03。",
+        license = UiText.raw("Apache-2.0"),
+        note = UiText.res(R.string.android_license_note_halilib),
     ),
     LicenseEntry(
-        name = "Hilt（Dagger）",
+        name = UiText.res(R.string.android_license_name_hilt),
         version = HILT_VERSION,
-        license = "Apache-2.0",
-        note = "含 hilt-android 与 hilt-android-compiler（KSP 注解处理）。",
+        license = UiText.raw("Apache-2.0"),
+        note = UiText.res(R.string.android_license_note_hilt),
     ),
     LicenseEntry(
-        name = "Kotlin",
+        name = UiText.raw("Kotlin"),
         version = KOTLIN_VERSION,
-        license = "Apache-2.0",
-        note = "语言、标准库与 Compose 编译器插件。",
+        license = UiText.raw("Apache-2.0"),
+        note = UiText.res(R.string.android_license_note_kotlin),
     ),
     LicenseEntry(
-        name = "Lucide icons",
+        name = UiText.raw("Lucide icons"),
         version = null,
-        license = "ISC",
-        note = "输入卡「添加附件」的 circle-plus 图标（24×24 描边矢量）转成 Android vector drawable；" +
-            "只取 shape 路径，未引入图标包。",
+        license = UiText.raw("ISC"),
+        note = UiText.res(R.string.android_license_note_lucide),
     ),
     LicenseEntry(
-        name = "kotlinx.coroutines",
+        name = UiText.raw("kotlinx.coroutines"),
         version = COROUTINES_VERSION,
-        license = "Apache-2.0",
-        note = "协程运行时；设置、连接与流式回复都靠它切线程。",
+        license = UiText.raw("Apache-2.0"),
+        note = UiText.res(R.string.android_license_note_coroutines),
     ),
     LicenseEntry(
-        name = "kotlinx.serialization",
+        name = UiText.raw("kotlinx.serialization"),
         version = SERIALIZATION_VERSION,
-        license = "Apache-2.0",
-        note = "JSON 序列化与对应的编译器插件。",
+        license = UiText.raw("Apache-2.0"),
+        note = UiText.res(R.string.android_license_note_serialization),
     ),
     LicenseEntry(
-        name = "mermaid",
+        name = UiText.raw("mermaid"),
         version = MERMAID_VERSION,
-        license = "MIT",
-        note = "assets/mermaid/mermaid.min.js，原样拷贝自 Web 端 mermaid@11.10.1。" +
-            "bundle 内还含 dagre、d3 等上游依赖（MIT / Apache-2.0），许可见同目录 LICENSE.txt。",
+        license = UiText.raw("MIT"),
+        note = UiText.res(R.string.android_license_note_mermaid),
     ),
     LicenseEntry(
-        name = "OkHttp",
+        name = UiText.raw("OkHttp"),
         version = OKHTTP_VERSION,
-        license = "Apache-2.0",
-        note = "数据面 /api/v1 与 SSE 流式请求的 HTTP 客户端。",
+        license = UiText.raw("Apache-2.0"),
+        note = UiText.res(R.string.android_license_note_okhttp),
     ),
     LicenseEntry(
-        name = "Prism4j",
+        name = UiText.raw("Prism4j"),
         version = PRISM4J_VERSION,
-        license = "Apache-2.0",
-        note = "app.nekogram:prism4j 维护分支；语法定义移植自 Prism.js（MIT），用于代码块高亮。",
+        license = UiText.raw("Apache-2.0"),
+        note = UiText.res(R.string.android_license_note_prism4j),
     ),
 )
 
@@ -161,10 +182,8 @@ private fun permissiveEntries(): List<LicenseEntry> = listOf(
  * 而是让人能看懂为什么 MIT 的包可以带 GPL 的库，以及字体另有许可。
  */
 private fun jlatexMathEntry(): LicenseEntry = LicenseEntry(
-    name = "JLaTeXMath（ru.noties:jlatexmath-android）",
+    name = UiText.res(R.string.android_license_name_jlatexmath),
     version = JLATEXMATH_VERSION,
-    license = "GPL-2.0 + 链接例外",
-    note = "copyleft：GPL-2.0 要求分发时随附可查的许可信息，本页正是为此存在。" +
-        "链接例外允许把库与独立模块链接后按自选许可分发，本项目因此仍以 MIT 发布、未修改库本身；" +
-        "AAR 内的 TeX 字体另有 OFL、Knuth、公有领域等许可。",
+    license = UiText.res(R.string.android_license_gpl_linking_exception),
+    note = UiText.res(R.string.android_license_note_jlatexmath),
 )

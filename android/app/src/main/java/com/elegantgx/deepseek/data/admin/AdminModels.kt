@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.data.admin
 
+import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.data.profile.ProfileStore
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -69,7 +70,7 @@ data class HostView(
 /** 管理面动作的统一结果：失败一定带一句能直接贴到界面上的中文。 */
 sealed interface AdminResult<out T> {
     data class Ok<T>(val value: T) : AdminResult<T>
-    data class Failed(val message: String) : AdminResult<Nothing>
+    data class Failed(val message: UiText) : AdminResult<Nothing>
 }
 
 /**
@@ -82,7 +83,7 @@ sealed interface AdminResult<out T> {
 sealed interface RestoreOutcome {
     data object Started : RestoreOutcome
     data object NeedLogin : RestoreOutcome
-    data class Failed(val message: String, val serviceRunning: Boolean) : RestoreOutcome
+    data class Failed(val message: UiText, val serviceRunning: Boolean) : RestoreOutcome
 }
 
 // ---- 显示格式：只做投影，不改原始值 ----

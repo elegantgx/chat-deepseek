@@ -19,6 +19,42 @@ val verifyRemoteOrigin = providers.gradleProperty("verifyRemoteOrigin").getOrEls
 val verifyRemoteUser = providers.gradleProperty("verifyRemoteUser").getOrElse("")
 val verifyRemotePass = providers.gradleProperty("verifyRemotePass").getOrElse("")
 
+// ---------------------------------------------------------------------------
+// Web 端 i18n → Android 字符串资源
+//
+// 生成器读 `src/i18n/zh.ts`、`en.ts`，写 `res/values/strings_web.xml`（英文）与
+// `res/values-zh/strings_web.xml`（中文）。生成文件不手改，改文案改 src/i18n。
+//
+// **Node 是仓库既有的前置依赖**（README 要求 Node 22.12+，Web 构建、脚本与 Electron 都要它），
+// 这里没有引入新的构建工具链。Node 22.12 需要显式开 `--experimental-strip-types` 才能
+// import .ts；22.18/24 起默认开启，重复传这个开关是安全的。找不到 node 时构建会直接报
+// 「node: not found」，这是有意的：宁可构建失败，也不让 APK 带着上一份陈旧的文案出包。
+//
+// inputs/outputs 让 Gradle 只在 zh.ts/en.ts/生成器变了以后重跑；clean 掉生成文件后，
+// preBuild 会先把它们重建出来，再交给 AAPT 合并。
+// ---------------------------------------------------------------------------
+val repoRoot = rootProject.projectDir.parentFile
+val nodeBinary = providers.gradleProperty("nodeBinary").getOrElse("node")
+val genAndroidStrings = tasks.register<Exec>("genAndroidStrings") {
+    description = "从 src/i18n/{zh,en}.ts 生成 Android strings_web.xml"
+    group = "build"
+    workingDir = repoRoot
+    commandLine(
+        nodeBinary,
+        "--experimental-strip-types",
+        "tools/gen-android-strings.mjs",
+    )
+    inputs.file(repoRoot.resolve("src/i18n/zh.ts"))
+    inputs.file(repoRoot.resolve("src/i18n/en.ts"))
+    inputs.file(repoRoot.resolve("tools/gen-android-strings.mjs"))
+    outputs.file(repoRoot.resolve("android/app/src/main/res/values/strings_web.xml"))
+    outputs.file(repoRoot.resolve("android/app/src/main/res/values-zh/strings_web.xml"))
+}
+
+// 生成资源必须先于资源合并与编译：clean build 时 res/ 里还没有这两个文件。
+tasks.named("preBuild") { dependsOn(genAndroidStrings) }
+
+
 android {
     namespace = "com.elegantgx.deepseek"
     compileSdk = 35

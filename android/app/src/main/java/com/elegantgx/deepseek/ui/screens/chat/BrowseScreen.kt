@@ -36,9 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.elegantgx.deepseek.R
 import kotlinx.coroutines.launch
 
 /**
@@ -60,10 +62,11 @@ fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
     val safeUrl = remember(url) { browseUrlOrNull(url) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val displayTitle = remember(title, safeUrl) {
+    val fallbackTitle = stringResource(R.string.android_in_app_browse)
+    val displayTitle = remember(title, safeUrl, fallbackTitle) {
         title.trim().takeIf { it.isNotEmpty() }
             ?: safeUrl?.let { runCatching { Uri.parse(it).host }.getOrNull() }?.takeIf { it.isNotBlank() }
-            ?: "站内浏览"
+            ?: fallbackTitle
     }
 
     Scaffold(
@@ -72,7 +75,7 @@ fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
             TopAppBar(
                 title = { Text(text = displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    TextButton(onClick = onClose) { Text("关闭") }
+                    TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
                 },
                 actions = {
                     // 非法地址连入口都不给：网页在本机开不了，塞给外部浏览器也只会得到同样的错误。
@@ -83,7 +86,7 @@ fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
                                     scope.launch { snackbar.showSnackbar(message) }
                                 }
                             },
-                        ) { Text("用浏览器打开") }
+                        ) { Text(stringResource(R.string.android_open_in_browser)) }
                     }
                 },
             )
@@ -102,7 +105,7 @@ fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("网页地址无效，无法在站内打开", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.android_invalid_url), style = MaterialTheme.typography.bodyLarge)
                 }
             } else {
                 // 用 key 强制换地址时重建整棵子树：AndroidView 的 factory 只在节点创建时调用，
@@ -171,7 +174,7 @@ private fun BrowsePage(safeUrl: String, onHint: (String) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("网页加载失败", style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.android_page_load_failed), style = MaterialTheme.typography.bodyLarge)
                 Button(
                     onClick = {
                         failed = false
@@ -179,7 +182,7 @@ private fun BrowsePage(safeUrl: String, onHint: (String) -> Unit) {
                         // 不去覆盖网页重定向后自己走到的地址。
                         webView.reload()
                     },
-                ) { Text("重试") }
+                ) { Text(stringResource(R.string.retry)) }
             }
         }
     }
@@ -230,7 +233,7 @@ private fun createBrowseWebView(
     // 不接管下载：站内浏览是看网页，下载该由系统浏览器/下载器完成。
     // 不给提示的话用户只会看到「点了没反应」，所以只提示一句、不做事。
     setDownloadListener(DownloadListener { _, _, _, _, _ ->
-        onHint("站内浏览不支持下载，可用外部浏览器打开")
+        onHint(context.getString(R.string.android_download_unsupported))
     })
 }
 
@@ -251,6 +254,6 @@ private fun openInBrowser(context: Context, url: String, onUnavailable: (String)
         context.startActivity(intent)
     } catch (error: ActivityNotFoundException) {
         // 精简 ROM 可能没有任何应用能处理网页：不能崩，给一句中文提示即可。
-        onUnavailable("没有可用浏览器")
+        onUnavailable(context.getString(R.string.android_no_browser))
     }
 }

@@ -20,12 +20,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.history.ArchiveException
+import com.elegantgx.deepseek.data.history.ArchiveLimitException
+import com.elegantgx.deepseek.data.history.BackupException
 import com.elegantgx.deepseek.data.net.ApiException
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.data.text.UiTextException
+import com.elegantgx.deepseek.ui.i18n.text
 
 /**
  * 设置这一组（13、27–36、47）共用的控件。
@@ -156,12 +163,12 @@ fun FormField(
 
 /** 同屏红字。与 [ScreenScaffold] 顶部的 `ui.error` 分开：那一条是状态机的，这一条是本次操作的。 */
 @Composable
-fun FormError(message: String?) {
+fun FormError(message: UiText?) {
     if (message == null) {
         return
     }
     Text(
-        message,
+        message.text(),
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodyMedium,
     )
@@ -169,12 +176,12 @@ fun FormError(message: String?) {
 
 /** 同屏绿字/灰字：保存成功这类「不需要用户处理」的反馈。 */
 @Composable
-fun FormNotice(message: String?) {
+fun FormNotice(message: UiText?) {
     if (message == null) {
         return
     }
     Text(
-        message,
+        message.text(),
         color = MaterialTheme.colorScheme.primary,
         style = MaterialTheme.typography.bodyMedium,
     )
@@ -215,7 +222,7 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     danger: Boolean = false,
     working: Boolean = false,
-    error: String? = null,
+    error: UiText? = null,
 ) {
     AlertDialog(
         onDismissRequest = { if (!working) onDismiss() },
@@ -237,7 +244,7 @@ fun ConfirmDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !working) { Text("取消") }
+            TextButton(onClick = onDismiss, enabled = !working) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -250,10 +257,20 @@ fun ConfirmDialog(
  */
 internal fun ApiException.isSessionExpired(): Boolean = status == 401 && code == "unauthorized"
 
-/** 给用户看的一句话。服务端的 400/409 自带中文 message，直接用；归档错误单独说。 */
-internal fun Throwable.failureText(): String = when {
-    this is ArchiveException -> "这个文件不是可导入的历史归档。"
-    this is ApiException && isNetwork -> "连不上服务器，检查网络。"
-    this is ApiException -> message?.takeIf { it.isNotBlank() } ?: "操作失败，稍后再试。"
-    else -> message ?: "操作失败，稍后再试。"
+/**
+ * 给用户看的一句话。数据层已经带上 [UiText] 的（归档、校验、语音等）直接用；
+ * 服务端的 400/409 自带文案（Web 端直接显示）包成 [UiText.Raw] 原样透出；
+ * 网络错误与归档错误在本地判、用资源文案。不需要 Context：这里只构造，取值在界面层。
+ */
+internal fun Throwable.failureText(): UiText = when {
+    this is BackupException -> error.message
+    this is ArchiveException || this is ArchiveLimitException ->
+        UiText.res(R.string.android_archive_invalid)
+    this is UiTextException -> text
+    this is ApiException && uiText != null -> uiText
+    this is ApiException && isNetwork -> UiText.res(R.string.android_network_failed)
+    this is ApiException -> message?.takeIf { it.isNotBlank() }?.let(UiText::raw)
+        ?: UiText.res(R.string.android_operation_failed)
+    else -> message?.takeIf { it.isNotBlank() }?.let(UiText::raw)
+        ?: UiText.res(R.string.android_operation_failed)
 }

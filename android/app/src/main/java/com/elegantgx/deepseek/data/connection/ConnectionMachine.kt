@@ -1,5 +1,8 @@
 package com.elegantgx.deepseek.data.connection
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
+
 /**
  * 界面状态：一屏 + 它压着的来路。
  *
@@ -22,7 +25,7 @@ data class UiState(
     val localRunning: Boolean = false,
     val busy: Busy = Busy.None,
     /** 同屏红字：07 / 15 / 17 就是「原屏 + error」，不另占路由。 */
-    val error: String? = null,
+    val error: UiText? = null,
 ) {
     /** 当前屏站在哪台上；`null` 只可能是 01/02/03/14 这种「还没选」的屏。 */
     val server: Server? get() = route.server
@@ -78,7 +81,7 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
             // 不标上 localRunning，设置里会显示「服务已停止」，和事实对不上。
             state.toLogin(event.server).copy(
                 firstUse = false,
-                error = "登录已过期，请重新登录。",
+                error = UiText.res(R.string.android_session_expired),
                 localRunning = if (event.server == Server.Local) true else state.localRunning,
             )
         is UiEvent.BootedReady -> state.copy(
@@ -92,7 +95,9 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
             error = null,
         )
         UiEvent.BootedServeFailed ->
-            state.rooted(Route.ServerStopped).copy(error = "服务没起来，检查存储空间后重试。")
+            state.rooted(Route.ServerStopped).copy(
+            error = UiText.res(R.string.android_serve_failed_storage),
+        )
         UiEvent.BootedIpcFailed -> state.rooted(Route.ServerFailed)
         is UiEvent.BootedNetworkFailed -> when (val server = event.server) {
             Server.Local -> state.rooted(Route.ServerFailed)
@@ -174,7 +179,7 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         UiEvent.AccountCreated -> state.swap(Route.ServerReady)
         UiEvent.AccountRejected -> state.copy(
             busy = Busy.None,
-            error = "创建失败，换个用户名再试。",
+            error = UiText.res(R.string.android_account_create_failed),
         )
         is UiEvent.InputRejected -> state.copy(busy = Busy.None, error = event.message)
         UiEvent.Back -> state.back()
@@ -192,7 +197,10 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         // 09 的「启动服务」是进聊天的入口：聊天是根，来路（02）不要压在栈里——
         // 否则在聊天里按一次返回就弹回选服务器，和 11 是根的说法对不上。
         UiEvent.ServeStarted -> state.rooted(Route.ChatWelcome(Server.Local)).copy(localRunning = true)
-        UiEvent.ServeFailed -> state.copy(busy = Busy.None, error = "服务没起来，检查存储空间后重试。")
+        UiEvent.ServeFailed -> state.copy(
+            busy = Busy.None,
+            error = UiText.res(R.string.android_serve_failed_storage),
+        )
         // ServeNeedLogin 只在 serve 已经起来后发出：底下这一屏应变成 10，而不是继续显示 09。
         // 否则用户从 46 按返回会落回「服务已停止」，服务其实在跑——这就是真机上看到的
         // 「薛定谔的服务」。
@@ -213,7 +221,10 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         // 10 上只有「重启」会走到 ServeStarted，重启不换页（稿子上就是留在本屏）。
         UiEvent.ServeStarted -> state.copy(busy = Busy.None, localRunning = true)
         UiEvent.ServeStopped -> state.swap(Route.ServerStopped).copy(localRunning = false)
-        UiEvent.ServeFailed -> state.copy(busy = Busy.None, error = "服务没起来，检查存储空间后重试。")
+        UiEvent.ServeFailed -> state.copy(
+            busy = Busy.None,
+            error = UiText.res(R.string.android_serve_failed_storage),
+        )
         UiEvent.ServeNeedLogin -> state.push(Route.LocalLogin).copy(localRunning = true)
         UiEvent.OpenServerAccounts -> state.push(Route.ServerAccounts)
         UiEvent.OpenBackups -> state.push(Route.ServerBackups)
@@ -289,7 +300,10 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         // 地址只在输入框和事件里，本屏不存它：探活成功的那台由 [UiEvent.ProbeOk] 带回来。
         is UiEvent.SubmitOrigin -> state.copy(busy = Busy.Probing, error = null, localRunning = false)
         is UiEvent.ProbeOk -> state.push(Route.HealthzOk(event.origin)).copy(busy = Busy.None)
-        UiEvent.ProbeFailed -> state.copy(busy = Busy.None, error = "连不上这个地址，检查地址和网络。")
+        UiEvent.ProbeFailed -> state.copy(
+            busy = Busy.None,
+            error = UiText.res(R.string.android_probe_failed),
+        )
         UiEvent.Back -> state.back()
         else -> state
     }
@@ -303,7 +317,10 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     is Route.RemoteLogin -> when (event) {
         is UiEvent.SubmitLogin -> state.copy(busy = Busy.LoggingIn, error = null)
         UiEvent.LoginOk -> state.toChat()
-        UiEvent.LoginFailed -> state.copy(busy = Busy.None, error = "用户名或密码不对，再试一次。")
+        UiEvent.LoginFailed -> state.copy(
+            busy = Busy.None,
+            error = UiText.res(R.string.android_login_incorrect),
+        )
         is UiEvent.InputRejected -> state.copy(busy = Busy.None, error = event.message)
         UiEvent.RequestFailed -> state.swap(Route.RemoteFailed(route.origin))
         UiEvent.Back -> state.back()
@@ -314,9 +331,15 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     Route.LocalLogin -> when (event) {
         is UiEvent.SubmitLogin -> state.copy(busy = Busy.LoggingIn, error = null)
         UiEvent.LoginOk -> state.toChat()
-        UiEvent.LoginFailed -> state.copy(busy = Busy.None, error = "用户名或密码不对，再试一次。")
+        UiEvent.LoginFailed -> state.copy(
+            busy = Busy.None,
+            error = UiText.res(R.string.android_login_incorrect),
+        )
         is UiEvent.InputRejected -> state.copy(busy = Busy.None, error = event.message)
-        UiEvent.RequestFailed -> state.copy(busy = Busy.None, error = "连不上本机服务，检查服务是否在跑。")
+        UiEvent.RequestFailed -> state.copy(
+            busy = Busy.None,
+            error = UiText.res(R.string.android_local_service_unreachable),
+        )
         UiEvent.Back -> state.back()
         else -> state
     }
@@ -337,7 +360,7 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         // 「重试异常缓慢、像是根本连不上」就是这么来的）。
         UiEvent.ProbeFailed -> state.copy(
             busy = Busy.None,
-            error = "连不上这台服务器，检查网络后再试。",
+            error = UiText.res(R.string.android_remote_unreachable),
         )
         UiEvent.AuthExpired -> state.push(Route.RemoteLogin(route.origin))
         UiEvent.RequestFailed -> state.swap(Route.RemoteFailed(route.origin))
@@ -353,17 +376,17 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         is UiEvent.BootedNeedLogin -> state.push(Route.RemoteLogin(route.origin)).copy(firstUse = false)
         is UiEvent.BootedAuthExpired -> state.push(Route.RemoteLogin(route.origin)).copy(
             firstUse = false,
-            error = "登录已过期，请重新登录。",
+            error = UiText.res(R.string.android_session_expired),
         )
         is UiEvent.BootedNetworkFailed -> state.copy(
             busy = Busy.None,
-            error = "还是连不上这台服务器，检查网络后再试。",
+            error = UiText.res(R.string.android_remote_still_unreachable),
         )
         is UiEvent.ProbeOk -> state.swap(Route.RemoteDetail(event.origin)).copy(busy = Busy.None)
         // 探活失败也要落下忙碌态（同 19 的理由）：否则 45 上点「重连」会一直转圈。
         UiEvent.ProbeFailed -> state.copy(
             busy = Busy.None,
-            error = "连不上这台服务器，检查网络后再试。",
+            error = UiText.res(R.string.android_remote_unreachable),
         )
         UiEvent.AuthExpired -> state.push(Route.RemoteLogin(route.origin))
         UiEvent.OpenPicker -> state.push(Route.Picker(current = state.server)).copy(firstUse = false)
@@ -570,7 +593,10 @@ private fun UiState.toLogin(server: Server): UiState =
  */
 private fun UiState.requestFailed(): UiState = when (val server = server) {
     is Server.Remote -> swap(Route.RemoteFailed(server.origin))
-    Server.Local -> copy(busy = Busy.None, error = "连不上本机服务，检查服务是否在跑。")
+    Server.Local -> copy(
+                busy = Busy.None,
+                error = UiText.res(R.string.android_local_service_unreachable),
+            )
     null -> this
 }
 

@@ -4,7 +4,9 @@ import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.FetchContent
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.model.SearchItem
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Versions
+import com.elegantgx.deepseek.data.text.UiText
 import kotlin.math.roundToInt
 
 /**
@@ -75,18 +77,18 @@ internal fun isThinkingInProgress(reply: Message.Assistant): Boolean =
  * - 还在生成、还没有正文：`正在思考…`；
  * - 已结束/停止/失败、又没有正文：`已停止思考`（Web 的 `messageThinkStopped`）。
  */
-internal fun thinkingTitle(reply: Message.Assistant, now: Long): String? {
+internal fun thinkingTitle(reply: Message.Assistant, now: Long): UiText? {
     if (thinkingBlocks(reply).isEmpty()) {
         return null
     }
     if (hasAnswerText(reply)) {
-        val seconds = thinkingSeconds(reply, now) ?: return "已思考"
-        return "已思考（用时 $seconds 秒）"
+        val seconds = thinkingSeconds(reply, now) ?: return UiText.res(R.string.android_thinking_done)
+        return UiText.res(R.string.android_thinking_seconds, "count" to seconds)
     }
     if (reply.isStreaming || reply.isPending) {
-        return "正在思考…"
+        return UiText.res(R.string.android_thinking_running)
     }
-    return "已停止思考"
+    return UiText.res(R.string.android_thinking_stopped)
 }
 
 /**
@@ -115,12 +117,20 @@ internal fun branchLabel(versions: Versions?): String? {
     return "${versions.index + 1} / ${versions.ids.size}"
 }
 
-/** 38 长按菜单里的动作。 */
-internal enum class MessageAction(val label: String) {
-    COPY("复制"),
-    SELECT_TEXT("选择文本"),
-    REGENERATE("重新生成"),
-    SPEAK("朗读"),
+/** 38 长按菜单里的动作。文案是资源，界面层用 [label] 取当前语言的那句。 */
+internal enum class MessageAction {
+    COPY,
+    SELECT_TEXT,
+    REGENERATE,
+    SPEAK,
+}
+
+/** 菜单项文案：与 `src/i18n/zh.ts` 的 copy / select / regenerate / 朗读 对齐。 */
+internal fun MessageAction.label(): UiText = when (this) {
+    MessageAction.COPY -> UiText.res(R.string.copy)
+    MessageAction.SELECT_TEXT -> UiText.res(R.string.android_select_text)
+    MessageAction.REGENERATE -> UiText.res(R.string.regenerate)
+    MessageAction.SPEAK -> UiText.res(R.string.tts_play)
 }
 
 /**
@@ -163,8 +173,8 @@ internal sealed interface ReplyStep {
     /** 一段思考正文；相邻思考块合并成一段（照 Web 的 `mergedThinking`）。 */
     data class Thinking(val text: String) : ReplyStep
 
-    /** 一次工具调用，[label] 是给用户看的一行中文。 */
-    data class Tool(val label: String) : ReplyStep
+    /** 一次工具调用，[label] 是给用户看的一行文案。 */
+    data class Tool(val label: UiText) : ReplyStep
 }
 
 /** 把回复拆成 [ReplyStep] 列表；没有思考也没有工具调用时返回空列表（整块折叠区都不画）。 */
@@ -198,44 +208,78 @@ internal fun replySteps(reply: Message.Assistant): List<ReplyStep> {
     return steps
 }
 
-/** 工具调用的一行中文：动作 + 最有用的一条信息（查询词 / 网页标题）。 */
+/** 工具调用的一行文案：动作 + 最有用的一条信息（查询词 / 网页标题）。 */
 private fun toolLabel(use: Block.ServerToolUse, result: Block?): ReplyStep.Tool? {
     val fetched = (result as? Block.FetchResult)?.content as? FetchContent.Page
     return when (use.action) {
         "search" -> {
             val queries = use.queries.ifEmpty { listOfNotNull(use.query) }
-            val head = if (queries.isEmpty()) "搜索" else "搜索：" + queries.joinToString("、")
+            val head = if (queries.isEmpty()) {
+                UiText.res(R.string.android_tool_search)
+            } else {
+                UiText.res(
+                    R.string.android_tool_search_query,
+                    "query" to queries.joinToString("、"),
+                )
+            }
             val found = (result as? Block.SearchResult)
                 ?.items
                 ?.count { it is SearchItem.Result }
                 ?: 0
-            ReplyStep.Tool(if (found > 0) "$head（$found 个网页）" else head)
+            ReplyStep.Tool(
+                if (found > 0) {
+                    UiText.res(
+                        R.string.android_tool_search_with_results,
+                        "head" to head,
+                        "count" to found,
+                    )
+                } else {
+                    head
+                },
+            )
         }
-        "open_page" -> ReplyStep.Tool("打开：" + pageLabel(use, fetched))
-        "read_link" -> ReplyStep.Tool("阅读：" + pageLabel(use, fetched))
-        "find" -> use.pattern?.takeIf { it.isNotBlank() }?.let { ReplyStep.Tool("页内查找：$it") }
+        "open_page" -> ReplyStep.Tool(
+            UiText.res(R.string.android_tool_open, "label" to pageLabel(use, fetched)),
+        )
+        "read_link" -> ReplyStep.Tool(
+            UiText.res(R.string.android_tool_read, "label" to pageLabel(use, fetched)),
+        )
+        "find" -> use.pattern?.takeIf { it.isNotBlank() }?.let {
+            ReplyStep.Tool(UiText.res(R.string.android_tool_find, "pattern" to it))
+        }
         // 认不出的动作：有 URL 就按「打开网页」说，什么都没给就不占一行。
-        else -> pageLabel(use, fetched).let { label ->
-            if (use.useUrl == null && fetched == null) null else ReplyStep.Tool("打开：$label")
+        else -> {
+            val label = pageLabel(use, fetched)
+            if (use.useUrl == null && fetched == null) {
+                null
+            } else {
+                ReplyStep.Tool(UiText.res(R.string.android_tool_open, "label" to label))
+            }
         }
     }
 }
 
-private fun pageLabel(use: Block.ServerToolUse, page: FetchContent.Page?): String =
-    page?.title?.takeIf { it.isNotBlank() }
-        ?: page?.url?.takeIf { it.isNotBlank() }
-        ?: use.useUrl
-        ?: "网页"
+private fun pageLabel(use: Block.ServerToolUse, page: FetchContent.Page?): UiText =
+    page?.title?.takeIf { it.isNotBlank() }?.let(UiText::raw)
+        ?: page?.url?.takeIf { it.isNotBlank() }?.let(UiText::raw)
+        ?: use.useUrl?.let(UiText::raw)
+        ?: UiText.res(R.string.android_web_page)
 
 /**
- * 一条回复里会变化的内容长度，供消息列表判断「要不要跟随滚动」。
+ * 消息列表内容的「高度指纹」：只要会影响列表高度的数据变了，返回值就会变。
  *
- * 不直接比较整条 JSON：流式时每个增量都会生成新对象，深比较整包反而比数长度贵。
+ * 为什么不能只数 Text/Thinking 的字符：工具块/搜索块到达、失败文案出现、停止和定稿
+ * （正文从流式省电档换成完整排版，公式/Mermaid/代码高亮都会改高度）都不改字符数，
+ * 却会改高度。以前只数长度，上面这些帧不会触发贴底，跟随就「卡住」了。
+ *
+ * 为什么不深比较整条消息：流式每个增量都会生成新的 JSON 对象，整包比较和这里取哈希
+ * 是同一量级的开销；而旧实现每次重组都先把 `blocks` 解析一遍再数字符，比哈希整包更贵。
+ * 只算**最后一条**：流式只会让最后一条变长，前面的是历史，不会动。
  */
-internal fun contentLength(reply: Message.Assistant): Int = reply.blocks.sumOf { block ->
-    when (block) {
-        is Block.Text -> block.text.length
-        is Block.Thinking -> block.thinking.length
-        else -> 0
-    }
+internal fun messageListRevision(rows: List<Message>): Int {
+    var revision = rows.size
+    val last = rows.lastOrNull() ?: return revision
+    revision = revision * 31 + last.id.hashCode()
+    revision = revision * 31 + last.raw.hashCode()
+    return revision
 }

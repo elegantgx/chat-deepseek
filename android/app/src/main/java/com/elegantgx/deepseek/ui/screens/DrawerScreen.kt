@@ -25,12 +25,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.data.state.ChatState
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
 import kotlinx.coroutines.launch
 
 /**
@@ -53,6 +58,8 @@ fun DrawerScreen(
 ) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    // snackbar 在协程里弹，不在组合期，所以文案在这里先取成 String。
+    val context = LocalContext.current
     // 三个浮层都只记会话 id，不存整条快照：列表在改名/删除后会刷新，
     // 存快照会拿到过期标题；id 对应的会话没了，浮层自然不再渲染。
     var actionId by remember { mutableStateOf<String?>(null) }
@@ -63,9 +70,9 @@ fun DrawerScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("会话") },
+                title = { Text(tr(R.string.android_sessions)) },
                 navigationIcon = {
-                    TextButton(onClick = { onEvent(UiEvent.CloseDrawer) }) { Text("关闭") }
+                    TextButton(onClick = { onEvent(UiEvent.CloseDrawer) }) { Text(stringResource(R.string.close)) }
                 },
             )
         },
@@ -79,22 +86,24 @@ fun DrawerScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                info.serverLabel.ifBlank { "未连接" } + " · " + info.username.ifBlank { "-" },
+                (info.serverLabel?.text() ?: tr(R.string.android_not_connected)) +
+                    " · " +
+                    info.username.ifBlank { "-" },
                 style = MaterialTheme.typography.labelMedium,
             )
             // 稿子 12 里没有「新建对话」：新对话的入口在 37 顶栏（见 chat/ChatScreen.kt）。
             if (!chat.ready && !chat.initError) {
-                Text("正在读取会话…", style = MaterialTheme.typography.bodySmall)
+                Text(tr(R.string.android_loading_sessions), style = MaterialTheme.typography.bodySmall)
             }
             if (chat.initError) {
                 Text(
-                    "会话列表读取失败。",
+                    tr(R.string.android_session_list_failed),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             if (chat.ready && chat.sessions.isEmpty()) {
-                Text("还没有会话。", style = MaterialTheme.typography.bodyMedium)
+                Text(tr(R.string.android_no_sessions), style = MaterialTheme.typography.bodyMedium)
             }
             LazyColumn(modifier = Modifier.weight(1f)) {
                 items(chat.sessions, key = { it.id }) { session ->
@@ -118,19 +127,19 @@ fun DrawerScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            displaySessionTitle(session.title),
+                            displaySessionTitle(session.title, untitled = stringResource(R.string.untitled_chat)),
                             style = MaterialTheme.typography.bodyLarge,
                             color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            if (chat.streaming.contains(session.id)) "正在回复…" else "点开继续",
+                            if (chat.streaming.contains(session.id)) tr(R.string.android_replying) else tr(R.string.android_tap_to_continue),
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
                 }
             }
             HorizontalDivider()
-            WideOutlinedButton("设置", ui) { onEvent(UiEvent.OpenSettings) }
+            WideOutlinedButton(tr(R.string.android_settings), ui) { onEvent(UiEvent.OpenSettings) }
         }
     }
 
@@ -183,7 +192,7 @@ fun DrawerScreen(
                         }
                     } else {
                         // 失败时保留对话框（Web 同样不关），按钮恢复可点，用户可直接重试。
-                        snackbar.showSnackbar("删除对话失败，请重试")
+                        snackbar.showSnackbar(context.getString(R.string.session_delete_failed))
                     }
                 }
             },

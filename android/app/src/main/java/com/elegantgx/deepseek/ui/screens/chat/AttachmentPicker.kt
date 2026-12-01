@@ -17,8 +17,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.files.OutgoingFile
 import com.elegantgx.deepseek.data.state.MAX_DRAFT_FILES
+import com.elegantgx.deepseek.ui.i18n.formatTemplate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,10 +87,13 @@ internal fun rememberAttachmentPicker(
         }
         scope.launch {
             // 读字节可能很慢（云盘文件要现下载），整批放 IO；回调回到主线程。
-            val files = withContext(Dispatchers.IO) { readOutgoingFiles(resolver, uris) }
+            val fallbackName = context.getString(R.string.android_attachment)
+            val files = withContext(Dispatchers.IO) {
+                readOutgoingFiles(resolver, uris, fallbackName)
+            }
             if (files == null) {
                 // 整批放弃而不是跳过坏的那个：半批附件会让用户以为「选中的都加上了」。
-                onError("读取附件失败")
+                onError(context.getString(R.string.android_attachment_read_failed))
             } else {
                 onPicked(files)
             }
@@ -118,7 +123,7 @@ internal fun rememberAttachmentPicker(
         scope.launch {
             val photo = withContext(Dispatchers.IO) { readCapturedPhoto(File(path)) }
             if (photo == null) {
-                onError("读取附件失败")
+                onError(context.getString(R.string.android_attachment_read_failed))
             } else {
                 onPicked(listOf(photo))
             }
@@ -130,7 +135,7 @@ internal fun rememberAttachmentPicker(
         val photoFile = try {
             createPhotoFile(context)
         } catch (error: Exception) {
-            onError("拍照失败，请检查相机权限或重试")
+            onError(context.getString(R.string.android_photo_failed))
             return
         }
         val uri = try {
@@ -139,7 +144,7 @@ internal fun rememberAttachmentPicker(
             // 路径没在 file_provider_paths.xml 里暴露时 getUriForFile 会抛，这属于配置错误；
             // 对用户仍按「拍照不可用」报，不把异常抛到界面线程。
             photoFile.delete()
-            onError("拍照失败，请检查相机权限或重试")
+            onError(context.getString(R.string.android_photo_failed))
             return
         }
         pendingPhotoPath = photoFile.absolutePath
@@ -149,7 +154,7 @@ internal fun rememberAttachmentPicker(
             // 没有相机 App（部分模拟器/精简系统）会在 launch 时抛 ActivityNotFoundException。
             pendingPhotoPath = null
             photoFile.delete()
-            onError("拍照失败，请检查相机权限或重试")
+            onError(context.getString(R.string.android_photo_failed))
         }
     }
 
@@ -185,7 +190,12 @@ internal fun rememberAttachmentPicker(
 private fun createPhotoFile(context: Context): File {
     val dir = File(context.cacheDir, PHOTO_DIR_NAME)
     if (!dir.isDirectory && !dir.mkdirs()) {
-        throw IOException("拍照缓存目录建不出来：${dir.absolutePath}")
+        throw IOException(
+            formatTemplate(
+                context.getString(R.string.android_photo_dir_failed),
+                "path" to dir.absolutePath,
+            ),
+        )
     }
     // 文件名带时间戳：用户能看到「photo-<时间戳>.jpg」这样的名字，同一毫秒内重名时
     // createNewFile 返回 false 也无所谓，相机写入会整份覆盖，不另生成随机名只是为了可读。
@@ -230,11 +240,12 @@ internal fun readCapturedPhoto(file: File): OutgoingFile? {
 private fun readOutgoingFiles(
     resolver: ContentResolver,
     uris: List<Uri>,
+    fallbackName: String,
 ): List<OutgoingFile>? {
     val files = ArrayList<OutgoingFile>(uris.size)
     for (uri in uris) {
         val file = try {
-            readOutgoingFile(resolver, uri)
+            readOutgoingFile(resolver, uri, fallbackName)
         } catch (error: Exception) {
             // 权限撤销、provider 崩溃、流读一半断开都在这里收口；单条失败即整批失败。
             null
@@ -248,8 +259,12 @@ private fun readOutgoingFiles(
 }
 
 /** 读一个 Uri；拿不到名字/类型/字节都按缺省值兜底，读不到字节则返回 null。 */
-private fun readOutgoingFile(resolver: ContentResolver, uri: Uri): OutgoingFile? {
-    val (name, size) = queryNameAndSize(resolver, uri)
+private fun readOutgoingFile(
+    resolver: ContentResolver,
+    uri: Uri,
+    fallbackName: String,
+): OutgoingFile? {
+    val (name, size) = queryNameAndSize(resolver, uri, fallbackName)
     val mimeType = resolver.getType(uri) ?: "application/octet-stream"
     val bytes = resolver.openInputStream(uri)?.use { input ->
         // 初值封顶 8MB：SIZE 可能是异常大的值，直接拿它开数组会先 OOM，还没读到内容就失败了。
@@ -269,8 +284,12 @@ private fun readOutgoingFile(resolver: ContentResolver, uri: Uri): OutgoingFile?
     )
 }
 
-/** 读 DISPLAY_NAME 与 SIZE；缺列/空值都按缺省处理（名字兜底「附件」，大小 0 交给调用方当未知）。 */
-private fun queryNameAndSize(resolver: ContentResolver, uri: Uri): Pair<String, Long> {
+/** 读 DISPLAY_NAME 与 SIZE；缺列/空值都按缺省处理（名字兜底由调用方传，大小 0 交给调用方当未知）。 */
+private fun queryNameAndSize(
+    resolver: ContentResolver,
+    uri: Uri,
+    fallbackName: String,
+): Pair<String, Long> {
     var name: String? = null
     var size = 0L
     resolver.query(
@@ -291,7 +310,7 @@ private fun queryNameAndSize(resolver: ContentResolver, uri: Uri): Pair<String, 
             }
         }
     }
-    return (name?.takeIf { it.isNotBlank() } ?: "附件") to size
+    return (name?.takeIf { it.isNotBlank() } ?: fallbackName) to size
 }
 
 /** 拍照临时文件目录名；要与 `res/xml/file_provider_paths.xml` 的 cache-path 保持一致。 */

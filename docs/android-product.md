@@ -144,7 +144,7 @@ user/csrf/expiresAt，**没有 `hasApiKey`**（只有 `/auth/me` 的 `meResponse
 所以 `SessionManager.login` 登录成功后会再打一次 `/auth/me`：既拿准确状态，也顺手证明
 cookie 真的进了 CookieJar。
 
-JVM 单测 452 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+JVM 单测 534 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
 CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
 「CSRF 失效自动重取」的**请求序列**，SSE 分帧与事件映射的宽松/严格边界
 （`ping` 与未知类型丢弃、工具块原样透传、提前 EOF 归为 `interrupted`），
@@ -377,13 +377,14 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 （41 条管线单测 + 3 条识别单测）。**流式呈现已接：文字每个增量按纯文本连续追加，按 120/150/200ms 的节拍只把前缀
 全量重解析、每块一个 RichText、按轻量档排版（代码块不高亮、公式显示源码、Mermaid 按代码块）；
 尾巴是紧贴最后一块的独立纯文本（并进模型会让列表/表格每增量重排、拍点闪烁，已回退），
-流式中不插引用角标；真机确认内容完整、视口不跳，淡入/保底高度/平滑滚动/防抖仍未做**。
+流式中不插引用角标；真机确认内容完整、视口不跳；**2026-12-02 修跟随滚动**（`FollowPolicy` +
+`requestScrollToItem`，只有用户手势关跟随、回到底部恢复、程序化滚动不算），淡入/保底高度/防抖仍未做**。
 不维护增量 parser 状态；定稿仍完整排版一次。
 
 **2026-12-01 渲染修正（待真机验收）**：标题行高（HaliLib 默认标题样式没有 `lineHeight`，
 36sp 的 h1 换行会叠行）、任务列表勾选框并入第一段（不再单独占一行）、Mermaid 强制 `<text>`
 标签（WebView 光栅化 foreignObject 不稳）+ 无语言围栏/缩进代码的识别兜底 + 失败重试与
-`MermaidRenderer` 日志；JVM 单测 452 条。
+`MermaidRenderer` 日志；JVM 单测 534 条。
 
 **38/39/42/43 与开源许可已接（2026-12-01，原生浮层/整页，待真机验收）**：
 
@@ -407,9 +408,11 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 - **开源许可**：纯文本页，按「本项目 / 宽松许可 / copyleft 许可」分组；JLaTeXMath
   （GPL-2.0 + 链接例外）与 Mermaid（含 dagre/d3）、Prism4j、HaliLib、commonmark、OkHttp、
   Kotlin/Compose/Hilt 等逐条列出，版本以 `libs.versions.toml` 为准并由 JVM 单测兜住。
-- **已知缺口（3a-2 补）**：正文引用角标在 3a-1 **不可点**（HaliLib 的画布文本没有选区/注释点击
-  回调），进入来源的路径是「N 个网页」→ 42 → 43。
-- 门禁：JVM 单测 452 条全绿 + `assembleDebug`（用 `.android-home` 里已有的 debug key 出包）。
+- **引用角标可点（2026-12-02 接上，待真机验收）**：A′——保留 HaliLib，只在定稿角标上注入
+  `LinkAnnotation.Clickable`（`styles = null`，10sp 上标外观不变）；点击打开 42。42 改用完整
+  `sources`（含 deep_search 读过的网页），来源条「N 个网页」计数同步；**不新增高亮/自动滚动**，
+  42 条目仍不设选中态（按稿子）。长按角标与 38 长按手势的竞争待真机确认。
+- 门禁：JVM 单测 534 条全绿 + `assembleDebug`（用 `.android-home` 里已有的 debug key 出包）。
 
 **40/41 语音输入与 12 抽屉会话操作（2026-12-02，待真机验收）**：
 
@@ -427,8 +430,9 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
   （trim 非空且与当前显示标题不同才写回），删除走 `removeSession`（先停生成、等在途保存收尾；
   失败留在对话框可重试）；**删掉当前会话**后回 11（状态机里复用 `NewChat` 一条边）。
   仍没有搜索框（无稿、无动作可接）。
-- 已知缺口：TTS 的 AudioFocus 未做（朗读与其它音频不互让）；语音输入不显示波形/音量
-  （3a-2 视觉）；录音失败与识别失败目前只给一句话，不细分网络/权限/设备。
+- **TTS AudioFocus（2026-12-02 接上，待真机验收）**：起播前申请 `AUDIOFOCUS_GAIN`，拒绝就不建
+  轨道；读完/停止/异常/页面释放都归还；永久失焦停止、短暂失焦暂停后继续、DUCK 降音量。
+  顶栏静音按钮仍未做；语音输入不显示波形/音量（3a-2 视觉）；录音/识别失败仍只有一句话。
 
 **附件三入口（2026-12-02 接上，待真机验收）**：输入卡右侧只留一个「+」（Lucide circle-plus，
 `res/drawable/ic_add_circle.xml`），点开三行来源——**拍照**（`TakePicture` + `FileProvider`，临时文件在
@@ -447,11 +451,25 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 **真机验收（2026-12-01）**：骨架（11→37、发送/流式、停止、抽屉重开、切远程时本机 serve 已停）
 已走通，输入法与滚动跟随等细节未逐项留痕、按验收清单另行确认；
 Markdown 排版这一层已真机走通（链接/`mailto:`、引用角标、定稿排版均正常）；
-流式「连续纯文本 + 定帧格式化前缀」已真机确认（内容完整、视口不跳；跟随滚动仍是瞬移，平滑滚动未做）。
+流式「连续纯文本 + 定帧格式化前缀」已真机确认（内容完整、视口不跳）；2026-12-02 把跟随滚动
+从每拍 `scrollToItem` 硬跳改成 `FollowPolicy` + `requestScrollToItem`（JVM 单测覆盖，真机手感待复验）。
 **没有占位屏**：`TodoScreen` 目前没有任何路由落在上面（保留给以后新增路由的过渡）。
 命令表 `effects` 仍只覆盖连接生命周期；20–26 的管理动作由屏幕直接调 `LocalAdmin`、
 27–36 的数据面动作直接调 `ChatRuntime`——它们不改屏，只把结果回报成一条事件，
 塞进命令表只会让表变成噪音。
+
+**2026-12-02 功能批次（JVM 门禁通过，待真机验收）**：
+- 上传前图片缩放：长边 4096、超限才缩、EXIF 方向、JPEG/WebP 保格式、其余 PNG、质量 100；
+  解码/缩放串行化（避免多张大图并发 OOM）；`imageSizeChecked` 按「图片且拿到 serverId」写回。
+- TTS AudioFocus：起播申请、读完/停止/异常/释放归还；永久失焦停止、短暂失焦暂停后继续、DUCK 降音量。
+- 流式跟随滚动：`FollowPolicy` 纯状态机 + `requestScrollToItem`；只有用户手势关跟随、回到底部/
+  接近底部恢复、程序化滚动不改状态；内容指纹覆盖工具块/停止/定稿。
+- 引用角标可点（A′）：定稿角标注入透明 `LinkAnnotation.Clickable`；42 用完整 `sources`、
+  来源条计数同步；不加高亮/自动滚动。
+- i18n：生成式 `strings_web.xml` + 手写 `strings_android.xml`、`LocaleStore` + recreate、
+  `UiText` 数据层文案；UI/render/许可/归档描述已迁。
+- 门禁：JVM 单测 **534** 条全绿；`clean assembleDebug` 成功（生成器在 clean 后重建资源）；
+  以上改动均未真机验证，验收清单见 §7 对应条目。
 
 **27–36 设置子树已接真数据面（2026-12-01）**：
 27 账号管理（首字母头像、用户名/密码入口、切换用户）；28/29 改用户名与密码
@@ -463,7 +481,9 @@ Markdown 排版这一层已真机走通（链接/`mailto:`、引用角标、定�
 再交给 `FileZipSource`——SAF 给的是流，而归档读取要按偏移随机读。
 34 字号（跟随系统开关 + 5 档滑块）、35 外观（系统/浅色/深色）、36 语言（系统/中文/English）：
 都写服务端 `preferences`，**外观与字号已真实生效**（`DeepseekTheme` 按 `themePreference` 选亮暗，
-`LocalDensity.fontScale` 乘字号档位）；**语言只落库**，界面文案仍是硬编码中文（i18n 未做）。
+`LocalDensity.fontScale` 乘字号档位）；**语言也已生效**（2026-12-02 i18n：生成式 `strings_web.xml`
++ 手写 `strings_android.xml`、`LocaleStore` + `attachBaseContext` + `recreate`；UI/render/许可/
+归档描述已迁，数据层用户可见文案走 `UiText`；详见 §9）。
 新增 `fontSize`/`fontFollowSystem` 两个 Android 先加的偏好键；Web 保存设置时只写它认识的七个键，
 会把它们抹掉（既有行为，这一轮不改）。
 这一组屏的 401 已补进状态机：会话失效的 `unauthorized` 统一推 46/16，
@@ -525,7 +545,8 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
   没有重新装机跑，但改动只涉及旧数据分支，新装路径逻辑未变。
 
 **自绘 UI 未开始**：现在全部是 Material3 默认壳，一屏一个 Composable，只为把事件与真数据接上；
-换皮不动事件与数据。上传前图片缩放、「删会话清理不再引用的附件」也未开始（Mermaid 渲染管线已落地）。
+换皮不动事件与数据。**上传前图片缩放已接（2026-12-02）**：长边 4096、EXIF 方向、JPEG/WebP 保格式、
+解码/缩放串行化、`imageSizeChecked` 修正；「删会话清理本地原件」仍未做（远端独占附件由服务端清）。
 
 **数据层已移植、未逐项真机验收**：会话/消息/分支/回复/附件/设置/历史导入导出都有代码与 JVM 单测，
 真机验收只覆盖到 §7 表里那些条目。
@@ -538,7 +559,9 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
 - **version catalog** 统一依赖（`android/gradle/libs.versions.toml`），**Hilt（KSP）** 做依赖注入
   （为交接给协作者，采用标准工具）。已落地版本：AGP 8.7.3 / Kotlin 2.0.21 / KSP 2.0.21-1.0.27 /
   Hilt 2.52 / OkHttp 4.12.0 / kotlinx-serialization 1.7.3 / 协程 1.9.0 / activity 1.9.3 /
-  Compose BOM 2024.12.01（ui 1.7.6、material3 1.3.1）/ navigation 2.8.5 / hilt-navigation 1.2.0。
+  Compose BOM 2024.12.01；实际生效的是 Compose UI/Foundation/Runtime 1.8.2、Material3 1.3.2
+  （BOM 声明 1.7.6/1.3.1，HaliLib alpha03 的传递依赖把 Compose 提到 1.8.2）/ navigation 2.8.5 /
+  hilt-navigation 1.2.0。
   Compose 编译器是 Kotlin 2.0 起的独立插件（`org.jetbrains.kotlin.plugin.compose`，版本跟 kotlin 一致），
   **不写** `composeOptions.kotlinCompilerExtensionVersion`。界面基类是 `ComponentActivity`
   （Hilt 2.52 的注解处理器明确拒绝裸 `Activity`，实测报错），Compose 由 `setContent` 挂载，单 Activity。
@@ -572,21 +595,40 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
   保存串行、删除期间不写回、缓存淘汰）、
   `settings/`（偏好白名单视图、Key 增删校验、verify 的错误归类）。
   状态层的会话、生成、派生动作、附件、草稿与历史导入导出都已按 `store.ts` 语义落地
-  （缺上传前图片缩放与「删除会话时清理不再引用的附件」）；
+  （上传前图片缩放 2026-12-02 已补；「删会话清理本地原件」仍未做，远端由服务端清）；
   `runtime/`（`ChatRuntime`：冷启动恢复、本机/远程连接、硬重置、设置快照）与 `ui/`
   （Compose 壳、连接页、聊天正文 `ui/screens/chat/`）已接上真链路；
   `render/`（commonmark 0.24 解析 + 自写 AST 遍历 + HaliLib 排版原语）负责正文 Markdown。
   3a-1 界面进度：连接页、会话抽屉（含长按改名/删除）、设置整组（13、27–36）、20–26 本机管理、
   聊天正文（11/37，含 Markdown 排版、代码高亮、数学与 Mermaid）、38/39/42/43 + 开源许可、
-  40/41 语音输入已完成；只剩整体视觉（3a-2）是后续小步。
-  来源卡/站内浏览的接线约定：载荷放路由（messageId / url+title），42 的数据就是回复的
-  `searchResults`（`ReplyMarkdown` 与正文角标同源），43 只是一个只放行 http(s) 的 WebView 整页。
+  40/41 语音输入已完成；功能批次（图片缩放、AudioFocus、跟随滚动、引用角标、i18n）2026-12-02
+  已接；只剩整体视觉（3a-2）是后续小步。
+  来源卡/站内浏览的接线约定：载荷放路由（messageId / url+title），42 的数据是回复的完整
+  `sources`（`ReplyMarkdown` 与正文角标同源；`searchResults` 保留给 Web 对齐/测试），
+  43 只是一个只放行 http(s) 的 WebView 整页。
 - **监听地址钉 `127.0.0.1:0` 已从界面移进 `LocalServer.connect()`**：`config.json` 会随卸载重装、
   清理数据被重建，默认值 8090 随时可能回来，所以每拉起一个 ipc 就重钉一次（一次空转 RPC），
   而不是在某个 `onCreate` 里钉一次。
-- **i18n 构建时生成**（**尚未实现**）：从 `src/i18n/zh.ts`、`en.ts` 生成 `strings.xml`
-  （`values/` 英文、`values-zh/` 中文），保留 `{name}` 占位符并标 `formatted="false"`，key 转 snake_case；
-  两端 key 集合不一致则构建失败。3a-1 的界面文案目前是硬编码中文，等照设计稿重做界面那一轮一起迁。
+- **i18n（2026-12-02 已落地，待真机验收）**：
+  - `tools/gen-android-strings.mjs`（Node 22.12+，`--experimental-strip-types`）从
+    `src/i18n/zh.ts`、`en.ts` 生成 `values/strings_web.xml`（英文）与 `values-zh/strings_web.xml`
+    （中文）；key 转 snake_case、`{name}` 占位符保留、全部 `formatted="false"`；zh/en key 不一致
+    或与手写资源重名则构建失败。Gradle `genAndroidStrings` 挂在 `preBuild`，clean build 会先重建；
+    Node 找不到时构建失败而不是沿用旧文案。
+  - Android 独有文案手写在 `values/strings_android.xml` / `values-zh/strings_android.xml`
+    （`android_` 前缀，en/zh key 必须一一对应）；`app_name` 留在 `values/strings.xml`。
+  - Kotlin：`tr(id, ...)`（Compose）/ `Context.tr(id, ...)`（非 Compose）按 `{name}` 替换；
+    数据层用户可见文案用 `data/text/UiText`（`Res` 资源 + 参数 / `Raw` 服务端原文），界面层
+    `resolve(context)` / `@Composable text()`。日志、内部断言、协议字段、发往模型的
+    `LatestReminder`/系统提示词保持中文并列入白名单。
+  - 运行时语言：`LocaleStore`（SharedPreferences）缓存 `zh-CN`/`en-US`，`attachBaseContext`
+    按缓存包 `Configuration` 并同步 `Locale.setDefault`；`MainActivity` 连上服务端后观察
+    `preferences.locale`，不一致时先写缓存再 `recreate()`；36 语言弹窗期间暂不重建，等
+    `ConfirmDialog` 弹回 13 再校正。`null` = 跟随系统（删缓存键）。
+  - 迁移范围：UI/`render/` 已无硬编码中文字面量；许可正文、公式失败提示、代码块复制、
+    Mermaid 失败/重试、归档 `TEMPLATE_RESPONSE`（导出时界面语言）均已资源化。
+  - **生成文件是构建产物**（当前落在 `src/main/res/values*/strings_web.xml`，未跟踪）；是否改到
+    `build/generated` 或提交生成物，等分发/CI 需要时再定。
 - **版本号**：`versionName` 取自 `package.json`（与 Go 二进制同源），
   `versionCode = major*10000 + minor*100 + patch`。
 - **签名与 CI 延后**：v1 用 debug 签名本地出包；正式 keystore 与 GitHub Actions 等要分发时再做。
@@ -638,11 +680,49 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
    已完成（2026-12-01）：展开/收起、复制/朗读、重新生成/继续生成、分支切换、附件选择与上传态、
    发送/停止、失败/停止提示、38 长按菜单、39 整条选中（系统选区降级）、42 来源卡、43 站内浏览、
    思考区里的搜索/打开步骤行。
-   已完成（2026-12-02）：40/41 长按说话 → 服务端 ASR → 追加到草稿；12 长按会话 → 重命名/删除。
-   仍未做：顶栏静音、TTS 的 AudioFocus、**正文引用角标可点**（3a-1 只能从来源条进 42）、
-   流式淡入/保底高度/平滑滚动/防抖、来源条的视觉（稿子里的 3 个圆标 + 「N 个网页」）、
-   语音的波形/音量（3a-2）。
+   已完成（2026-12-02）：40/41 长按说话 → 服务端 ASR → 追加到草稿；12 长按会话 → 重命名/删除；
+   TTS AudioFocus、正文引用角标可点（A′）、跟随滚动修复。
+   仍未做：顶栏静音、流式淡入/保底高度/防抖、来源条的视觉（稿子里的 3 个圆标 + 「N 个网页」）、
+   语音的波形/音量（3a-2）；i18n 与图片缩放已补（见 §7/§9）。
    长代码块与表格已能排版（代码高亮、公式、Mermaid 已接）。
 2. 服务日志页做不做。
 3. 分享（将来形态：生图 + 独立页面）。
 4. 像素级细节（间距、字号、暗色取值）以这批稿为起点，实现时按真机再调。
+
+## 12. 下一步 TODO（2026-12-02，供新 session 接手）
+
+> 状态：功能批次已落地并提交（534 条 JVM 单测、clean `assembleDebug` 通过）；真机未验；视觉未开始。
+> 仓库约定：不 commit 由新 session 自行判断（本次已按用户要求提交）；视觉要等用户明确批准。
+
+### 12.1 先做：真机验收
+
+- [ ] 图片缩放：竖拍方向、4096 以上长边、一次 3 张大图、失败重试；HEIC 在 API 26/27 会失败，确认可接受。
+- [ ] TTS AudioFocus：播放时来电/导航/其它 App 出声；暂停后恢复、永久失焦停止、停止/切会话归还焦点。
+- [ ] 跟随滚动：长回答流式跟随；中途上翻不被抢；回到底部恢复；键盘弹出；停止/定稿不跳。
+- [ ] 引用角标：点角标打开 42；42 显示完整 `sources`（含 deep_search 读过的网页）；长按角标是否仍出 38；10sp 命中区是否够点。
+- [ ] 语言：36 切 English/中文/系统；冷启动不闪；流式中切语言；英文许可/公式失败/代码块复制/Mermaid 重试；英文导出含错误回复的归档，检查 `TEMPLATE_RESPONSE`。
+- [ ] 回归：连接/登录/设置/管理/语音/附件三入口/切换用户。
+
+### 12.2 用户批准后：3a-2 视觉
+
+- [ ] 视觉底座：从 `docs/android/mockups/mockup.css` 抽明暗 token、字号/圆角/间距，替换 Material3 默认配色。
+- [ ] 先 37（含 11、7 张中间态、38/42 外形）：顶栏 66dp、气泡形状、输入卡、来源条圆标、思考 5 行窗口+顶边渐隐、等待三点、附件缩略图、40/41 渐变与波形。
+- [ ] 再 13 / 12 / 20–36 逐屏换皮；39 是否做自绘选区手柄届时再定。
+- [ ] 视觉阶段顺带：顶栏静音（等 AudioFocus 交互一起做）、淡入/保底高度/防抖、来源条视觉。
+
+### 12.3 功能缺口（未做）
+
+- [ ] 删会话时清理 App 私有目录里不再被引用的本地原件（远端独占附件已由服务端清；本地 `files/attachments` 仍会留）。
+- [ ] 顶栏静音 + 静音与 TTS/系统音量的关系。
+- [ ] 流式淡入/保底高度/防抖（跟随滚动已在 2026-12-02 修，`FollowPolicy` + `requestScrollToItem`）。
+- [ ] 语音波形/音量（需要 `AudioRecord` 采集幅度）。
+- [ ] 引用角标：3a-2 视觉时评估命中区（10sp 文本范围偏小）与 38 长按手势竞争。
+- [ ] 图片缩放：超大图「采样后轻微放大」与 HEIC 兜底；如真机明显再改 `ImageDecoder` 路线。
+- [ ] 服务日志页（产品未定）；分享（未来形态）。
+
+### 12.4 工程/文档
+
+- [ ] 生成的 `values*/strings_web.xml` 已随本次提交；若后续想改成 `build/generated` 资源目录，先改 `tools/gen-android-strings.mjs` 与 `app/build.gradle.kts` 的 sourceSets。
+- [ ] Android 构建依赖 Node 22.12+（`genAndroidStrings` 在 `preBuild`）；README/运维文档若面向纯 Android 构建需补一句。
+- [ ] 数据层白名单（日志/内部断言/协议/模型提示）若继续收口，先定义“哪些诊断允许透出给用户”，不要直接改 `UiText` 语义。
+- [ ] 文档入口：`AGENTS.md` 的“下一步”指向本节；`docs/android-render.md` 的引用角标/跟随滚动已同步。

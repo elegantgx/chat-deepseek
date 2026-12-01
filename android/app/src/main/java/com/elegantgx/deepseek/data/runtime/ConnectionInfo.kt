@@ -3,6 +3,7 @@ package com.elegantgx.deepseek.data.runtime
 import com.elegantgx.deepseek.data.net.ServerTarget
 import com.elegantgx.deepseek.data.reply.GenerationSettings
 import com.elegantgx.deepseek.data.settings.Preferences
+import com.elegantgx.deepseek.data.text.UiText
 
 /**
  * 「现在连着谁」的记账。**不是界面状态**：它随 [ChatRuntime] 里的 store 同生共死，
@@ -15,8 +16,8 @@ import com.elegantgx.deepseek.data.settings.Preferences
  * 界面读它是为了显示，发送路径读 [settings] 是为了同步拿到思考/搜索开关（不能等一次网络往返）。
  */
 data class ConnectionInfo(
-    /** 显示用：本机或远程主机名。 */
-    val serverLabel: String = "",
+    /** 显示用：本机（资源文案）或远程主机名（[UiText.Raw]）；没连上为 null。 */
+    val serverLabel: UiText? = null,
     val username: String = "",
     /** HTTP 数据面账户的组；本机管理面只允许 Admin/Owner。 */
     val groups: List<String> = emptyList(),

@@ -1,5 +1,8 @@
 package com.elegantgx.deepseek.data.auth
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
+
 /**
  * 用户名与密码的本地校验，逐条对齐服务端（`internal/account.ValidateUsername`、
  * `internal/auth.ValidatePassword`）。
@@ -22,21 +25,22 @@ object AccountRules {
 
     private val USERNAME_CHARS = Regex("^[A-Za-z0-9._-]+$")
 
-    /** 返回 null 表示合法；否则是给用户看的一句话。 */
-    fun usernameError(value: String): String? = when {
-        value.isEmpty() -> "用户名不能为空"
-        value.length > MAX_USERNAME_LENGTH -> "用户名最多 64 个字符"
-        !USERNAME_CHARS.matches(value) -> "只能用字母、数字或 . _ -"
+    /** 返回 null 表示合法；否则是给用户看的一句话（数据层只构造 [UiText]，界面层取文案）。 */
+    fun usernameError(value: String): UiText? = when {
+        value.isEmpty() -> UiText.res(R.string.android_username_empty)
+        value.length > MAX_USERNAME_LENGTH -> UiText.res(R.string.android_username_too_long)
+        !USERNAME_CHARS.matches(value) -> UiText.res(R.string.android_username_chars)
         else -> null
     }
 
-    fun passwordError(value: String): String? = when {
-        value.length < MIN_PASSWORD_LENGTH -> "新密码至少 8 位"
-        value.toByteArray(Charsets.UTF_8).size > MAX_PASSWORD_BYTES -> "新密码太长"
+    fun passwordError(value: String): UiText? = when {
+        value.length < MIN_PASSWORD_LENGTH -> UiText.res(R.string.account_password_too_short)
+        value.toByteArray(Charsets.UTF_8).size > MAX_PASSWORD_BYTES ->
+            UiText.res(R.string.android_password_too_long)
         else -> null
     }
 
     /** 两次输入是否一致；不一致时返回提示，null 表示一致。 */
-    fun confirmError(password: String, confirm: String): String? =
-        if (password == confirm) null else "两次输入的新密码不一致"
+    fun confirmError(password: String, confirm: String): UiText? =
+        if (password == confirm) null else UiText.res(R.string.account_password_mismatch)
 }

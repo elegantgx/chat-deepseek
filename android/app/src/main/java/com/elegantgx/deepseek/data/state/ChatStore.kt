@@ -12,6 +12,8 @@ import com.elegantgx.deepseek.data.history.HistoryStaging
 import com.elegantgx.deepseek.data.history.ImportProgress
 import com.elegantgx.deepseek.data.history.ZipSource
 import com.elegantgx.deepseek.data.history.checkArchiveFormat
+import com.elegantgx.deepseek.data.history.FIXED_TEXT_RESOLVER
+import com.elegantgx.deepseek.data.history.ResolveText
 import com.elegantgx.deepseek.data.history.exportArchive
 import com.elegantgx.deepseek.data.history.exportFileName
 import com.elegantgx.deepseek.data.history.importArchive
@@ -93,7 +95,7 @@ class ChatStore(
     private val settings: StateFlow<GenerationSettings> = MutableStateFlow(GenerationSettings()),
     /** 消息与会话 id 的生成器；测试固定它才能断言顺序。 */
     private val ids: () -> String = { UUID.randomUUID().toString() },
-    /** 附件上传；生产实现是 `ApiClient::uploadFile`。 */
+    /** 附件上传；生产实现是包了上传前缩放的 `ScalingFileUploader(ApiClient::uploadFile)`。 */
     private val uploads: FileUploader,
     /** 待补传的原件（对标网页端的 IndexedDB）；导入的、只有元数据的附件不在这里。 */
     private val localFiles: LocalFiles,
@@ -236,9 +238,9 @@ class ChatStore(
             id = ids(),
             content = prepared.text,
             createdAt = now,
-            // `store.ts` 这里写 `isImage`，因为它上传前会按长边缩放（`resizeUploadImage`），
-            // 「已检查」是事实。Android 还没做缩放（产品文档的「已定未实现」），写 false 才不撒谎；
-            // 缩放落地后把它改回 `isImage`，否则旧图永远不会被重新检查。
+            // 草稿附件在上传阶段经过 ScalingFileUploader：图片超长边的已等比缩小、EXIF 方向
+            // 已摆正，所以这里写 `isImage` 是事实（与 `store.ts` 的 `imageSizeChecked: isImage`
+            // 对齐）。写 false 会让 Web 端以后把这张图当「没检查过」再补一次。
             files = prepared.files.map { file ->
                 Attachment.of(
                     id = file.id,
@@ -247,7 +249,7 @@ class ChatStore(
                     size = file.file.size,
                     isImage = file.file.isImage,
                     mimeType = file.file.mimeType,
-                    imageSizeChecked = false,
+                    imageSizeChecked = file.file.isImage,
                 )
             },
         )
@@ -798,7 +800,9 @@ class ChatStore(
      * 列表与已加载的会话取导出**开始时**的快照；没打开的逐条读，读完不回填详情缓存。
      * 读取期间会话被删（读不到）时整次失败——导出半份历史比报错更糟。
      */
-    suspend fun exportHistory(): ExportedArchive = historyQueue.withLock {
+    suspend fun exportHistory(
+        resolve: ResolveText = FIXED_TEXT_RESOLVER,
+    ): ExportedArchive = historyQueue.withLock {
         val snapshot = mutable.value
         val sessions = ArrayList<ChatSession>(snapshot.sessions.size)
         for (summary in snapshot.sessions) {
@@ -811,7 +815,10 @@ class ChatStore(
                 .withCreatedAt(summary.createdAt)
                 .withUpdatedAt(summary.updatedAt)
         }
-        ExportedArchive(exportFileName(), exportArchive(sessions, ::loadOriginal))
+        ExportedArchive(
+            exportFileName(),
+            exportArchive(sessions, resolve, ::loadOriginal),
+        )
     }
 
     /** 清空全部历史（`backup.ts` 的 `clearHistory`）：以空写入走同一条替换路径。 */
@@ -1160,9 +1167,10 @@ class ChatStore(
     /**
      * 把 serverId 写回所有引用同一附件的消息；传 null 表示清除（失效重传用）。
      *
-     * `imageSizeChecked` 一律写 false：它表示「上传前读过尺寸、超限的已缩小」，而上传前缩放
-     * 还没移植（`resizeUploadImage` / `checkImageFileIds` 在 `attachments.ts` 里）。
-     * 网页端这一行写的是 `isImage && serverId !== null`，同样以缩放为前提。
+     * `imageSizeChecked` 只在「图片且拿到了有效 serverId」时为真：写回的非空 id 一定来自
+     * [uploads]（也就是包了缩放装饰器的上传），本地保留的却是原图，Web 端刷新后可以按
+     * 「已检查」直接复用这份已缩小的上传副本。清成 null 的附件下次补传会重新走缩放，
+     * 标记随新 id 一起写回；与 `store.ts` 的 `file.isImage && serverId !== null` 一致。
      */
     private fun saveServerIds(sessionId: String, serverIds: Map<String, String?>) {
         if (serverIds.isEmpty()) {
@@ -1182,7 +1190,7 @@ class ChatStore(
                                     val serverId = serverIds.getValue(file.id)
                                     file
                                         .withServerId(serverId)
-                                        .withImageSizeChecked(false)
+                                        .withImageSizeChecked(file.isImage && serverId != null)
                                 }
                             },
                         )

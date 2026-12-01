@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.speech
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -21,7 +23,7 @@ import java.io.ByteArrayOutputStream
 private const val READ_CHUNK_BYTES = 3_200
 
 /** 用户可见的失败文案；麦克风打不开、读失败都归成同一句，不把设备细节甩给用户。 */
-private const val ERROR_TEXT = "录音失败，请检查麦克风后重试。"
+private val ERROR_TEXT = UiText.res(R.string.android_recording_failed)
 
 /**
  * 录音出口。真机上是 [AudioRecordSource]，单测里换成 fake——JVM 上的 `android.media` 只是 stub。
@@ -61,10 +63,10 @@ class VoiceRecorder(
     /** release() 之后不再开新录音：页面都销毁了，再开麦克风就没人负责关掉。 */
     private var closed = false
 
-    private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    private val _errors = MutableSharedFlow<UiText>(extraBufferCapacity = 1)
 
     /** 用户可见的失败文案（一次性事件），由界面用 Snackbar 收。 */
-    val errors: SharedFlow<String> = _errors.asSharedFlow()
+    val errors: SharedFlow<UiText> = _errors.asSharedFlow()
 
     /**
      * 开始录音。已经在录、页面已释放、设备打不开时返回 false；失败原因（设备异常）走 [errors]。

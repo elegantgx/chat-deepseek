@@ -58,6 +58,8 @@ class ChatStoreHistoryTest {
         val file = (imported.messages.first { it is Message.User } as Message.User).files.single()
         assertNotEquals("f-old", file.id)
         assertNull(file.serverId)
+        // 与 Web 的 remapStagedIDs 一致：换新 id 后 serverId 归零，标记也清零；
+        // 之后补传走缩放装饰器，成功时 saveServerIds 会写回 true。
         assertEquals(false, file.imageSizeChecked)
         // MIME 从原件字节识别后回填，上传时也用它。
         assertEquals("image/png", file.mimeType)

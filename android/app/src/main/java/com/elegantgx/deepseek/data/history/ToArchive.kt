@@ -7,6 +7,8 @@ import com.elegantgx.deepseek.data.model.FetchContent
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.model.SearchItem
 import com.elegantgx.deepseek.data.model.string
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.data.text.logText
 
 /**
  * 本地会话 → 归档，逐条对照 `src/services/chat/history/toArchive.ts`。
@@ -19,9 +21,22 @@ import com.elegantgx.deepseek.data.model.string
 /** 返回图片原件在 ZIP 里的条目名；无原件或非图片附件返回 null，仅导出元数据。 */
 typealias ExportImage = (Attachment) -> String?
 
+/** 把数据层的 [UiText] 落成文字；界面导出时传入按当前语言取值的实现。 */
+typealias ResolveText = (UiText) -> String
+
+/**
+ * 不传 resolver 的调用方（测试/内部工具）用的固定投影：`Raw` 原样，`Res` 记资源 id。
+ * 真实导出永远由界面传入 resolver，归档里写的就是用户当时看到的语言。
+ */
+val FIXED_TEXT_RESOLVER: ResolveText = { it.logText() }
+
 private val CITATION = Regex("\\[citation:\\d+]")
 
-fun toSessionFile(original: ChatSession, exportImage: ExportImage): SessionFile {
+fun toSessionFile(
+    original: ChatSession,
+    resolve: ResolveText = FIXED_TEXT_RESOLVER,
+    exportImage: ExportImage,
+): SessionFile {
     val session = original.normalized()
     val (ordered, ids) = numberMessages(session.messages)
     fun wireId(message: Message): Long = ids[message.id] ?: fail(BackupError.InvalidBranches)
@@ -50,7 +65,7 @@ fun toSessionFile(original: ChatSession, exportImage: ExportImage): SessionFile 
             fragments = if (user) {
                 userFragments(message as Message.User, exportImage)
             } else {
-                assistantFragments(message as Message.Assistant)
+                assistantFragments(message as Message.Assistant, resolve)
             },
         )
     }
@@ -97,7 +112,10 @@ private fun userFragments(message: Message.User, exportImage: ExportImage): List
     }
 }
 
-private fun assistantFragments(message: Message.Assistant): List<Fragment> {
+private fun assistantFragments(
+    message: Message.Assistant,
+    resolve: ResolveText,
+): List<Fragment> {
     val blocks = message.blocks
     val results = LinkedHashMap<String, Block>()
     for (block in blocks) {
@@ -160,7 +178,7 @@ private fun assistantFragments(message: Message.Assistant): List<Fragment> {
         (message.status == "error" && message.error != null) ||
         (!hasTemplate && message.stopReason == "refusal")
     ) {
-        describeReply(message)?.let { fragments += Fragment.TemplateResponse(it) }
+        describeReply(message)?.let { fragments += Fragment.TemplateResponse(resolve(it)) }
     }
     return fragments
 }

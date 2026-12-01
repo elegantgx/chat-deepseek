@@ -1,8 +1,10 @@
 package com.elegantgx.deepseek.data.state
 
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.files.OutgoingFile
 import com.elegantgx.deepseek.data.files.isAcceptedExt
 import com.elegantgx.deepseek.data.files.uploadPurpose
+import com.elegantgx.deepseek.data.text.UiText
 
 /**
  * 输入框草稿，对应 `src/services/chat/drafts.ts`。
@@ -72,20 +74,18 @@ class PreparedFile(val id: String, val serverId: String, val file: OutgoingFile)
 /**
  * 选中文件时的拒绝原因，对应 `validateFiles` 返回的 TranslationMessage。
  *
- * 界面将来照 i18n 生成 `strings.xml` 时按 key 取文案即可，这里的中文只是现在就有的那份
- * （`zh.ts` 的 `uploadUnsupportedFormat` / `uploadMaxMBSize` / `uploadMaxFiles`）。
+ * 文案是数据层的 [UiText]：这里只说是哪句（复用生成的 `strings_web.xml` 里那三条），
+ * 由界面层的 snackbar 按当前语言取。数据层不碰 `Context`，JVM 单测仍只断言类型与参数。
  */
-sealed class DraftError(val message: String) {
+sealed class DraftError(val message: UiText) {
 
-    data object UnsupportedFormat : DraftError(
-        "上传的文件包含暂未支持的文件格式，请转换文件格式后重试。" +
-            "支持 PDF、DOC、XLSX、PPT、图片、文本、代码等。",
-    )
+    data object UnsupportedFormat : DraftError(UiText.res(R.string.upload_unsupported_format))
 
     data class TooLarge(val sizeMb: Int) :
-        DraftError("单个文件大小超过限制（${sizeMb}MB），请调整后重试")
+        DraftError(UiText.res(R.string.upload_max_mb_size, "size" to sizeMb))
 
-    data class TooMany(val count: Int) : DraftError("上传文件最多支持 $count 个")
+    data class TooMany(val count: Int) :
+        DraftError(UiText.res(R.string.upload_max_files, "count" to count))
 }
 
 /** 单文件上限，与 Files API 一致（`MAX_SIZE_MB`）。 */

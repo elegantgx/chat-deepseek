@@ -1,5 +1,8 @@
 package com.elegantgx.deepseek.render.math
 
+import androidx.annotation.StringRes
+import com.elegantgx.deepseek.R
+
 /**
  * 公式渲染失败的分类，对齐 `docs/android-render.md` §6 对齐 OpenAI 的那一套。
  *
@@ -27,14 +30,18 @@ enum class MathFailure(val code: String) {
     ;
 
     /**
-     * 块级公式降级时显示的轻提示。行内公式不加这一行（见 `MathViews.kt` 的说明）。
+     * 块级公式降级时显示的轻提示资源 id。行内公式不加这一行（见 `MathViews.kt` 的说明）。
+     *
+     * 枚举本身不持有文案、也不碰 Context：分类是纯逻辑（JVM 可测），
+     * 具体取哪句话由渲染层的 `stringResource` 完成。
      */
-    fun hint(): String = when (this) {
-        EMPTY_EXPRESSION -> "公式为空，已显示源码"
-        TOO_LARGE -> "公式过宽，已显示源码"
-        TEX_PARSE_ERROR -> "公式解析失败，已显示源码"
-        LAYOUT_ERROR -> "公式排版失败，已显示源码"
-        RENDERER_UNAVAILABLE -> "公式渲染器不可用，已显示源码"
+    @StringRes
+    fun hintRes(): Int = when (this) {
+        EMPTY_EXPRESSION -> R.string.android_math_empty
+        TOO_LARGE -> R.string.android_math_too_large
+        TEX_PARSE_ERROR -> R.string.android_math_tex_parse_error
+        LAYOUT_ERROR -> R.string.android_math_layout_error
+        RENDERER_UNAVAILABLE -> R.string.android_math_renderer_unavailable
     }
 }
 

@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.render
 
+import com.elegantgx.deepseek.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -111,7 +113,7 @@ private fun CopyButton(code: String) {
         }
     }
     Text(
-        text = if (copied) "已复制" else "复制",
+        text = if (copied) stringResource(R.string.copied) else stringResource(R.string.copy),
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable {

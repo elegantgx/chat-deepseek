@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DO NOT EDIT：此文件由 tools/gen-android-strings.mjs 自动生成。
+     来源：src/i18n/en.ts；改文案请改 src/i18n，然后重新运行生成器
+     （Gradle 的 genAndroidStrings 任务会自动跑；Node 22.12 需手动开启类型剥离开关）。
+     语言：en；生成时间不写进文件，保证内容只随文案变化。
+     注意：XML 注释里不能出现连续两个短横线，所以这里不写完整的命令行。 -->
+<resources>
+    <string name="about_content" formatted="false">"chat-deepseek is a self-hosted DeepSeek chat client. Accounts, chats, attachments, settings and API keys stay on your server; the browser only keeps a sign-in cookie.\n\nIt supports multiple chats and message branches, streaming replies, stop and continue, deep thinking, web search, link reading with citations, Markdown, syntax highlighting, KaTeX formulas, Mermaid diagrams, file attachments, voice input and read-aloud, and chat history import/export.\n\nAccounts and groups are managed by the server CLI. After signing in, the web UI can only change your username, password and avatar; the API key is configured under Data. The API key is encrypted with AES-256-GCM and never returned to the browser.\n\nThe server uses Go and SQLite, and the data directory sits next to the binary."</string>
+    <string name="account_avatar" formatted="false">"Avatar"</string>
+    <string name="account_avatar_invalid" formatted="false">"Cannot read this image. Choose a PNG/JPEG/WebP file."</string>
+    <string name="account_avatar_too_large" formatted="false">"This avatar is too large. Choose another image."</string>
+    <string name="account_change_password" formatted="false">"Change password"</string>
+    <string name="account_confirm_password" formatted="false">"Confirm new password"</string>
+    <string name="account_current_password" formatted="false">"Current password"</string>
+    <string name="account_new_password" formatted="false">"New password (at least 8 characters)"</string>
+    <string name="account_password" formatted="false">"Change password"</string>
+    <string name="account_password_description" formatted="false">"Your current session stays signed in."</string>
+    <string name="account_password_mismatch" formatted="false">"The new passwords do not match"</string>
+    <string name="account_password_title" formatted="false">"Password"</string>
+    <string name="account_password_too_short" formatted="false">"The new password must be at least 8 characters"</string>
+    <string name="account_password_updated" formatted="false">"Password updated"</string>
+    <string name="account_password_wrong" formatted="false">"Current password is incorrect"</string>
+    <string name="account_remove_avatar" formatted="false">"Remove avatar"</string>
+    <string name="account_save" formatted="false">"Save"</string>
+    <string name="account_save_failed" formatted="false">"Save failed. Please try again."</string>
+    <string name="account_upload_avatar" formatted="false">"Upload avatar"</string>
+    <string name="account_username" formatted="false">"Username"</string>
+    <string name="account_username_invalid" formatted="false">"Username must be 1-64 letters, digits or . _ -"</string>
+    <string name="account_username_taken" formatted="false">"This username is already taken"</string>
+    <string name="api_key_edit" formatted="false">"Edit API Key"</string>
+    <string name="api_key_invalid" formatted="false">"Invalid API Key. Please check it and try again."</string>
+    <string name="api_key_invalid_retry" formatted="false">"Invalid API Key. Please change it and try again."</string>
+    <string name="api_key_placeholder" formatted="false">"Enter API Key"</string>
+    <string name="api_key_saved" formatted="false">"API Key saved on the server"</string>
+    <string name="api_key_start" formatted="false">"Enter an API Key to get started"</string>
+    <string name="api_key_verification_failed" formatted="false">"Verification failed: {message}"</string>
+    <string name="api_key_verifying" formatted="false">"Verifying..."</string>
+    <string name="avatar_menu_settings_dialog_theme_item_label" formatted="false">"Theme"</string>
+    <string name="avatar_menu_settings_dialog_theme_select_dark_option" formatted="false">"Dark"</string>
+    <string name="avatar_menu_settings_dialog_theme_select_light_option" formatted="false">"Light"</string>
+    <string name="avatar_menu_settings_dialog_theme_select_system_option" formatted="false">"System"</string>
+    <string name="backup_incomplete" formatted="false">"The file is incomplete and cannot be imported."</string>
+    <string name="backup_invalid_branches" formatted="false">"The message branches in this file are corrupted and cannot be imported."</string>
+    <string name="backup_invalid_files" formatted="false">"The attachment data in this file is corrupted and cannot be imported."</string>
+    <string name="backup_invalid_json" formatted="false">"The file is not valid JSON."</string>
+    <string name="backup_invalid_version" formatted="false">"The file version is invalid and cannot be imported."</string>
+    <string name="backup_newer_version" formatted="false">"This file uses a newer version. Please update the app before importing."</string>
+    <string name="backup_unrecognized" formatted="false">"File not recognized. Please choose a DeepSeek chat history ZIP."</string>
+    <string name="cancel" formatted="false">"Cancel"</string>
+    <string name="change_api_key" formatted="false">"Change API Key"</string>
+    <string name="chat_input_placeholder_chat" formatted="false">"Enter a message"</string>
+    <string name="chat_input_stop_button_tooltip" formatted="false">"Stop"</string>
+    <string name="close" formatted="false">"Close"</string>
+    <string name="collapse_siderbar_button" formatted="false">"Close sidebar"</string>
+    <string name="common_network_error_toast" formatted="false">"Network Error. Please check your network status."</string>
+    <string name="completion_server_busy_toast" formatted="false">"Server busy, please try again later."</string>
+    <string name="confirm" formatted="false">"Confirm"</string>
+    <string name="content_caveat" formatted="false">"AI-generated, for reference only"</string>
+    <string name="continue_generating" formatted="false">"Continue"</string>
+    <string name="copied" formatted="false">"Copied"</string>
+    <string name="copy" formatted="false">"Copy"</string>
+    <string name="copy_failed" formatted="false">"Copy failed. Please long-press or select the text to copy."</string>
+    <string name="deactivated_search_tooltip" formatted="false">"Search the web when necessary"</string>
+    <string name="deactivated_think_tooltip" formatted="false">"Think before responding to solve reasoning problems"</string>
+    <string name="deep_search_searching" formatted="false">"Searching the web"</string>
+    <string name="delete" formatted="false">"Delete"</string>
+    <string name="delete_all_sessions" formatted="false">"Delete all chats"</string>
+    <string name="delete_all_sessions_description" formatted="false">"Server attachments and unsent drafts are deleted too."</string>
+    <string name="delete_all_sessions_modal_description" formatted="false">"Server-side attachments and unsent drafts will also be deleted."</string>
+    <string name="delete_all_sessions_modal_title" formatted="false">"Once deleted, all chats will be cleared and cannot be recovered."</string>
+    <string name="delete_session_modal_content_title" formatted="false">"Delete chat?"</string>
+    <string name="delete_session_with_files_description" formatted="false">"This chat and its uploaded files will be permanently deleted and cannot be recovered. Delete this chat?"</string>
+    <string name="drag_file_desc" formatted="false">"Up to {count} files, {size} MB each"</string>
+    <string name="drag_file_to_upload" formatted="false">"Drop files here to upload"</string>
+    <string name="edit_message" formatted="false">"Edit message"</string>
+    <string name="expand_siderbar_button" formatted="false">"Open sidebar"</string>
+    <string name="export_all_download" formatted="false">"Download"</string>
+    <string name="export_all_label" formatted="false">"Export all chats"</string>
+    <string name="group_title_tool_open" formatted="false">"Browsing the web"</string>
+    <string name="history_delete_failed" formatted="false">"Failed to delete chats. Please try again."</string>
+    <string name="history_deleted" formatted="false">"Successfully deleted."</string>
+    <string name="history_deleting" formatted="false">"Deleting..."</string>
+    <string name="history_export_description" formatted="false">"Chats and images only; no API Key."</string>
+    <string name="history_export_failed" formatted="false">"Export failed: {message}"</string>
+    <string name="history_import" formatted="false">"Import chat history"</string>
+    <string name="history_import_confirm" formatted="false">"Import"</string>
+    <string name="history_import_confirm_description" formatted="false">"The uploaded chat history will replace all your current chats. Import anyway?"</string>
+    <string name="history_import_confirm_title" formatted="false">"Import chat history?"</string>
+    <string name="history_import_description" formatted="false">"Replaces all chats and attachments with a ZIP file."</string>
+    <string name="history_import_failed" formatted="false">"File import failed. The file format may be invalid, or the ZIP file may use an older chat export format. Please export your chat history from DeepSeek again and retry the import."</string>
+    <string name="history_imported" formatted="false">"Imported {count} chats"</string>
+    <string name="history_imported_one" formatted="false">"Imported 1 chat"</string>
+    <string name="image_searching" formatted="false">"Searching by image..."</string>
+    <string name="insufficient_balance" formatted="false">"Insufficient balance"</string>
+    <string name="latest_reminder_language" formatted="false">"English"</string>
+    <string name="login_action" formatted="false">"Sign in"</string>
+    <string name="login_aside_description" formatted="false">"Accounts, chats and files stay on your server."</string>
+    <string name="login_aside_title" formatted="false">"Self-hosted"</string>
+    <string name="login_description" formatted="false">"Use an account created by the server administrator."</string>
+    <string name="login_failed" formatted="false">"Incorrect username or password"</string>
+    <string name="login_footer" formatted="false">"Self-hosted instance"</string>
+    <string name="login_loading" formatted="false">"Connecting to the server..."</string>
+    <string name="login_password" formatted="false">"Password"</string>
+    <string name="login_pending" formatted="false">"Signing in..."</string>
+    <string name="login_retry" formatted="false">"Retry"</string>
+    <string name="login_server_unavailable" formatted="false">"Cannot reach the server. Make sure it is running."</string>
+    <string name="login_title" formatted="false">"Sign in to Deepseek"</string>
+    <string name="login_username" formatted="false">"Username"</string>
+    <string name="logout" formatted="false">"Sign out"</string>
+    <string name="logout_failed" formatted="false">"Unable to sign out. Please try again."</string>
+    <string name="mermaid_code" formatted="false">"Code"</string>
+    <string name="mermaid_diagram" formatted="false">"Diagram"</string>
+    <string name="mermaid_empty" formatted="false">"This diagram is empty."</string>
+    <string name="mermaid_loading" formatted="false">"Rendering diagram..."</string>
+    <string name="mermaid_render_fail" formatted="false">"Mermaid rendering failed."</string>
+    <string name="mermaid_switch_label" formatted="false">"Toggle between Mermaid diagram and code"</string>
+    <string name="message_search_no_result" formatted="false">"No relevant results found"</string>
+    <string name="message_search_result" formatted="false">"Read 1 web page"</string>
+    <string name="message_search_results" formatted="false">"Read {count} web pages"</string>
+    <string name="message_search_summaries" formatted="false">"{count} web pages"</string>
+    <string name="message_search_summary" formatted="false">"1 web page"</string>
+    <string name="message_searching" formatted="false">"Searching..."</string>
+    <string name="message_think_duration" formatted="false">"Thought for {count} second"</string>
+    <string name="message_think_duration_plural" formatted="false">"Thought for {count} seconds"</string>
+    <string name="message_think_stopped" formatted="false">"Stopped"</string>
+    <string name="message_thinking" formatted="false">"Thinking"</string>
+    <string name="message_versions" formatted="false">"Message versions"</string>
+    <string name="more" formatted="false">"More"</string>
+    <string name="new_chat" formatted="false">"New chat"</string>
+    <string name="next_version" formatted="false">"Next version"</string>
+    <string name="previous_version" formatted="false">"Previous version"</string>
+    <string name="rate_limited" formatted="false">"Too many requests. Please try again later."</string>
+    <string name="reading_link" formatted="false">"Reading"</string>
+    <string name="regenerate" formatted="false">"Regenerate"</string>
+    <string name="reply_insufficient_balance" formatted="false">"Insufficient account balance. Please top up and try again."</string>
+    <string name="reply_invalid_api_key" formatted="false">"The API Key is invalid or has been deleted. Please replace it and try again."</string>
+    <string name="reply_rate_limited" formatted="false">"Too many requests. Please try again later."</string>
+    <string name="reply_refused" formatted="false">"Sorry, that\'s beyond my current scope. Let\'s talk about something else."</string>
+    <string name="retry" formatted="false">"Retry"</string>
+    <string name="search" formatted="false">"Search"</string>
+    <string name="search_result" formatted="false">"Search results"</string>
+    <string name="search_stopped" formatted="false">"Search stopped"</string>
+    <string name="send" formatted="false">"Send"</string>
+    <string name="session_delete_failed" formatted="false">"Unable to delete this chat. Please try again."</string>
+    <string name="session_history_timeline_label_today" formatted="false">"Today"</string>
+    <string name="session_history_timeline_label_yesterday" formatted="false">"Yesterday"</string>
+    <string name="session_history_timeline_label30days" formatted="false">"30 Days"</string>
+    <string name="session_history_timeline_label7days" formatted="false">"7 Days"</string>
+    <string name="session_item_menu_rename_option" formatted="false">"Rename"</string>
+    <string name="session_list_load_failed" formatted="false">"Unable to load the chat list. Please try again."</string>
+    <string name="session_load_failed" formatted="false">"Unable to load this chat. Please try again."</string>
+    <string name="session_loading" formatted="false">"Loading chats..."</string>
+    <string name="session_save_failed" formatted="false">"This chat has not been saved to the server. Retry before closing this page."</string>
+    <string name="setting_dialog_aside_about_option_label" formatted="false">"About"</string>
+    <string name="setting_dialog_aside_account_option_label" formatted="false">"Account"</string>
+    <string name="setting_dialog_aside_data_option_label" formatted="false">"Data"</string>
+    <string name="setting_dialog_aside_general_option_label" formatted="false">"General"</string>
+    <string name="settings" formatted="false">"System settings"</string>
+    <string name="settings_locale_en_us" formatted="false">"English"</string>
+    <string name="settings_locale_preference" formatted="false">"Language"</string>
+    <string name="settings_locale_zh_cn" formatted="false">"Simplified Chinese"</string>
+    <string name="settings_location" formatted="false">"Location"</string>
+    <string name="settings_location_city" formatted="false">"Select city"</string>
+    <string name="settings_location_province" formatted="false">"Select province/region"</string>
+    <string name="settings_location_region" formatted="false">"Select country or region"</string>
+    <string name="settings_tts_voice" formatted="false">"Read-aloud voice"</string>
+    <string name="settings_tts_voice_stella" formatted="false">"Stella (female)"</string>
+    <string name="settings_tts_voice_tide" formatted="false">"Tide (male)"</string>
+    <string name="thinking_switch" formatted="false">"DeepThink"</string>
+    <string name="tool_find_fail" formatted="false">"Find failed"</string>
+    <string name="tool_find_fail_tooltip" formatted="false">"No related content found"</string>
+    <string name="tool_find_intro" formatted="false">"Find keyword"</string>
+    <string name="tool_open_fail" formatted="false">"Read failed"</string>
+    <string name="tool_open_fail_tooltip" formatted="false">"Read failed"</string>
+    <string name="tool_open_one_intro" formatted="false">"Read 1 page"</string>
+    <string name="tool_open_view_all" formatted="false">"View All"</string>
+    <string name="tool_opens_intro" formatted="false">"Read {count} pages"</string>
+    <string name="tool_search_fail" formatted="false">"Search currently unavailable"</string>
+    <string name="tool_search_intro" formatted="false">"Searching for"</string>
+    <string name="tool_search_no_result" formatted="false">"No suitable results found"</string>
+    <string name="tool_search_results" formatted="false">"Found {count} web pages"</string>
+    <string name="tool_search1_result" formatted="false">"Found 1 web page"</string>
+    <string name="top_up" formatted="false">"Top up"</string>
+    <string name="tts_failed" formatted="false">"Failed to read aloud. Please try again later."</string>
+    <string name="tts_play" formatted="false">"Read aloud"</string>
+    <string name="tts_stop" formatted="false">"Stop reading"</string>
+    <string name="tts_unavailable" formatted="false">"This answer cannot be read aloud right now"</string>
+    <string name="unknown_error" formatted="false">"Unknown error"</string>
+    <string name="untitled_chat" formatted="false">"New chat"</string>
+    <string name="upload" formatted="false">"Upload"</string>
+    <string name="upload_delete_files" formatted="false">"Delete files"</string>
+    <string name="upload_file" formatted="false">"Upload files"</string>
+    <string name="upload_file_count_limit" formatted="false">"Uploaded file limit reached ({limit} files). "</string>
+    <string name="upload_file_status_failed" formatted="false">"Upload failed"</string>
+    <string name="upload_file_status_uploading" formatted="false">"Uploading..."</string>
+    <string name="upload_max_files" formatted="false">"You can upload up to {count} files"</string>
+    <string name="upload_max_mb_size" formatted="false">"File exceeds the size limit ({size} MB). Please adjust and try again."</string>
+    <string name="upload_parse_failed" formatted="false">"Parsing failed"</string>
+    <string name="upload_retry" formatted="false">"{message}. Click to retry"</string>
+    <string name="upload_server_busy" formatted="false">"Server busy"</string>
+    <string name="upload_storage_limit" formatted="false">"Uploaded file storage limit reached ({limit} GB). "</string>
+    <string name="upload_unsupported_format" formatted="false">"The selected files include unsupported formats. Please convert them and try again. Supported: PDF, DOC, XLSX, PPT, images, text, code, and more."</string>
+    <string name="voice_input" formatted="false">"Voice input"</string>
+    <string name="voice_input_cancel" formatted="false">"Transcribing. Click to cancel"</string>
+    <string name="voice_input_empty" formatted="false">"No speech detected"</string>
+    <string name="voice_input_failed" formatted="false">"Speech recognition failed. Please try again later."</string>
+    <string name="voice_input_limit_reached" formatted="false">"Maximum recording length reached"</string>
+    <string name="voice_input_no_device" formatted="false">"No microphone detected"</string>
+    <string name="voice_input_permission_denied" formatted="false">"Microphone access is blocked. Please allow it in your browser settings."</string>
+    <string name="voice_input_requires_https" formatted="false">"Voice input requires HTTPS"</string>
+    <string name="voice_input_stop" formatted="false">"Stop recording and transcribe"</string>
+    <string name="voice_input_timer" formatted="false">"Recording {seconds}s"</string>
+    <string name="voice_input_too_long" formatted="false">"Recording is too long. Please shorten it and try again."</string>
+    <string name="welcome_message_chat250808" formatted="false">"How can I help you?"</string>
+</resources>

@@ -51,7 +51,11 @@ class ChatStoreUploadTest {
         val id = store.state.value.activeId!!
         val question = store.session(id)!!.visibleMessages[0] as Message.User
         assertEquals("f1", question.files[0].serverId, "serverId 要写回消息")
-        assertEquals(false, question.files[0].imageSizeChecked, "上传前缩放还没做，不能声称已检查")
+        assertEquals(
+            true,
+            question.files[0].imageSizeChecked,
+            "草稿附件上传时已经过缩放装饰器，可以声称已检查（与 store.ts 的 imageSizeChecked: isImage 对齐）",
+        )
 
         val body = source.bodies.single()
         val user = (body["messages"] as JsonArray)[1] as JsonObject
@@ -173,7 +177,9 @@ class ChatStoreUploadTest {
         val reply = store.session(id)!!.visibleMessages[1] as Message.Assistant
         assertEquals(ReplyStatus.DONE, reply.status, "重发成功就按正常结束")
         assertEquals(2, store.session(id)!!.messages.size, "重发不该产生新消息")
-        assertEquals("f1-v2", (store.session(id)!!.visibleMessages[0] as Message.User).files[0].serverId)
+        val refetched = (store.session(id)!!.visibleMessages[0] as Message.User).files[0]
+        assertEquals("f1-v2", refetched.serverId)
+        assertEquals(true, refetched.imageSizeChecked, "补传成功也要写回「已检查」")
     }
 
     @Test
@@ -248,6 +254,7 @@ class ChatStoreUploadTest {
         assertEquals(2, uploads.requests.size, "两次重试各补传一次")
         val question = store.session("s1")!!.visibleMessages[0] as Message.User
         assertEquals("f9", question.files.single().serverId, "补传成功要写回 serverId")
+        assertEquals(true, question.files.single().imageSizeChecked, "补传也走缩放装饰器，标记为已检查")
         assertEquals("看到了", reply.text)
     }
 

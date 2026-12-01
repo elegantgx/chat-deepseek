@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.connection
 
+import com.elegantgx.deepseek.data.text.UiText
+
 /**
  * 驱动 [Route] 变化的事件。分两类：
  *
@@ -67,7 +69,7 @@ sealed interface UiEvent {
     data object AccountRejected : UiEvent
 
     /** 本地就该挡住的输入错（空字段、地址没有主机名）：正文就是那句红字。 */
-    data class InputRejected(val message: String) : UiEvent
+    data class InputRejected(val message: UiText) : UiEvent
 
     /** 06 的「创建」真成了：建完 Owner 才有 08。 */
     data object AccountCreated : UiEvent
@@ -100,7 +102,7 @@ sealed interface UiEvent {
      * 否则 24 会显示「运行中」而实际没服务。消息来自 ipc 的 detail（例如归档损坏），
      * 不在状态机里另编一句。
      */
-    data class BackupRestoreFailed(val message: String, val serviceRunning: Boolean) : UiEvent
+    data class BackupRestoreFailed(val message: UiText, val serviceRunning: Boolean) : UiEvent
 
     // ---------- 11 / 12 / 13 / 37 ----------
     data object OpenDrawer : UiEvent

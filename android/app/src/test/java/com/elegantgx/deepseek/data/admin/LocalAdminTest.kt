@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.admin
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.ipc.IpcError
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -85,7 +87,7 @@ class LocalAdminTest {
         val result = admin.addAccount("bob", "1234567", admin = false)
 
         assertIs<AdminResult.Failed>(result)
-        assertEquals("密码至少 8 位", result.message)
+        assertEquals(UiText.res(R.string.android_password_min), result.message)
         assertTrue(api.calls.isEmpty())
     }
 
@@ -98,7 +100,7 @@ class LocalAdminTest {
         val result = admin.accounts()
 
         assertIs<AdminResult.Failed>(result)
-        assertEquals("只有 Owner 可以指定组", result.message)
+        assertEquals(UiText.raw("只有 Owner 可以指定组"), result.message)
     }
 
     // 「需要先登录」不是权限结论：管理面登录态过期/ipc 重启也是这句。
@@ -112,7 +114,7 @@ class LocalAdminTest {
         val result = admin.accounts()
 
         assertIs<AdminResult.Failed>(result)
-        assertEquals("本机管理面未登录或已过期：管理员请从「账号管理 → 切换用户」重新登录本机。", result.message)
+        assertEquals(UiText.res(R.string.android_admin_not_logged_in), result.message)
     }
 
     @Test
@@ -124,7 +126,7 @@ class LocalAdminTest {
         val result = admin.accounts()
 
         assertIs<AdminResult.Failed>(result)
-        assertEquals("本机管理面未登录或已过期：管理员请从「账号管理 → 切换用户」重新登录本机。", result.message)
+        assertEquals(UiText.res(R.string.android_admin_not_logged_in), result.message)
     }
 
     // 只有服务端明确说「没有 CLI 管理权限」才翻成权限不足。
@@ -137,7 +139,7 @@ class LocalAdminTest {
         val result = admin.accounts()
 
         assertIs<AdminResult.Failed>(result)
-        assertEquals("当前账户没有本机管理权限（只有 Admin/Owner 可以管理账户）。", result.message)
+        assertEquals(UiText.res(R.string.android_admin_manage_restricted), result.message)
     }
 
     @Test

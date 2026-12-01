@@ -21,14 +21,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.data.settings.Preferences
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.ui.i18n.tr
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -39,9 +43,9 @@ import kotlinx.coroutines.launch
  * 34 是整屏（带预览），35/36 是 13 上盖一层对话框。三者都写服务端 `preferences`：
  * 13 的每一行显示的就是服务端上的值，换设备/换端不会各说各话。
  *
- * **语言目前只写不生效**：界面文案还是硬编码中文，`i18n` 要等照设计稿重做界面那一轮
- * 从 `src/i18n` 生成 `strings.xml`（见产品文档 §9）。13 的行会跟着变，这是真的；
- * 但界面语言不会变，这一点在完成 i18n 前不要对外说「支持英文」。
+ * 语言会真实生效：`preferences.locale` 变化后由 `MainActivity` 落本地缓存并 `recreate()`，
+ * 界面文案来自生成的 `strings_web.xml` 与手写的 `strings_android.xml`（见产品文档 §9）。
+ * 36 弹窗开着时不重建——等确认把路由弹回 13 再换语言，否则确认框会跟着 Activity 一起消失。
  */
 
 @Composable
@@ -60,7 +64,7 @@ fun FontSizeScreen(
         )
     }
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
 
     fun persist(update: (Preferences) -> Preferences) {
         if (working) {
@@ -85,19 +89,19 @@ fun FontSizeScreen(
         }
     }
 
-    ScreenScaffold(title = "字体大小", ui = ui, onEvent = onEvent) {
+    ScreenScaffold(title = stringResource(R.string.android_font_size), ui = ui, onEvent = onEvent) {
         OutlinedCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("预览文字大小", style = MaterialTheme.typography.titleMedium)
+                Text(tr(R.string.android_font_preview_title), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "你可以拖动滑块来调整字体大小。",
+                    tr(R.string.android_font_preview_body1),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "调整后，聊天和输入框的字号会一起变化。",
+                    tr(R.string.android_font_preview_body2),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -111,7 +115,7 @@ fun FontSizeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("跟随系统", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(tr(R.string.android_follow_system), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Switch(
                     checked = follow,
                     enabled = !working,
@@ -156,23 +160,24 @@ fun FontSizeScreen(
 
         FormError(error)
         Text(
-            "跟随系统时不使用这里的档位；关掉后按档位缩放界面字号。",
+            tr(R.string.android_font_follow_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
+@Composable
 private fun fontSizeLabel(percent: Int, follow: Boolean): String {
     if (follow) {
-        return "跟随系统"
+        return stringResource(R.string.android_follow_system)
     }
     return when (percent) {
-        85 -> "小"
-        95 -> "较小"
-        110 -> "较大"
-        125 -> "大"
-        else -> "标准"
+        85 -> tr(R.string.android_font_small)
+        95 -> tr(R.string.android_font_smaller)
+        110 -> tr(R.string.android_font_larger)
+        125 -> tr(R.string.android_font_large)
+        else -> tr(R.string.android_font_standard)
     }
 }
 
@@ -190,7 +195,7 @@ fun AppearanceDialogScreen(
     val scope = rememberCoroutineScope()
     var choice by remember { mutableStateOf(info.preferences.themePreference ?: "system") }
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
 
     fun save() {
         if (working) {
@@ -218,21 +223,21 @@ fun AppearanceDialogScreen(
     SettingsScreen(ui, info, onEvent) {
         AlertDialog(
             onDismissRequest = { if (!working) onEvent(UiEvent.CancelDialog) },
-            title = { Text("外观") },
+            title = { Text(stringResource(R.string.android_appearance)) },
             text = {
                 Column {
-                    ChoiceRow("跟随系统", choice == "system") { choice = "system" }
-                    ChoiceRow("浅色", choice == "light") { choice = "light" }
-                    ChoiceRow("深色", choice == "dark") { choice = "dark" }
+                    ChoiceRow(stringResource(R.string.android_follow_system), choice == "system") { choice = "system" }
+                    ChoiceRow(stringResource(R.string.avatar_menu_settings_dialog_theme_select_light_option), choice == "light") { choice = "light" }
+                    ChoiceRow(stringResource(R.string.avatar_menu_settings_dialog_theme_select_dark_option), choice == "dark") { choice = "dark" }
                     FormError(error)
                 }
             },
             confirmButton = {
-                TextButton(onClick = ::save, enabled = !working) { Text("确认") }
+                TextButton(onClick = ::save, enabled = !working) { Text(stringResource(R.string.android_confirm)) }
             },
             dismissButton = {
                 TextButton(onClick = { onEvent(UiEvent.CancelDialog) }, enabled = !working) {
-                    Text("取消")
+                    Text(stringResource(R.string.cancel))
                 }
             },
         )
@@ -250,7 +255,7 @@ fun LanguageDialogScreen(
     val scope = rememberCoroutineScope()
     var choice by remember { mutableStateOf(info.preferences.locale ?: "system") }
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
 
     fun save() {
         if (working) {
@@ -280,21 +285,21 @@ fun LanguageDialogScreen(
     SettingsScreen(ui, info, onEvent) {
         AlertDialog(
             onDismissRequest = { if (!working) onEvent(UiEvent.CancelDialog) },
-            title = { Text("语言") },
+            title = { Text(stringResource(R.string.settings_locale_preference)) },
             text = {
                 Column {
-                    ChoiceRow("跟随系统", choice == "system") { choice = "system" }
-                    ChoiceRow("中文", choice == "zh-CN") { choice = "zh-CN" }
+                    ChoiceRow(stringResource(R.string.android_follow_system), choice == "system") { choice = "system" }
+                    ChoiceRow(stringResource(R.string.android_language_zh), choice == "zh-CN") { choice = "zh-CN" }
                     ChoiceRow("English", choice == "en-US") { choice = "en-US" }
                     FormError(error)
                 }
             },
             confirmButton = {
-                TextButton(onClick = ::save, enabled = !working) { Text("确认") }
+                TextButton(onClick = ::save, enabled = !working) { Text(stringResource(R.string.android_confirm)) }
             },
             dismissButton = {
                 TextButton(onClick = { onEvent(UiEvent.CancelDialog) }, enabled = !working) {
-                    Text("取消")
+                    Text(stringResource(R.string.cancel))
                 }
             },
         )

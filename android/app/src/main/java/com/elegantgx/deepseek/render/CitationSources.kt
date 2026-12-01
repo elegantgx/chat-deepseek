@@ -38,8 +38,9 @@ internal data class SourceMetadata(
 )
 
 /**
- * 一次回复的渲染输入：[sources] 是全局来源表，[searchResults] 是其中来自搜索结果的那些
- * （42 来源卡与「N 个网页」用），[textBlocks] 是「块下标 → 已插好角标的 markdown」。
+ * 一次回复的渲染输入：[sources] 是全局来源表（42 来源卡与来源条计数用，含 deep_search 读过的
+ * 网页），[searchResults] 是其中来自搜索结果的那些（保留与 Web 对齐/测试用），[textBlocks] 是
+ * 「块下标 → 已插好角标的 markdown」。
  *
  * 中间不暴露 commonmark 的 Java 类型：解析发生在渲染时，这边只负责「正文写什么」。
  */

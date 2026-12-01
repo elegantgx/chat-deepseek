@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,12 +85,16 @@ import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
+import com.elegantgx.deepseek.data.speech.AndroidAudioFocus
 import com.elegantgx.deepseek.data.speech.ReadAloudPlayer
 import com.elegantgx.deepseek.data.speech.VoiceRecorder
 import com.elegantgx.deepseek.data.speech.pcm16WavOrNull
 import com.elegantgx.deepseek.data.state.Draft
 import com.elegantgx.deepseek.render.CitationSource
 import com.elegantgx.deepseek.render.ReplyMarkdown
+import com.elegantgx.deepseek.ui.i18n.resolve
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
 import com.elegantgx.deepseek.ui.screens.isSessionExpired
 
 /**
@@ -120,15 +125,18 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
+    // 朗读器要用 AudioManager，所以 Context 必须先于它声明（录音器那段也复用它）。
+    val context = LocalContext.current
 
-    // 朗读器跟页面同生共死：离开聊天页就停声、放掉 AudioTrack。
-    val readAloud = remember { ReadAloudPlayer(scope) }
+    // 朗读器跟页面同生共死：离开聊天页就停声、放掉 AudioTrack、归还音频焦点。
+    // 焦点实现只在真机上用，JVM 测试里 ReadAloudPlayer 直接注入 fake。
+    val readAloud = remember { ReadAloudPlayer(scope, audioFocus = AndroidAudioFocus(context)) }
     val speakingId by readAloud.playingMessageId.collectAsStateWithLifecycle()
     DisposableEffect(readAloud) {
         onDispose { readAloud.release() }
     }
     LaunchedEffect(readAloud) {
-        readAloud.errors.collect { snackbar.showSnackbar(it) }
+        readAloud.errors.collect { snackbar.showSnackbar(it.resolve(context)) }
     }
     // 切会话/换服务器后，上一条的朗读继续念是不对的。
     LaunchedEffect(activeId) { readAloud.stop() }
@@ -137,7 +145,7 @@ fun ChatScreen(
         onPicked = { files ->
             val error = store?.addDraftFiles(activeId, files)
             if (error != null) {
-                scope.launch { snackbar.showSnackbar(error.message) }
+                scope.launch { snackbar.showSnackbar(error.message.resolve(context)) }
             }
         },
         onError = { message -> scope.launch { snackbar.showSnackbar(message) } },
@@ -149,7 +157,7 @@ fun ChatScreen(
         ?.let { id -> chat.sessions.firstOrNull { it.id == id }?.title }
         ?.takeIf { it.isNotBlank() }
         ?: session?.title?.takeIf { it.isNotBlank() }
-        ?: "新对话"
+        ?: tr(R.string.untitled_chat)
 
     // 缓存被淘汰或进程重建后只剩 activeId 时，把会话详情补读回来；读失败不自动重试。
     LaunchedEffect(activeId, store) {
@@ -168,7 +176,7 @@ fun ChatScreen(
 
     fun copy(text: String) {
         clipboard.setText(AnnotatedString(text))
-        scope.launch { snackbar.showSnackbar("已复制") }
+        scope.launch { snackbar.showSnackbar(context.getString(R.string.copied)) }
     }
 
     fun speak(message: Message.Assistant) {
@@ -179,11 +187,10 @@ fun ChatScreen(
     }
 
     // ---------- 40/41 按住说话 ----------
-    val context = LocalContext.current
     // 录音器跟页面同生共死：离开聊天页就放弃本次录音、放掉麦克风。
     val recorder = remember { VoiceRecorder(scope) }
     LaunchedEffect(recorder) {
-        recorder.errors.collect { snackbar.showSnackbar(it) }
+        recorder.errors.collect { snackbar.showSnackbar(it.resolve(context)) }
     }
     DisposableEffect(recorder) {
         onDispose { recorder.release() }
@@ -197,7 +204,11 @@ fun ChatScreen(
     ) { granted ->
         scope.launch {
             snackbar.showSnackbar(
-                if (granted) "麦克风已授权，按住说话开始录音" else "需要麦克风权限才能语音输入",
+                if (granted) {
+                    context.getString(R.string.android_mic_granted)
+                } else {
+                    context.getString(R.string.android_mic_permission_needed)
+                },
             )
         }
     }
@@ -227,14 +238,14 @@ fun ChatScreen(
         scope.launch {
             val wav = recorder.stop()?.let { pcm16WavOrNull(it) }
             if (wav == null) {
-                snackbar.showSnackbar("没录到声音，请重试")
+                snackbar.showSnackbar(context.getString(R.string.android_voice_empty))
                 return@launch
             }
             voicePhase = VoicePhase.TRANSCRIBING
             try {
                 val text = runtime.transcribe(wav)
                 if (text.isBlank()) {
-                    snackbar.showSnackbar("没有听清，请重试")
+                    snackbar.showSnackbar(context.getString(R.string.android_voice_unclear))
                 } else {
                     val current = runtime.store.value
                     val existing = current?.getDraft(targetSession)?.text.orEmpty()
@@ -246,7 +257,7 @@ fun ChatScreen(
                 if (e is ApiException && e.isSessionExpired()) {
                     onEvent(UiEvent.AuthExpired)
                 } else {
-                    snackbar.showSnackbar("语音识别失败，请稍后重试")
+                    snackbar.showSnackbar(context.getString(R.string.android_voice_failed))
                 }
             } finally {
                 voicePhase = VoicePhase.IDLE
@@ -266,7 +277,7 @@ fun ChatScreen(
         readAloud.stop()
         val started = recorder.start(onLimit = { scope.launch { finishVoice(cancelled = false) } })
         if (!started) {
-            scope.launch { snackbar.showSnackbar("麦克风启动失败，请重试") }
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.android_mic_start_failed)) }
             return
         }
         voicePhase = VoicePhase.RECORDING
@@ -311,7 +322,9 @@ fun ChatScreen(
                     Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = {
-                    TextButton(onClick = { onEvent(UiEvent.OpenDrawer) }) { Text("菜单") }
+                    TextButton(onClick = { onEvent(UiEvent.OpenDrawer) }) {
+                        Text(stringResource(R.string.android_menu))
+                    }
                 },
                 actions = {
                     TextButton(
@@ -320,7 +333,7 @@ fun ChatScreen(
                             store?.newChat()
                             onEvent(UiEvent.NewChat)
                         },
-                    ) { Text("新对话") }
+                    ) { Text(stringResource(R.string.untitled_chat)) }
                 },
             )
         },
@@ -363,7 +376,7 @@ fun ChatScreen(
                         try {
                             runtime.updatePreferences { it.withThinking(!info.preferences.thinking) }
                         } catch (e: Exception) {
-                            snackbar.showSnackbar("开关保存失败，请检查网络后重试")
+                            snackbar.showSnackbar(context.getString(R.string.android_toggle_save_failed))
                         }
                     }
                 },
@@ -372,7 +385,7 @@ fun ChatScreen(
                         try {
                             runtime.updatePreferences { it.withSearch(!info.preferences.search) }
                         } catch (e: Exception) {
-                            snackbar.showSnackbar("开关保存失败，请检查网络后重试")
+                            snackbar.showSnackbar(context.getString(R.string.android_toggle_save_failed))
                         }
                     }
                 },
@@ -385,7 +398,7 @@ fun ChatScreen(
             }
             if (chat.importingHistory) {
                 Text(
-                    text = "正在替换历史，期间不能发送。",
+                    text = stringResource(R.string.android_importing_history_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -393,7 +406,7 @@ fun ChatScreen(
             }
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 when {
-                    store == null -> CenteredHint("正在连接…")
+                    store == null -> CenteredHint(stringResource(R.string.android_connecting))
                     activeId == null -> EmptyChat()
                     session == null -> SessionPlaceholder(
                         loadError = activeId in chat.sessionLoadErrors,
@@ -463,8 +476,11 @@ fun ChatScreen(
 
     // ---------- 42 来源卡 ----------
     if (ui.route is Route.SourceCard) {
+        // 42 用完整来源表（RenderedReply.sources）：正文角标编号就是这张表的 index，
+        // deep_search 读过的网页也在这里，卡片数因此与「N 个网页」计数一致。
+        // 标题仍按设计稿叫「搜索结果」（见 SourceCardSheet）。
         val sources = (overlayMessage as? Message.Assistant)
-            ?.let { ReplyMarkdown.prepare(it).searchResults }
+            ?.let { ReplyMarkdown.prepare(it).sources }
             .orEmpty()
         SourceCardSheet(
             sources = sources,
@@ -487,8 +503,8 @@ fun ChatScreen(
     if (voicePhase == VoicePhase.TRANSCRIBING) {
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("正在识别…") },
-            text = { Text("语音已上传，正在转成文字。") },
+            title = { Text(stringResource(R.string.android_transcribing_title)) },
+            text = { Text(stringResource(R.string.android_transcribing_body)) },
             confirmButton = {},
         )
     }
@@ -522,20 +538,20 @@ private fun MessageMenuSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (message == null) {
-                Text("这条消息还没读回来。")
+                Text(stringResource(R.string.android_message_not_loaded))
             } else {
                 val actions = messageActions(message)
                 if (actions.isEmpty()) {
-                    Text("这条消息没有可用的操作。")
+                    Text(stringResource(R.string.android_no_message_actions))
                 }
                 actions.forEach { action ->
                     TextButton(onClick = { onAction(action) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(action.label, modifier = Modifier.fillMaxWidth())
+                        Text(action.label().text(), modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                Text("关闭", modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.close), modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -554,10 +570,10 @@ private fun SelectTextDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("选择文本") },
+        title = { Text(stringResource(R.string.android_select_text)) },
         text = {
             if (text.isNullOrBlank()) {
-                Text("这条消息还没读回来。")
+                Text(stringResource(R.string.android_message_not_loaded))
             } else {
                 SelectionContainer {
                     // 整条消息都可能很长，对话框里允许滚动，不把内容截掉。
@@ -572,9 +588,11 @@ private fun SelectTextDialog(
             TextButton(
                 onClick = { if (!text.isNullOrBlank()) onCopy(text) },
                 enabled = !text.isNullOrBlank(),
-            ) { Text("复制整条") }
+            ) { Text(stringResource(R.string.android_copy_all)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        },
     )
 }
 
@@ -601,9 +619,9 @@ private fun SourceCardSheet(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("搜索结果", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.search_result), style = MaterialTheme.typography.titleMedium)
             if (sources.isEmpty()) {
-                Text("这条回复没有可展示的来源。")
+                Text(stringResource(R.string.android_no_sources))
             }
             sources.forEach { source ->
                 Column(
@@ -644,7 +662,7 @@ private fun SourceCardSheet(
                 }
             }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                Text("关闭", modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.close), modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -664,6 +682,7 @@ private fun MessageListContent(
     onLongPress: (String) -> Unit,
     onOpenSources: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     ChatMessageList(
         sessionId = sessionId,
         rows = session.visibleMessages.filter { it is Message.User || it is Message.Assistant },
@@ -674,7 +693,7 @@ private fun MessageListContent(
         onOpenSources = onOpenSources,
         onCopy = { text ->
             clipboard.setText(AnnotatedString(text))
-            scope.launch { snackbar.showSnackbar("已复制") }
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.copied)) }
         },
         onSpeak = { message ->
             val text = replyPlainText(message)
@@ -703,9 +722,9 @@ private fun EmptyChat() {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("嗨！今天想聊些什么？", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.android_empty_chat_title), style = MaterialTheme.typography.headlineSmall)
             Text(
-                text = "发送第一条消息开始新对话。",
+                text = stringResource(R.string.android_empty_chat_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -729,11 +748,11 @@ private fun SessionPlaceholder(loadError: Boolean, onRetry: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "会话读取失败。",
+                    text = stringResource(R.string.android_session_load_failed),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
-                TextButton(onClick = onRetry) { Text("重试") }
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
             }
         } else {
             Column(
@@ -741,7 +760,7 @@ private fun SessionPlaceholder(loadError: Boolean, onRetry: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 CircularProgressIndicator()
-                Text("正在读取会话…", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.android_loading_sessions), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -754,12 +773,12 @@ private fun SaveErrorBanner(onRetry: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "会话保存失败，改动可能没有落盘。",
+            text = stringResource(R.string.android_session_save_failed),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onRetry) { Text("重试") }
+        TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
     }
 }
 
@@ -822,7 +841,7 @@ private fun ChatInputBar(
                 onValueChange = onTextChange,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                placeholder = { Text("发消息或按住说话") },
+                placeholder = { Text(stringResource(R.string.android_input_placeholder)) },
                 maxLines = 6,
             )
             // 输入为空时盖一层透明手势层：点一下聚焦、按住说话。有文字时让位给输入框本身
@@ -847,10 +866,22 @@ private fun ChatInputBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onToggleThinking, enabled = enabled) {
-                Text("深度思考：" + if (thinking) "开" else "关")
+                Text(
+                    tr(
+                        R.string.android_toggle_format,
+                        "label" to stringResource(R.string.thinking_switch),
+                        "state" to stringResource(if (thinking) R.string.android_on else R.string.android_off),
+                    ),
+                )
             }
             TextButton(onClick = onToggleSearch, enabled = enabled) {
-                Text("智能搜索：" + if (search) "开" else "关")
+                Text(
+                    tr(
+                        R.string.android_toggle_format,
+                        "label" to stringResource(R.string.search),
+                        "state" to stringResource(if (search) R.string.android_on else R.string.android_off),
+                    ),
+                )
             }
         }
         Row(
@@ -867,7 +898,11 @@ private fun ChatInputBar(
                     painter = painterResource(
                         if (attachOpen) R.drawable.ic_close_circle else R.drawable.ic_add_circle,
                     ),
-                    contentDescription = if (attachOpen) "收起附件来源" else "添加附件",
+                    contentDescription = if (attachOpen) {
+                        stringResource(R.string.android_cd_close_attachment_sources)
+                    } else {
+                        stringResource(R.string.android_cd_add_attachment)
+                    },
                     // 图标 44dp 时，Lucide 圆环外径 = 44×22/24 ≈ 40dp，正好等于发送按钮的高度。
                     modifier = Modifier.size(44.dp),
                     // 「+」/「×」是入口提示，不该和正文抢视觉重量：正文色压到 90%（与稿子的 0.9 一致）。
@@ -875,9 +910,9 @@ private fun ChatInputBar(
                 )
             }
             if (streaming) {
-                TextButton(onClick = onStop) { Text("停止") }
+                TextButton(onClick = onStop) { Text(stringResource(R.string.android_stop)) }
             } else {
-                Button(onClick = onSend, enabled = canSend) { Text("发送") }
+                Button(onClick = onSend, enabled = canSend) { Text(stringResource(R.string.send)) }
             }
         }
         if (attachOpen) {
@@ -885,13 +920,19 @@ private fun ChatInputBar(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AttachmentSourceTile("拍照", Modifier.weight(1f)) { onPickSource(AttachmentSource.CAMERA) }
-                AttachmentSourceTile("相册", Modifier.weight(1f)) { onPickSource(AttachmentSource.GALLERY) }
-                AttachmentSourceTile("文件", Modifier.weight(1f)) { onPickSource(AttachmentSource.FILES) }
+                AttachmentSourceTile(stringResource(R.string.android_source_camera), Modifier.weight(1f)) {
+                    onPickSource(AttachmentSource.CAMERA)
+                }
+                AttachmentSourceTile(stringResource(R.string.android_source_gallery), Modifier.weight(1f)) {
+                    onPickSource(AttachmentSource.GALLERY)
+                }
+                AttachmentSourceTile(stringResource(R.string.android_source_files), Modifier.weight(1f)) {
+                    onPickSource(AttachmentSource.FILES)
+                }
             }
         }
         Text(
-            text = "回答由 AI 生成，仅供参考",
+            text = stringResource(R.string.android_ai_footer),
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1005,7 +1046,11 @@ private fun VoiceHoldOverlay(cancelling: Boolean, seconds: Int) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = if (cancelling) "松开取消" else "松开发送",
+                text = if (cancelling) {
+                    stringResource(R.string.android_release_to_cancel)
+                } else {
+                    stringResource(R.string.android_release_to_send)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = if (cancelling) {
                     MaterialTheme.colorScheme.error
@@ -1013,9 +1058,13 @@ private fun VoiceHoldOverlay(cancelling: Boolean, seconds: Int) {
                     MaterialTheme.colorScheme.onSurface
                 },
             )
-            Text(text = "录音中 ${seconds}s", style = MaterialTheme.typography.bodyMedium)
+            Text(tr(R.string.voice_input_timer, "seconds" to seconds), style = MaterialTheme.typography.bodyMedium)
             Text(
-                text = if (cancelling) "滑回中间可继续" else "上滑取消",
+                text = if (cancelling) {
+                    stringResource(R.string.android_slide_back_to_continue)
+                } else {
+                    stringResource(R.string.android_slide_up_to_cancel)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

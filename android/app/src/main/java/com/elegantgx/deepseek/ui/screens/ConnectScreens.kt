@@ -21,8 +21,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.Busy
 import com.elegantgx.deepseek.data.connection.Route
 import com.elegantgx.deepseek.data.connection.UiEvent
@@ -30,6 +32,8 @@ import com.elegantgx.deepseek.data.connection.displayOrigin
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.connection.label
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
 
 /**
  * 连接链（01–10、14/44、16/46、18/19/45、47）的**默认 UI**。
@@ -48,7 +52,7 @@ fun LaunchScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 CircularProgressIndicator()
-                Text("正在启动…", style = MaterialTheme.typography.bodyMedium)
+                Text(tr(R.string.android_launch_loading), style = MaterialTheme.typography.bodyMedium)
             }
         }
         return
@@ -57,64 +61,69 @@ fun LaunchScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
         Text("chat-deepseek", style = MaterialTheme.typography.headlineLarge)
         Text(
             if (ui.firstUse) {
-                "在这台手机上跑一个自己的服务器，或者连上你已经有的那一台。"
+                tr(R.string.android_launch_first_use)
             } else {
-                "选择要连接的服务器。"
+                tr(R.string.android_launch_pick)
             },
             style = MaterialTheme.typography.bodyLarge,
         )
-        WideButton("选择服务器", ui) { onEvent(UiEvent.OpenPicker) }
+        WideButton(tr(R.string.android_choose_server), ui) { onEvent(UiEvent.OpenPicker) }
     }
 }
 
 @Composable
 fun PickerScreen(ui: UiState, info: ConnectionInfo, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold("服务器", ui, onEvent, subtitle = currentServer(info)) {
+    ScreenScaffold(tr(R.string.android_server), ui, onEvent, subtitle = currentServer(info)) {
         SectionCard(
-            title = "本机",
-            detail = "在这台手机上运行服务，数据只留在本机。",
+            title = tr(R.string.android_local),
+            detail = tr(R.string.android_local_detail),
         ) {
-            WideButton("连接本机", ui) { onEvent(UiEvent.PickLocal) }
+            WideButton(tr(R.string.android_connect_local), ui) { onEvent(UiEvent.PickLocal) }
         }
         SectionCard(
-            title = "远程",
-            detail = "连接你自己部署的服务器（https），只登录与聊天。",
+            title = tr(R.string.android_remote),
+            detail = tr(R.string.android_remote_detail),
         ) {
-            WideButton("连接远程", ui) { onEvent(UiEvent.PickRemote) }
+            WideButton(tr(R.string.android_connect_remote), ui) { onEvent(UiEvent.PickRemote) }
         }
         if (ui.localRunning) {
-            Text("本机服务正在运行。", style = MaterialTheme.typography.bodySmall)
+            Text(tr(R.string.android_local_service_running), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
 fun ServerUninitScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold("本机还没初始化", ui, onEvent, subtitle = "需要先建数据目录和数据库") {
-        Text("初始化会在这台手机上建好数据目录与数据库，之后创建本机账户。", style = MaterialTheme.typography.bodyMedium)
-        WideButton("初始化", ui) { onEvent(UiEvent.InitLocal) }
-        WideOutlinedButton("切换或添加服务器", ui) { onEvent(UiEvent.OpenPicker) }
+    ScreenScaffold(
+        tr(R.string.android_local_not_initialized),
+        ui,
+        onEvent,
+        subtitle = tr(R.string.android_local_init_needed),
+    ) {
+        Text(tr(R.string.android_local_init_body), style = MaterialTheme.typography.bodyMedium)
+        WideButton(tr(R.string.android_initialize), ui) { onEvent(UiEvent.InitLocal) }
+        WideOutlinedButton(tr(R.string.android_switch_or_add_server), ui) { onEvent(UiEvent.OpenPicker) }
     }
 }
 
 @Composable
 fun ServerPreparingScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
     // 忙碌条由壳画；这一屏本身只说明「不要走开」。
-    ScreenScaffold("正在初始化", ui, onEvent) {
-        Text("正在建数据目录与数据库，完成后会直接进入创建账户。", style = MaterialTheme.typography.bodyMedium)
+    ScreenScaffold(tr(R.string.android_initializing), ui, onEvent) {
+        Text(tr(R.string.android_local_init_progress), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 @Composable
 fun ServerFailedScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold("本机启动失败", ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_local_start_failed), ui, onEvent) {
         Text(
-            ui.error ?: "本机的服务进程没有起来。",
+            ui.error?.text() ?: tr(R.string.android_local_process_not_started),
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
         )
-        WideButton("重试", ui) { onEvent(UiEvent.RetryInit) }
-        WideOutlinedButton("切换或添加服务器", ui) { onEvent(UiEvent.OpenPicker) }
+        WideButton(tr(R.string.retry), ui) { onEvent(UiEvent.RetryInit) }
+        WideOutlinedButton(tr(R.string.android_switch_or_add_server), ui) { onEvent(UiEvent.OpenPicker) }
     }
 }
 
@@ -123,19 +132,26 @@ fun AccountCreateScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
     var user by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     val filled = user.isNotBlank() && pass.isNotEmpty()
-    ScreenScaffold("创建本机账户", ui, onEvent, subtitle = "这是这台服务器的第一个账户") {
-        Text("账户只存在本机，密码不会上传到任何地方。", style = MaterialTheme.typography.bodyMedium)
+    ScreenScaffold(
+        tr(R.string.android_create_local_account),
+        ui,
+        onEvent,
+        subtitle = tr(R.string.android_first_account_hint),
+    ) {
+        Text(tr(R.string.android_local_account_only), style = MaterialTheme.typography.bodyMedium)
         CredentialFields(user, { user = it }, pass, { pass = it }, ui)
         // 07 就是这一屏的字段错误渲染：按钮禁用，而不是按下去才说不行。
-        WideButton("创建", ui, enabled = filled) { onEvent(UiEvent.SubmitAccount(user, pass)) }
+        WideButton(tr(R.string.android_create), ui, enabled = filled) {
+            onEvent(UiEvent.SubmitAccount(user, pass))
+        }
     }
 }
 
 @Composable
 fun ServerReadyScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
     // 08 不停留：落上来就自动进 09，这里只是那一刻的样子。
-    ScreenScaffold("准备完成", ui, onEvent, back = false) {
-        Text("账户已创建，正在启动服务…", style = MaterialTheme.typography.bodyMedium)
+    ScreenScaffold(tr(R.string.android_setup_complete), ui, onEvent, back = false) {
+        Text(tr(R.string.android_account_created_starting), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -145,15 +161,15 @@ fun ServerStoppedScreen(
     info: ConnectionInfo,
     onEvent: (UiEvent) -> Unit,
 ) {
-    ScreenScaffold("本机服务已停止", ui, onEvent, subtitle = currentServer(info)) {
-        Text("服务停着，数据都还在。启动后就能继续聊天。", style = MaterialTheme.typography.bodyMedium)
+    ScreenScaffold(tr(R.string.android_local_service_stopped), ui, onEvent, subtitle = currentServer(info)) {
+        Text(tr(R.string.android_local_service_stopped_body), style = MaterialTheme.typography.bodyMedium)
         FactsColumn(serverFacts(info))
-        WideButton("启动服务", ui) { onEvent(UiEvent.StartService) }
+        WideButton(tr(R.string.android_start_service), ui) { onEvent(UiEvent.StartService) }
         // 09/10 上的三个本机管理入口：出口表里有，界面不能缺，否则 20–26 点不进去。
-        WideOutlinedButton("本机账户", ui) { onEvent(UiEvent.OpenServerAccounts) }
-        WideOutlinedButton("本机备份", ui) { onEvent(UiEvent.OpenBackups) }
-        WideOutlinedButton("主机参数", ui) { onEvent(UiEvent.OpenHost) }
-        WideOutlinedButton("切换或添加服务器", ui) { onEvent(UiEvent.OpenPicker) }
+        WideOutlinedButton(tr(R.string.android_local_accounts), ui) { onEvent(UiEvent.OpenServerAccounts) }
+        WideOutlinedButton(tr(R.string.android_local_backups), ui) { onEvent(UiEvent.OpenBackups) }
+        WideOutlinedButton(tr(R.string.android_host_settings), ui) { onEvent(UiEvent.OpenHost) }
+        WideOutlinedButton(tr(R.string.android_switch_or_add_server), ui) { onEvent(UiEvent.OpenPicker) }
     }
 }
 
@@ -163,15 +179,15 @@ fun ServerLocalScreen(
     info: ConnectionInfo,
     onEvent: (UiEvent) -> Unit,
 ) {
-    ScreenScaffold("本机服务运行中", ui, onEvent, subtitle = currentServer(info)) {
+    ScreenScaffold(tr(R.string.android_local_service_running_title), ui, onEvent, subtitle = currentServer(info)) {
         FactsColumn(serverFacts(info))
-        WideButton("重启", ui) { onEvent(UiEvent.RestartService) }
-        WideOutlinedButton("停止服务", ui) { onEvent(UiEvent.StopService) }
+        WideButton(tr(R.string.android_restart), ui) { onEvent(UiEvent.RestartService) }
+        WideOutlinedButton(tr(R.string.android_stop_service), ui) { onEvent(UiEvent.StopService) }
         // 09/10 上的三个本机管理入口：出口表里有，界面不能缺，否则 20–26 点不进去。
-        WideOutlinedButton("本机账户", ui) { onEvent(UiEvent.OpenServerAccounts) }
-        WideOutlinedButton("本机备份", ui) { onEvent(UiEvent.OpenBackups) }
-        WideOutlinedButton("主机参数", ui) { onEvent(UiEvent.OpenHost) }
-        WideOutlinedButton("切换或添加服务器", ui) { onEvent(UiEvent.OpenPicker) }
+        WideOutlinedButton(tr(R.string.android_local_accounts), ui) { onEvent(UiEvent.OpenServerAccounts) }
+        WideOutlinedButton(tr(R.string.android_local_backups), ui) { onEvent(UiEvent.OpenBackups) }
+        WideOutlinedButton(tr(R.string.android_host_settings), ui) { onEvent(UiEvent.OpenHost) }
+        WideOutlinedButton(tr(R.string.android_switch_or_add_server), ui) { onEvent(UiEvent.OpenPicker) }
     }
 }
 
@@ -179,15 +195,15 @@ fun ServerLocalScreen(
 fun HealthzScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
     var origin by rememberSaveable { mutableStateOf(ui.server.displayOrigin().orEmpty()) }
     ScreenScaffold(
-        "测试连接",
+        tr(R.string.android_test_connection),
         ui,
         onEvent,
-        subtitle = "填服务器地址，先确认能连上再登录",
+        subtitle = tr(R.string.android_healthz_subtitle),
     ) {
         OutlinedTextField(
             value = origin,
             onValueChange = { origin = it },
-            label = { Text("服务器地址") },
+            label = { Text(tr(R.string.android_server_address)) },
             placeholder = { Text("https://chat.example.com") },
             singleLine = true,
             enabled = ui.busy == Busy.None,
@@ -195,7 +211,7 @@ fun HealthzScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         )
         // 15 就是这一屏的错误渲染：红字在上面，地址框原地改，再测一次。
-        WideButton("测试连接", ui, enabled = origin.isNotBlank()) {
+        WideButton(tr(R.string.android_test_connection), ui, enabled = origin.isNotBlank()) {
             onEvent(UiEvent.SubmitOrigin(origin))
         }
     }
@@ -203,21 +219,21 @@ fun HealthzScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
 
 @Composable
 fun HealthzOkScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold("连接成功", ui, onEvent, subtitle = ui.server.displayOrigin()) {
-        Text("这个地址有服务在应答，接下来用账户登录。", style = MaterialTheme.typography.bodyMedium)
-        WideButton("登录", ui) { onEvent(UiEvent.SubmitLogin("", "")) }
+    ScreenScaffold(tr(R.string.android_connect_success), ui, onEvent, subtitle = ui.server.displayOrigin()) {
+        Text(tr(R.string.android_healthz_ok_body), style = MaterialTheme.typography.bodyMedium)
+        WideButton(tr(R.string.login_action), ui) { onEvent(UiEvent.SubmitLogin("", "")) }
     }
 }
 
 @Composable
 fun RemoteLoginScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    LoginBody(ui, onEvent, server = ui.server.displayOrigin() ?: "远程服务器")
+    LoginBody(ui, onEvent, server = ui.server.displayOrigin() ?: tr(R.string.android_remote_server))
 }
 
 @Composable
 fun LocalLoginScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
     // 46 与 16 的唯一区别：这里写「内置后端」，不出现地址。
-    LoginBody(ui, onEvent, server = "内置后端")
+    LoginBody(ui, onEvent, server = tr(R.string.android_builtin_backend))
 }
 
 @Composable
@@ -225,10 +241,10 @@ private fun LoginBody(ui: UiState, onEvent: (UiEvent) -> Unit, server: String) {
     var user by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     val filled = user.isNotBlank() && pass.isNotEmpty()
-    ScreenScaffold("登录", ui, onEvent, subtitle = server) {
+    ScreenScaffold(tr(R.string.login_action), ui, onEvent, subtitle = server) {
         CredentialFields(user, { user = it }, pass, { pass = it }, ui)
         // 17 是这一屏的错误渲染：红字由壳画，字段留着让用户改。
-        WideButton("登录并进入聊天", ui, enabled = filled) {
+        WideButton(tr(R.string.android_sign_in_and_chat), ui, enabled = filled) {
             onEvent(UiEvent.SubmitLogin(user, pass))
         }
     }
@@ -240,38 +256,38 @@ fun RemoteDetailScreen(
     info: ConnectionInfo,
     onEvent: (UiEvent) -> Unit,
 ) {
-    ScreenScaffold("远程服务器", ui, onEvent, subtitle = currentServer(info)) {
+    ScreenScaffold(tr(R.string.android_remote_server), ui, onEvent, subtitle = currentServer(info)) {
         FactsColumn(
             listOf(
-                "地址" to (info.target?.baseUrl ?: ui.server.displayOrigin() ?: "-"),
-                "账号" to (info.username.ifBlank { "-" }),
-                "API Key" to if (info.hasApiKey) "已配置" else "未配置",
+                tr(R.string.android_fact_address) to (info.target?.baseUrl ?: ui.server.displayOrigin() ?: "-"),
+                tr(R.string.android_fact_account) to (info.username.ifBlank { "-" }),
+                "API Key" to if (info.hasApiKey) tr(R.string.android_configured) else tr(R.string.android_not_configured),
             ),
         )
-        WideButton("断开", ui) { onEvent(UiEvent.Disconnect) }
-        WideOutlinedButton("切换或添加服务器", ui) { onEvent(UiEvent.OpenPicker) }
+        WideButton(tr(R.string.android_disconnect), ui) { onEvent(UiEvent.Disconnect) }
+        WideOutlinedButton(tr(R.string.android_switch_or_add_server), ui) { onEvent(UiEvent.OpenPicker) }
     }
 }
 
 @Composable
 fun RemoteOfflineScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold("远程已断开", ui, onEvent, subtitle = ui.server.displayOrigin()) {
-        Text("连接已经断开，登录凭据还在；重新连接不需要再输密码。", style = MaterialTheme.typography.bodyMedium)
-        WideButton("连接", ui) { onEvent(UiEvent.Connect) }
-        WideOutlinedButton("切换或添加服务器", ui) { onEvent(UiEvent.OpenPicker) }
+    ScreenScaffold(tr(R.string.android_remote_offline), ui, onEvent, subtitle = ui.server.displayOrigin()) {
+        Text(tr(R.string.android_remote_offline_body), style = MaterialTheme.typography.bodyMedium)
+        WideButton(tr(R.string.android_connect), ui) { onEvent(UiEvent.Connect) }
+        WideOutlinedButton(tr(R.string.android_switch_or_add_server), ui) { onEvent(UiEvent.OpenPicker) }
     }
 }
 
 @Composable
 fun RemoteFailedScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold("连接失败", ui, onEvent, subtitle = ui.server.displayOrigin()) {
+    ScreenScaffold(tr(R.string.android_connect_failed), ui, onEvent, subtitle = ui.server.displayOrigin()) {
         Text(
-            ui.error ?: "连不上这台服务器。检查网络与地址，或换一台服务器。",
+            ui.error?.text() ?: tr(R.string.android_remote_failed_body),
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
         )
-        WideButton("重连", ui) { onEvent(UiEvent.Reconnect) }
-        WideOutlinedButton("切换或添加服务器", ui) { onEvent(UiEvent.OpenPicker) }
+        WideButton(tr(R.string.android_reconnect), ui) { onEvent(UiEvent.Reconnect) }
+        WideOutlinedButton(tr(R.string.android_switch_or_add_server), ui) { onEvent(UiEvent.OpenPicker) }
     }
 }
 
@@ -279,13 +295,13 @@ fun RemoteFailedScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
 fun LogoutDialog(ui: UiState, onEvent: (UiEvent) -> Unit) {
     AlertDialog(
         onDismissRequest = { onEvent(UiEvent.CancelDialog) },
-        title = { Text("退出登录") },
-        text = { Text("只删除这台设备上的登录凭据；账户、会话与附件都不动。") },
+        title = { Text(tr(R.string.logout)) },
+        text = { Text(tr(R.string.android_logout_body)) },
         confirmButton = {
-            TextButton(onClick = { onEvent(UiEvent.ConfirmLogout) }) { Text("退出登录") }
+            TextButton(onClick = { onEvent(UiEvent.ConfirmLogout) }) { Text(tr(R.string.logout)) }
         },
         dismissButton = {
-            TextButton(onClick = { onEvent(UiEvent.CancelDialog) }) { Text("取消") }
+            TextButton(onClick = { onEvent(UiEvent.CancelDialog) }) { Text(tr(R.string.cancel)) }
         },
     )
 }
@@ -301,17 +317,21 @@ fun LogoutDialog(ui: UiState, onEvent: (UiEvent) -> Unit) {
 @Composable
 fun TodoScreen(route: Route, ui: UiState, onEvent: (UiEvent) -> Unit) {
     ScreenScaffold(route.label(), ui, onEvent) {
-        Text("这一屏还没接（${route.label()}）。", style = MaterialTheme.typography.bodyMedium)
+        Text(tr(R.string.android_todo_unimplemented, "route" to route.label()), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
+@Composable
 private fun currentServer(info: ConnectionInfo): String? =
-    info.serverLabel.takeIf { it.isNotBlank() }?.let { "当前：$it" }
+    info.serverLabel?.let {
+        tr(R.string.android_current_server, "server" to it.text())
+    }
 
+@Composable
 private fun serverFacts(info: ConnectionInfo): List<Pair<String, String>> = listOf(
-    "服务器" to info.serverLabel.ifBlank { "本机" },
-    "地址" to (info.target?.baseUrl ?: "未启动"),
-    "账号" to info.username.ifBlank { "-" },
+    tr(R.string.android_server) to (info.serverLabel?.text() ?: tr(R.string.android_local)),
+    tr(R.string.android_fact_address) to (info.target?.baseUrl ?: tr(R.string.android_not_started)),
+    tr(R.string.android_fact_account) to info.username.ifBlank { "-" },
 )
 
 @Composable
@@ -322,7 +342,7 @@ private fun FactsColumn(facts: List<Pair<String, String>>) {
     ) {
         for ((key, value) in facts) {
             Text(
-                "$key：$value",
+                tr(R.string.android_fact_format, "label" to key, "value" to value),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(vertical = 2.dp),
             )

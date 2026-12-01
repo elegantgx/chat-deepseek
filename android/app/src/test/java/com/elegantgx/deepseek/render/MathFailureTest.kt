@@ -4,6 +4,7 @@ import com.elegantgx.deepseek.render.math.MathFailure
 import com.elegantgx.deepseek.render.math.MathFailureClassifier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -83,11 +84,13 @@ class MathFailureTest {
     }
 
     @Test
-    fun `每个失败枚举都有非空的上报码与提示`() {
-        for (failure in MathFailure.entries) {
+    fun `每个失败枚举都有非空的上报码与提示资源`() {
+        val hints = MathFailure.entries.map { failure ->
             assertTrueCode(failure.code)
-            assertTrueCode(failure.hint())
+            failure.hintRes().also { assertTrue("提示资源 id 不能是 0", it != 0) }
         }
+        // 五个失败分类各有各的提示，不能因为复制粘贴退化成同一句。
+        assertEquals(MathFailure.entries.size, hints.toSet().size)
     }
 
     private fun assertTrueCode(value: String) {

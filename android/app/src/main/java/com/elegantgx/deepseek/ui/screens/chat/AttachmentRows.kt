@@ -9,10 +9,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.state.DraftAttachment
 import com.elegantgx.deepseek.data.state.DraftUpload
+import com.elegantgx.deepseek.ui.i18n.tr
 import kotlin.math.roundToLong
 
 /**
@@ -34,7 +37,7 @@ internal fun UserAttachmentList(files: List<Attachment>, modifier: Modifier = Mo
     Column(modifier = modifier) {
         files.forEach { file ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "附件：${file.name}")
+                Text(text = tr(R.string.android_attachment_prefix, "name" to file.name))
                 Text(text = " ${formatFileSize(file.size)}")
             }
         }
@@ -73,11 +76,11 @@ internal fun DraftAttachmentList(
                 // 不可重试的失败不给按钮，见上面「假控件」的说明。
                 if (failed?.retryable == true) {
                     TextButton(onClick = { onRetry(attachment.id) }) {
-                        Text(text = "重试")
+                        Text(text = stringResource(R.string.retry))
                     }
                 }
                 TextButton(onClick = { onRemove(attachment.id) }) {
-                    Text(text = "移除")
+                    Text(text = stringResource(R.string.android_remove))
                 }
             }
         }
@@ -91,10 +94,10 @@ private fun DraftUploadStatus(upload: DraftUpload, bytes: Long) {
         DraftUpload.Uploading -> Row(verticalAlignment = Alignment.CenterVertically) {
             // 16dp 是原生进度圈的常用内联尺寸；不另调线宽与颜色，保持 Material3 默认。
             CircularProgressIndicator(modifier = Modifier.size(16.dp))
-            Text(text = "上传中…")
+            Text(text = stringResource(R.string.android_uploading))
         }
         is DraftUpload.Done -> Text(text = formatFileSize(bytes))
-        is DraftUpload.Failed -> Text(text = "上传失败")
+        is DraftUpload.Failed -> Text(text = stringResource(R.string.upload_file_status_failed))
     }
 }
 

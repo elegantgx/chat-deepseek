@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.render.mermaid
 
+import com.elegantgx.deepseek.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -187,13 +189,16 @@ private fun MermaidFallback(code: String, onRetry: () -> Unit) {
         CodeBlockView(code = code, language = "mermaid")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "图表渲染失败",
+                text = stringResource(R.string.android_mermaid_render_fail),
                 modifier = Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(onClick = onRetry) {
-                Text("重试", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    stringResource(R.string.retry),
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
         }
     }

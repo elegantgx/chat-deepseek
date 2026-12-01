@@ -2,6 +2,7 @@ package com.elegantgx.deepseek.data.runtime
 
 import com.elegantgx.deepseek.data.admin.AdminResult
 import com.elegantgx.deepseek.data.admin.LocalAdmin
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.admin.RestoreOutcome
 import com.elegantgx.deepseek.data.auth.SessionManager
 import com.elegantgx.deepseek.data.chat.ChatRepository
@@ -14,8 +15,11 @@ import com.elegantgx.deepseek.data.connection.ServeEntry
 import com.elegantgx.deepseek.data.connection.Server
 import com.elegantgx.deepseek.data.files.FileUploader
 import com.elegantgx.deepseek.data.files.LocalFiles
+import com.elegantgx.deepseek.data.files.ScalingFileUploader
 import com.elegantgx.deepseek.data.history.ExportedArchive
+import com.elegantgx.deepseek.data.history.FIXED_TEXT_RESOLVER
 import com.elegantgx.deepseek.data.history.FileZipSource
+import com.elegantgx.deepseek.data.history.ResolveText
 import com.elegantgx.deepseek.data.history.ImportProgress
 import com.elegantgx.deepseek.data.net.ApiClient
 import com.elegantgx.deepseek.data.net.ApiException
@@ -28,6 +32,10 @@ import com.elegantgx.deepseek.data.profile.ProfileStore
 import com.elegantgx.deepseek.data.profile.ServerProfile
 import com.elegantgx.deepseek.data.reply.GenerationSettings
 import com.elegantgx.deepseek.data.reply.ReplySource
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.data.text.UiTextException
+import com.elegantgx.deepseek.data.text.logText
+import com.elegantgx.deepseek.data.text.requireUi
 import com.elegantgx.deepseek.data.settings.Preferences
 import com.elegantgx.deepseek.data.settings.SettingsRepository
 import com.elegantgx.deepseek.data.settings.SettingsSnapshot
@@ -217,7 +225,7 @@ class ChatRuntime @Inject constructor(
             } else {
                 val session = restoreSession(target, ProfileIds.LOCAL, accountId)
                 session != null &&
-                    openStore(target, ProfileIds.LOCAL, accountId, "本机", session)
+                    openStore(target, ProfileIds.LOCAL, accountId, UiText.res(R.string.android_local), session)
             }
         } catch (e: CancellationException) {
             throw e
@@ -258,8 +266,8 @@ class ChatRuntime @Inject constructor(
         withContext(Dispatchers.IO) {
             guard {
                 val name = username.trim()
-                require(name.isNotEmpty()) { "用户名不能为空" }
-                require(password.isNotEmpty()) { "密码不能为空" }
+                requireUi(name.isNotEmpty(), UiText.res(R.string.android_username_empty))
+                requireUi(password.isNotEmpty(), UiText.res(R.string.android_password_empty))
                 log("createOwner：user=$name")
                 closeCurrent()
                 val ipc = local.client()
@@ -319,7 +327,10 @@ class ChatRuntime @Inject constructor(
                     when (enterLocal(restart = false)) {
                         ServeEntry.Started -> RestoreOutcome.Started
                         ServeEntry.NeedLogin -> RestoreOutcome.NeedLogin
-                        ServeEntry.Failed -> RestoreOutcome.Failed("备份已恢复，但服务没起来。", false)
+                        ServeEntry.Failed -> RestoreOutcome.Failed(
+                            UiText.res(R.string.android_backup_restored_serve_failed),
+                            false,
+                        )
                     }
                 }
             }
@@ -330,7 +341,7 @@ class ChatRuntime @Inject constructor(
             val running = ipc?.let { runCatching { serviceRunning(it) }.getOrDefault(false) } ?: false
             if (!running) closeCurrent()
             log("✗ 恢复备份异常：${explain(e)}（serve 在跑=$running）")
-            RestoreOutcome.Failed(explain(e), running)
+            RestoreOutcome.Failed(UiText.raw(explain(e)), running)
         }
     }
 
@@ -366,13 +377,16 @@ class ChatRuntime @Inject constructor(
         withContext(Dispatchers.IO) {
             guard {
                 val name = username.trim()
-                require(name.isNotEmpty()) { "用户名不能为空" }
-                require(password.isNotEmpty()) { "密码不能为空" }
+                requireUi(name.isNotEmpty(), UiText.res(R.string.android_username_empty))
+                requireUi(password.isNotEmpty(), UiText.res(R.string.android_password_empty))
                 when (server) {
                     Server.Local ->
                         // 46 只在服务已经跑起来时出现；走到 false 说明服务中途倒了，
                         // 或者登录成功了但会话列表读不出来——两种都该让用户知道是服务的问题。
-                        require(loginLocal(name, password)) { "本机服务没响应，检查它是否还在运行。" }
+                        requireUi(
+                            loginLocal(name, password),
+                            UiText.res(R.string.android_local_service_no_response),
+                        )
                     is Server.Remote -> loginRemote(server.origin, name, password)
                 }
                 LoginOutcome.Ok
@@ -469,8 +483,14 @@ class ChatRuntime @Inject constructor(
     }
 
     /** 导出全部会话：字节与文件名交给界面，由它写进系统文件选择器给的位置。 */
-    suspend fun exportHistory(): ExportedArchive = withContext(Dispatchers.IO) {
-        requireStore().exportHistory()
+    /**
+     * 导出全部会话。[resolve] 由界面层传入（按导出时的界面语言取 `UiText`），
+     * 归档里的错误/拒绝模板因此写的是用户当时看到的话（与网页端一致）。
+     */
+    suspend fun exportHistory(
+        resolve: ResolveText = FIXED_TEXT_RESOLVER,
+    ): ExportedArchive = withContext(Dispatchers.IO) {
+        requireStore().exportHistory(resolve)
     }
 
     /** 从用户选中的归档导入。文件由界面先拷到应用目录（SAF 的流不能随机读）。 */
@@ -540,7 +560,13 @@ class ChatRuntime @Inject constructor(
                 // 刚登出 / 从没登录过：回 46 输一次密码，不发「登录已过期」的红字。
                 BootOutcome.NeedLogin(Server.Local)
             }
-        return if (openStore(target, candidate.profile.id, candidate.account.id, "本机", session)) {
+        return if (openStore(
+            target,
+            candidate.profile.id,
+            candidate.account.id,
+            UiText.res(R.string.android_local),
+            session,
+        )) {
             BootOutcome.Ready(Server.Local)
         } else {
             BootOutcome.NetworkFailed(Server.Local)
@@ -568,7 +594,7 @@ class ChatRuntime @Inject constructor(
         if (accountId != null) {
             val session = restoreSession(target, ProfileIds.LOCAL, accountId)
             if (session != null) {
-                return if (openStore(target, ProfileIds.LOCAL, accountId, "本机", session)) {
+                return if (openStore(target, ProfileIds.LOCAL, accountId, UiText.res(R.string.android_local), session)) {
                     ServeEntry.Started
                 } else {
                     ServeEntry.Failed
@@ -595,7 +621,7 @@ class ChatRuntime @Inject constructor(
                     result.accountId,
                     pending.username,
                 )
-                if (openStore(target, ProfileIds.LOCAL, result.accountId, "本机", result.session)) {
+                if (openStore(target, ProfileIds.LOCAL, result.accountId, UiText.res(R.string.android_local), result.session)) {
                     ServeEntry.Started
                 } else {
                     ServeEntry.Failed
@@ -664,7 +690,7 @@ class ChatRuntime @Inject constructor(
             name,
         )
         pendingOwner = null
-        return openStore(target, ProfileIds.LOCAL, result.accountId, "本机", result.session)
+        return openStore(target, ProfileIds.LOCAL, result.accountId, UiText.res(R.string.android_local), result.session)
     }
 
     // ---- 远程 ----
@@ -699,7 +725,7 @@ class ChatRuntime @Inject constructor(
     ): BootOutcome = withContext(Dispatchers.IO) {
         val server = Server.Remote(origin)
         val target = ServerTarget.Remote(origin)
-        val label = URI(origin).authority ?: origin
+        val label = UiText.raw(URI(origin).authority ?: origin)
         try {
             val session = restoreRemoteSession(target, profileId, accountId, reason)
             when {
@@ -791,7 +817,9 @@ class ChatRuntime @Inject constructor(
 
     private suspend fun loginRemote(origin: String, name: String, password: String) {
         val canonical = normalizeOrigin(origin)
-        val host = URI(canonical).authority ?: throw IllegalArgumentException("地址里没有主机名")
+        val host = URI(canonical).authority ?: throw UiTextException(
+            UiText.res(R.string.android_origin_no_host, "url" to canonical),
+        )
         log("login：远程 $canonical user=$name")
         val target = ServerTarget.Remote(canonical)
         val profileId = "remote:$host"
@@ -803,7 +831,9 @@ class ChatRuntime @Inject constructor(
         val session = sessions.login(target, profileId, name, name, password) {
             seed(profileId, ServerProfile.Kind.REMOTE, host, canonical, name, name)
         }
-        check(openStore(target, profileId, name, host, session)) { "登录成功，但会话列表读不出来" }
+        if (!openStore(target, profileId, name, UiText.raw(host), session)) {
+            throw UiTextException(UiText.res(R.string.android_session_list_unavailable))
+        }
     }
 
     // ---- 共用 ----
@@ -824,8 +854,12 @@ class ChatRuntime @Inject constructor(
             // 「表单填错」贴一句看不懂的 ipc 文案。
             e is IpcError && e.code == "unauthenticated" -> LoginOutcome.BadCredential
             e is ApiException && e.isNetwork -> LoginOutcome.NetworkFailed
-            e is IllegalArgumentException -> LoginOutcome.Rejected(e.message ?: "填的内容不对")
-            else -> LoginOutcome.Rejected(explain(e))
+            e is UiTextException -> LoginOutcome.Rejected(e.text)
+            e is IllegalArgumentException -> LoginOutcome.Rejected(
+                e.message?.takeIf { it.isNotBlank() }?.let(UiText::raw)
+                    ?: UiText.res(R.string.android_input_invalid),
+            )
+            else -> LoginOutcome.Rejected(UiText.raw(explain(e)))
         }
     }
 
@@ -935,7 +969,7 @@ class ChatRuntime @Inject constructor(
         target: ServerTarget,
         profileId: String,
         accountId: String,
-        label: String,
+        serverLabel: UiText,
         session: Session,
     ): Boolean {
         closeCurrent()
@@ -956,7 +990,9 @@ class ChatRuntime @Inject constructor(
             replySource = ReplySource(client::streamMessage),
             settings = settingsFlow,
             ids = { UUID.randomUUID().toString() },
-            uploads = FileUploader(client::uploadFile),
+            // 上传前缩放包在 FileUploader 这一层：草稿上传、失效补传、历史导入三条路径
+            // 共用 store 的同一个 uploader，装饰器挂在这里不会漏掉任何一条。
+            uploads = ScalingFileUploader(FileUploader(client::uploadFile)),
             localFiles = localFiles,
             stagingFiles = stagingFiles,
         )
@@ -965,15 +1001,18 @@ class ChatRuntime @Inject constructor(
             // 列表拉不回来就当没连上：留着一个没有列表的 store 只会让界面显示「0 条会话」，
             // 看起来像账号被清空（实际是网络/权限问题）。
             closeCurrent()
-            log("✗ 会话列表读不出来：$label ${target.baseUrl}")
+            log("✗ 会话列表读不出来：${serverLabel.logText()} ${target.baseUrl}")
             return false
         }
-        log("openStore：$label ${target.baseUrl} user=${session.user.username} 会话=${store.state.value.sessions.size}")
+        log(
+            "openStore：${serverLabel.logText()} ${target.baseUrl} user=${session.user.username} " +
+                "会话=${store.state.value.sessions.size}",
+        )
         // 服务端给的用户名才是真相（Owner 可能被改名）；顺手记下「上次用的是这个账号」。
         rememberAccount(profileId, accountId, session.user.username)
         _store.value = store
         _info.value = ConnectionInfo(
-            serverLabel = label,
+            serverLabel = serverLabel,
             username = session.user.username,
             groups = session.user.groups,
             hasApiKey = session.hasApiKey,
@@ -1064,20 +1103,26 @@ class ChatRuntime @Inject constructor(
      */
     private fun normalizeOrigin(raw: String): String {
         val text = raw.trim().trimEnd('/')
-        require(text.isNotEmpty()) { "远程地址不能为空" }
+        requireUi(text.isNotEmpty(), UiText.res(R.string.android_origin_empty))
         val withScheme = if (text.startsWith("http://") || text.startsWith("https://")) {
             text
         } else {
             "https://$text"
         }
-        val uri = runCatching { URI(withScheme) }.getOrElse { throw IllegalArgumentException("地址格式不对：$withScheme") }
+        val uri = runCatching { URI(withScheme) }.getOrElse {
+            throw UiTextException(UiText.res(R.string.android_origin_invalid, "url" to withScheme))
+        }
         val host = uri.host
-        require(!host.isNullOrBlank()) { "地址里没有主机名：$withScheme" }
+        requireUi(
+            !host.isNullOrBlank(),
+            UiText.res(R.string.android_origin_no_host, "url" to withScheme),
+        )
         if (uri.scheme == "http") {
             // URI.getHost() 对 IPv6 会带方括号，两种写法都认。
-            require(host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]") {
-                "明文 HTTP 只允许本机回环，远程请用 https://"
-            }
+            requireUi(
+                host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]",
+                UiText.res(R.string.android_origin_http_loopback_only),
+            )
         }
         return withScheme
     }

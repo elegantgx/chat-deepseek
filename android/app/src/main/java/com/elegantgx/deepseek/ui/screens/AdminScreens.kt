@@ -21,9 +21,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.admin.AccountRole
 import com.elegantgx.deepseek.data.admin.AdminResult
 import com.elegantgx.deepseek.data.admin.BackupEntry
@@ -39,6 +41,9 @@ import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
 import kotlinx.coroutines.launch
 
 /**
@@ -61,7 +66,7 @@ fun ServerAccountsScreen(
     onEvent: (UiEvent) -> Unit,
 ) {
     var accounts by remember { mutableStateOf<List<LocalAccount>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
     var reload by remember { mutableStateOf(0) }
     // groups 为空表示「还不知道」（比如还没建立数据面会话）；这时仍然让 ipc 自己回答，
     // 因为管理面可能已经登录着。已知是普通 User 时，直接说清楚，别去撞一条 unauthenticated。
@@ -85,31 +90,33 @@ fun ServerAccountsScreen(
         }
     }
 
-    ScreenScaffold("本机账户", ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_local_accounts), ui, onEvent) {
         AdminMessage(error)
         if (restricted) {
             Text(
-                "当前账户「${info.username}」没有本机管理权限；只有 Admin/Owner 可以管理账户。",
+                tr(R.string.android_admin_restricted_accounts, "username" to info.username),
                 style = MaterialTheme.typography.bodyMedium,
             )
         } else {
             when {
                 accounts == null && error == null -> Text(
-                    "正在读取账户…",
+                    tr(R.string.android_loading_accounts),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 accounts != null -> {
                     val list = accounts.orEmpty()
                     if (list.isEmpty()) {
-                        Text("还没有账户。", style = MaterialTheme.typography.bodyMedium)
+                        Text(tr(R.string.android_no_accounts), style = MaterialTheme.typography.bodyMedium)
                     }
                     for (account in list) AccountRow(account)
                 }
             }
         }
-        WideButton("添加账户", ui, enabled = !restricted) { onEvent(UiEvent.AddAccount) }
+        WideButton(tr(R.string.android_add_account), ui, enabled = !restricted) {
+            onEvent(UiEvent.AddAccount)
+        }
         Text(
-            "账户只保存在本机，不会同步到远程服务器。",
+            tr(R.string.android_local_accounts_note),
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -125,28 +132,31 @@ private fun AccountRow(account: LocalAccount) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                account.username.ifBlank { "（未命名）" },
+                account.username.ifBlank { tr(R.string.android_unnamed) },
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
             if (account.isCurrent) {
-                Text("当前账户", style = MaterialTheme.typography.labelMedium)
+                Text(tr(R.string.android_current_account), style = MaterialTheme.typography.labelMedium)
             }
         }
         val detail = buildString {
             append(account.role.label())
-            if (account.disabled) append(" · 已禁用")
-            if (account.createdAt.isNotBlank()) append(" · ${account.createdLabel()} 创建")
+            if (account.disabled) append(tr(R.string.android_disabled_suffix))
+            if (account.createdAt.isNotBlank()) {
+                append(tr(R.string.android_created_suffix, "time" to account.createdLabel()))
+            }
         }
         Text(detail, style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
     }
 }
 
+@Composable
 private fun AccountRole.label(): String = when (this) {
-    AccountRole.OWNER -> "所有者"
-    AccountRole.ADMIN -> "管理员"
-    AccountRole.USER -> "成员"
+    AccountRole.OWNER -> tr(R.string.android_role_owner)
+    AccountRole.ADMIN -> tr(R.string.android_role_admin)
+    AccountRole.USER -> tr(R.string.android_role_user)
 }
 
 // ---------- 21 添加账户 ----------
@@ -165,7 +175,7 @@ fun ServerAccountsAddScreen(
     var adminRole by remember { mutableStateOf(false) }
     var selfRole by remember { mutableStateOf<AccountRole?>(null) }
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
     val restricted = info.groups.isNotEmpty() && !info.canManageAccounts
 
     // 角色选项要按当前管理面账户的权限收窄：Admin 不能指定组，只有 Owner 能建管理员。
@@ -180,19 +190,19 @@ fun ServerAccountsAddScreen(
     val roleAdmin = adminRole && canCreateAdmin
     val filled = username.isNotBlank() && password.length >= 8 && confirm.isNotEmpty()
     if (restricted) {
-        ScreenScaffold("添加账户", ui, onEvent) {
+        ScreenScaffold(tr(R.string.android_add_account), ui, onEvent) {
             Text(
-                "当前账户「${info.username}」没有本机管理权限；只有 Admin/Owner 可以添加账户。",
+                tr(R.string.android_admin_restricted_add, "username" to info.username),
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
         return
     }
-    ScreenScaffold("添加账户", ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_add_account), ui, onEvent) {
         OutlinedTextField(
             value = username,
             onValueChange = { username = it },
-            label = { Text("用户名") },
+            label = { Text(stringResource(R.string.login_username)) },
             singleLine = true,
             enabled = !working,
             modifier = Modifier.fillMaxWidth(),
@@ -200,41 +210,45 @@ fun ServerAccountsAddScreen(
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("密码") },
+            label = { Text(stringResource(R.string.login_password)) },
             singleLine = true,
             enabled = !working,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            supportingText = { Text("密码至少 8 位。") },
+            supportingText = { Text(stringResource(R.string.android_password_min)) },
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = confirm,
             onValueChange = { confirm = it },
-            label = { Text("确认密码") },
+            label = { Text(stringResource(R.string.android_confirm_password)) },
             singleLine = true,
             enabled = !working,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
         )
-        Text("角色", style = MaterialTheme.typography.titleSmall)
+        Text(tr(R.string.android_role), style = MaterialTheme.typography.titleSmall)
         RoleOption(
-            label = "成员",
-            detail = "只能聊天",
+            label = tr(R.string.android_role_user),
+            detail = tr(R.string.android_role_user_detail),
             selected = !roleAdmin,
             enabled = !working,
         ) { adminRole = false }
         RoleOption(
-            label = "管理员",
-            detail = if (canCreateAdmin) "可以管理账户和备份" else "只有所有者可以创建管理员",
+            label = tr(R.string.android_role_admin),
+            detail = if (canCreateAdmin) {
+                tr(R.string.android_role_admin_detail)
+            } else {
+                tr(R.string.android_role_admin_owner_only)
+            },
             selected = roleAdmin,
             enabled = !working && canCreateAdmin,
         ) { adminRole = true }
         AdminMessage(error)
-        WideButton("创建", ui, enabled = filled && !working) {
+        WideButton(tr(R.string.android_create), ui, enabled = filled && !working) {
             when {
-                password != confirm -> error = "两次输入的密码不一致"
+                password != confirm -> error = UiText.res(R.string.android_password_mismatch)
                 else -> {
                     working = true
                     error = null
@@ -288,7 +302,7 @@ fun ServerBackupsScreen(
     // 要挡的只有 account.*（20/21），那里的权限门槛才是 Admin 起。
     val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf<BackupsView?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
     var creating by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
 
@@ -305,10 +319,10 @@ fun ServerBackupsScreen(
         }
     }
 
-    ScreenScaffold("本机备份", ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_local_backups), ui, onEvent) {
         AdminMessage(error)
         WideButton(
-            "新建备份",
+            tr(R.string.android_new_backup),
             ui,
             enabled = !ui.localRunning && !creating,
         ) {
@@ -323,29 +337,29 @@ fun ServerBackupsScreen(
             }
         }
         if (ui.localRunning) {
-            Text("需先停止服务", style = MaterialTheme.typography.bodySmall)
+            Text(tr(R.string.android_stop_service_first), style = MaterialTheme.typography.bodySmall)
         }
         when {
             view == null && error == null -> Text(
-                "正在读取备份…",
+                tr(R.string.android_loading_backups),
                 style = MaterialTheme.typography.bodyMedium,
             )
             view != null -> {
                 val loaded = view ?: return@ScreenScaffold
                 if (loaded.backups.isEmpty()) {
-                    Text("还没有备份。", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(R.string.android_no_backups), style = MaterialTheme.typography.bodyMedium)
                 }
                 for (backup in loaded.backups) {
                     BackupRow(backup) { onEvent(UiEvent.OpenBackup(backup.file)) }
                 }
                 Text(
-                    "备份目录：${loaded.dir}",
+                    tr(R.string.android_backup_dir, "dir" to loaded.dir),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
         Text(
-            "备份会打包账户、会话、附件与设置。",
+            tr(R.string.android_backup_note),
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -380,23 +394,23 @@ fun BackupDetailScreen(
 ) {
     val file = ui.backupId
     val (backup, dir, error) = rememberBackup(admin, file)
-    ScreenScaffold("备份", ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_backup), ui, onEvent) {
         AdminMessage(error)
         if (backup == null) {
-            if (error == null) Text("正在读取备份…", style = MaterialTheme.typography.bodyMedium)
+            if (error == null) Text(tr(R.string.android_loading_backups), style = MaterialTheme.typography.bodyMedium)
         } else {
             BackupFacts(backup, dir)
-            WideButton("恢复并重启", ui) { onEvent(UiEvent.RestoreBackup) }
-            WideOutlinedButton("删除备份", ui) { onEvent(UiEvent.DeleteBackup) }
+            WideButton(tr(R.string.android_restore_and_restart), ui) { onEvent(UiEvent.RestoreBackup) }
+            WideOutlinedButton(tr(R.string.android_delete_backup), ui) { onEvent(UiEvent.DeleteBackup) }
         }
     }
 }
 
 @Composable
 private fun BackupFacts(backup: BackupEntry, dir: String) {
-    FactLine("时间", backup.timeLabel())
-    FactLine("位置", dir.ifBlank { backup.path })
-    FactLine("大小", sizeLabel(backup.size))
+    FactLine(tr(R.string.android_fact_time), backup.timeLabel())
+    FactLine(tr(R.string.android_fact_location), dir.ifBlank { backup.path })
+    FactLine(tr(R.string.android_fact_size), sizeLabel(backup.size))
     HorizontalDivider()
 }
 
@@ -418,20 +432,20 @@ private fun FactLine(label: String, value: String) {
 private fun rememberBackup(
     admin: LocalAdmin,
     file: String?,
-): Triple<BackupEntry?, String, String?> {
+): Triple<BackupEntry?, String, UiText?> {
     var backup by remember(file) { mutableStateOf<BackupEntry?>(null) }
     var dir by remember(file) { mutableStateOf("") }
-    var error by remember(file) { mutableStateOf<String?>(null) }
+    var error by remember(file) { mutableStateOf<UiText?>(null) }
     LaunchedEffect(file) {
         if (file.isNullOrBlank()) {
-            error = "没有选中备份，返回列表重试。"
+            error = UiText.res(R.string.android_no_backup_selected)
             return@LaunchedEffect
         }
         when (val result = admin.backups()) {
             is AdminResult.Ok -> {
                 dir = result.value.dir
                 backup = result.value.backups.firstOrNull { it.file == file }
-                error = if (backup == null) "备份不存在，返回列表重试。" else null
+                error = if (backup == null) UiText.res(R.string.android_backup_missing) else null
             }
             is AdminResult.Failed -> error = result.message
         }
@@ -453,14 +467,17 @@ fun BackupRestoreConfirmScreen(
     val (backup, dir, loadError) = rememberBackup(admin, file)
     var working by remember { mutableStateOf(false) }
 
-    ScreenScaffold("恢复备份？", ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_restore_title), ui, onEvent) {
         Text(
-            "会用${backup?.timeLabel() ?: "这个备份"}替换现在的数据，恢复后不能撤销。",
+            tr(
+                R.string.android_restore_body,
+                "time" to (backup?.timeLabel() ?: tr(R.string.android_this_backup)),
+            ),
             style = MaterialTheme.typography.bodyMedium,
         )
         if (backup != null) BackupFacts(backup, dir)
         AdminMessage(loadError)
-        WideButton("恢复并重启", ui, enabled = file != null && backup != null && !working) {
+        WideButton(tr(R.string.android_restore_and_restart), ui, enabled = file != null && backup != null && !working) {
             if (file == null) return@WideButton
             working = true
             scope.launch {
@@ -481,7 +498,7 @@ fun BackupRestoreConfirmScreen(
                 }
             }
         }
-        WideOutlinedButton("取消", ui, enabled = !working) { onEvent(UiEvent.CancelDialog) }
+        WideOutlinedButton(tr(R.string.cancel), ui, enabled = !working) { onEvent(UiEvent.CancelDialog) }
     }
 }
 
@@ -497,14 +514,14 @@ fun BackupDeleteConfirmScreen(
     val file = ui.backupId
     val (backup, _, loadError) = rememberBackup(admin, file)
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
 
-    ScreenScaffold("删除这个备份？", ui, onEvent) {
-        Text("这个备份会被删掉，不能找回。", style = MaterialTheme.typography.bodyMedium)
-        if (backup != null) FactLine("时间", backup.timeLabel())
+    ScreenScaffold(tr(R.string.android_delete_backup_title), ui, onEvent) {
+        Text(tr(R.string.android_delete_backup_body), style = MaterialTheme.typography.bodyMedium)
+        if (backup != null) FactLine(tr(R.string.android_fact_time), backup.timeLabel())
         AdminMessage(loadError)
         AdminMessage(error)
-        WideButton("删除", ui, enabled = file != null && !working) {
+        WideButton(tr(R.string.delete), ui, enabled = file != null && !working) {
             if (file == null) return@WideButton
             working = true
             error = null
@@ -518,7 +535,7 @@ fun BackupDeleteConfirmScreen(
                 }
             }
         }
-        WideOutlinedButton("取消", ui, enabled = !working) { onEvent(UiEvent.CancelDialog) }
+        WideOutlinedButton(tr(R.string.cancel), ui, enabled = !working) { onEvent(UiEvent.CancelDialog) }
     }
 }
 
@@ -535,7 +552,7 @@ fun ServerHostScreen(
     var host by remember { mutableStateOf<HostView?>(null) }
     var apiOrigin by remember { mutableStateOf("") }
     var backupDir by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
     var working by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -550,41 +567,41 @@ fun ServerHostScreen(
         }
     }
 
-    ScreenScaffold("主机参数", ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_host_settings), ui, onEvent) {
         AdminMessage(error)
         if (host == null) {
-            if (error == null) Text("正在读取主机参数…", style = MaterialTheme.typography.bodyMedium)
+            if (error == null) Text(tr(R.string.android_loading_host), style = MaterialTheme.typography.bodyMedium)
         } else {
             val current = host ?: return@ScreenScaffold
             ReadOnlyFact(
-                label = "监听地址",
+                label = tr(R.string.android_fact_listen),
                 value = listenLabel(current.listen),
-                detail = "只在本机可访问，不能修改。",
+                detail = tr(R.string.android_listen_detail),
             )
             OutlinedTextField(
                 value = apiOrigin,
                 onValueChange = { apiOrigin = it },
-                label = { Text("API 地址") },
+                label = { Text(tr(R.string.android_api_address)) },
                 singleLine = true,
                 enabled = !working,
-                supportingText = { Text("修改后需要重启本机服务才生效。") },
+                supportingText = { Text(tr(R.string.android_api_address_hint)) },
                 modifier = Modifier.fillMaxWidth(),
             )
             ReadOnlyFact(
-                label = "数据目录",
+                label = tr(R.string.android_fact_data_dir),
                 value = current.dataDir.ifBlank { "—" },
-                detail = "存放账户、会话和附件，不能在 App 内修改。",
+                detail = tr(R.string.android_data_dir_detail),
             )
             OutlinedTextField(
                 value = backupDir,
                 onValueChange = { backupDir = it },
-                label = { Text("备份目录") },
+                label = { Text(tr(R.string.android_fact_backup_dir)) },
                 singleLine = true,
                 enabled = !working,
-                supportingText = { Text("留空则备份到数据目录下。") },
+                supportingText = { Text(tr(R.string.android_backup_dir_hint)) },
                 modifier = Modifier.fillMaxWidth(),
             )
-            WideButton("保存", ui, enabled = apiOrigin.isNotBlank() && !working) {
+            WideButton(stringResource(R.string.account_save), ui, enabled = apiOrigin.isNotBlank() && !working) {
                 working = true
                 error = null
                 scope.launch {
@@ -597,14 +614,15 @@ fun ServerHostScreen(
                     }
                 }
             }
-            Text("版本 ${current.version}", style = MaterialTheme.typography.bodySmall)
+            Text(tr(R.string.android_version_value, "version" to current.version), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 /** `config.listen` 在 Android 上是 `:0`（内核分配）；停着时没有真实端口，不能把它当地址画出来。 */
+@Composable
 private fun listenLabel(raw: String): String =
-    if (raw.isBlank() || raw.endsWith(":0")) "服务未运行" else raw
+    if (raw.isBlank() || raw.endsWith(":0")) tr(R.string.android_service_not_running) else raw
 
 @Composable
 private fun ReadOnlyFact(label: String, value: String, detail: String) {
@@ -616,10 +634,10 @@ private fun ReadOnlyFact(label: String, value: String, detail: String) {
 }
 
 @Composable
-private fun AdminMessage(message: String?) {
+private fun AdminMessage(message: UiText?) {
     if (message == null) return
     Text(
-        message,
+        message.text(),
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodyMedium,
     )

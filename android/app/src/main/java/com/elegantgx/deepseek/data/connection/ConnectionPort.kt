@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.connection
 
+import com.elegantgx.deepseek.data.text.UiText
+
 /**
  * 进入本机时探回来的三件事。
  *
@@ -78,7 +80,7 @@ sealed interface LoginOutcome {
     data object NetworkFailed : LoginOutcome
 
     /** 本地就该挡住的（空字段、地址没有主机名、明文 HTTP 指向远程）。 */
-    data class Rejected(val message: String) : LoginOutcome
+    data class Rejected(val message: UiText) : LoginOutcome
 }
 
 /**

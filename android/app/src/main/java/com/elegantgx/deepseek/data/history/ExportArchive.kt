@@ -17,6 +17,7 @@ import java.time.LocalDate
  */
 suspend fun exportArchive(
     sessions: List<ChatSession>,
+    resolve: ResolveText = FIXED_TEXT_RESOLVER,
     loadImage: suspend (Attachment) -> ByteArray?,
 ): ByteArray = withContext(Dispatchers.IO) {
     val output = ByteArrayOutputStream()
@@ -39,7 +40,10 @@ suspend fun exportArchive(
             }
         }
         val sessionImages = LinkedHashMap<String, ByteArray>()
-        val data = toSessionFile(session) { file ->
+        val data = toSessionFile(
+            original = session,
+            resolve = resolve,
+        ) { file ->
             val bytes = originals[file.id]
             if (bytes == null || !file.isImage) {
                 null

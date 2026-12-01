@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.auth
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.data.net.ApiClient
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.net.ServerTarget
@@ -80,6 +82,7 @@ class SessionManager(
             status = 401,
             code = "unauthorized",
             message = "登录成功但会话立刻失效（cookie 没有存进 CookieJar）",
+            uiText = UiText.res(R.string.android_login_session_lost),
         )
         onAuthenticated(session)
         credentials.save(profileId, accountId, jar.snapshot(), session.expiresAt)
@@ -109,6 +112,7 @@ class SessionManager(
             status = 401,
             code = "unauthorized",
             message = "登录成功但会话立刻失效（cookie 没有存进 CookieJar）",
+            uiText = UiText.res(R.string.android_login_session_lost),
         )
         val accountId = session.user.id
         require(accountId.isNotBlank()) { "服务端没有返回账号 ID" }

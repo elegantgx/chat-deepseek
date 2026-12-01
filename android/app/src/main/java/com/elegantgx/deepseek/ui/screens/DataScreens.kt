@@ -11,13 +11,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.history.exportFileName
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.ui.i18n.resolve
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,8 +48,8 @@ fun DataManageScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
+    var notice by remember { mutableStateOf<UiText?>(null) }
 
     val export = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),
@@ -56,12 +62,14 @@ fun DataManageScreen(
         notice = null
         scope.launch {
             try {
-                val archive = runtime.exportHistory()
+                // 归档里的错误/拒绝模板写「导出时界面上的话」：resolver 用当前 Context 构造。
+                val resolve: (UiText) -> String = { text -> text.resolve(context) }
+                val archive = runtime.exportHistory(resolve)
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(archive.bytes) }
-                        ?: error("这个位置写不进去")
+                        ?: error(context.getString(R.string.android_write_failed))
                 }
-                notice = "已导出 ${archive.name}"
+                notice = UiText.res(R.string.android_exported, "name" to archive.name)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -77,29 +85,29 @@ fun DataManageScreen(
     }
 
     ScreenScaffold(
-        title = "数据管理",
+        title = stringResource(R.string.android_data_manage),
         ui = ui,
         onEvent = onEvent,
-        subtitle = info.serverLabel.ifBlank { null },
+        subtitle = info.serverLabel?.text(),
     ) {
         SettingsGroup {
             SettingsRow(
                 title = "API Key",
-                value = if (info.hasApiKey) "已保存" else "未保存",
+                value = if (info.hasApiKey) tr(R.string.android_saved) else tr(R.string.android_not_saved),
                 onClick = { onEvent(UiEvent.OpenApiKey) },
             )
         }
 
         SettingsGroup {
             SettingsRow(
-                title = "导出所有历史对话",
-                detail = if (working) "正在打包…" else null,
+                title = stringResource(R.string.export_all_label),
+                detail = if (working) tr(R.string.android_packing) else null,
                 enabled = !working,
                 onClick = { export.launch(exportFileName()) },
             )
             SettingsDivider()
             SettingsRow(
-                title = "导入历史对话",
+                title = stringResource(R.string.history_import),
                 enabled = !working,
                 onClick = { onEvent(UiEvent.OpenImport) },
             )
@@ -107,7 +115,7 @@ fun DataManageScreen(
 
         SettingsGroup {
             SettingsRow(
-                title = "删除所有对话",
+                title = stringResource(R.string.delete_all_sessions),
                 danger = true,
                 enabled = !working,
                 onClick = { onEvent(UiEvent.OpenDeleteAll) },
@@ -117,7 +125,7 @@ fun DataManageScreen(
         FormError(error)
         FormNotice(notice)
         Text(
-            "删除后无法找回，服务器上的附件和草稿也会一起删除。",
+            tr(R.string.android_delete_all_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -136,22 +144,27 @@ fun DataApiKeyScreen(
     onEvent: (UiEvent) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var key by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
+    var notice by remember { mutableStateOf<UiText?>(null) }
 
     ScreenScaffold(
         title = "API Key",
         ui = ui,
         onEvent = onEvent,
-        subtitle = if (info.hasApiKey) "已配置" else "未配置",
+        subtitle = if (info.hasApiKey) {
+            stringResource(R.string.android_configured)
+        } else {
+            stringResource(R.string.android_not_configured)
+        },
     ) {
         Text(
             if (info.hasApiKey) {
-                "服务端已经保存了一个 Key。要换就输入新的，旧的会在保存成功后失效。"
+                tr(R.string.android_api_key_saved_body)
             } else {
-                "Key 只保存在服务端并加密存储，App 与网页都读不回来。"
+                tr(R.string.android_api_key_none_body)
             },
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -166,7 +179,7 @@ fun DataApiKeyScreen(
         )
         FormError(error)
         FormNotice(notice)
-        WideButton(text = "确认", ui = ui, enabled = key.isNotBlank() && !working) {
+        WideButton(text = tr(R.string.android_confirm), ui = ui, enabled = key.isNotBlank() && !working) {
             working = true
             error = null
             notice = null
@@ -181,7 +194,7 @@ fun DataApiKeyScreen(
                         onEvent(UiEvent.AuthExpired)
                     } else if (e is ApiException && e.status == 401) {
                         // 走到这里说明会话还在，401 是 DeepSeek 对 Key 的拒绝。
-                        error = "这个 Key 无效。"
+                        error = UiText.res(R.string.android_api_key_invalid)
                     } else {
                         error = e.failureText()
                     }
@@ -191,7 +204,7 @@ fun DataApiKeyScreen(
             }
         }
         if (info.hasApiKey) {
-            WideOutlinedButton(text = "清除已保存的 Key", ui = ui, enabled = !working) {
+            WideOutlinedButton(text = tr(R.string.android_clear_api_key), ui = ui, enabled = !working) {
                 working = true
                 error = null
                 notice = null
@@ -199,7 +212,7 @@ fun DataApiKeyScreen(
                     try {
                         runtime.clearApiKey()
                         key = ""
-                        notice = "已清除。"
+                        notice = UiText.res(R.string.android_api_key_cleared)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -226,14 +239,15 @@ fun DataDeleteConfirmScreen(
     onEvent: (UiEvent) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
 
     DataManageScreen(ui, info, runtime, onEvent)
     ConfirmDialog(
-        title = "删除所有对话？",
-        body = "删除后无法找回，服务器上的附件和草稿也会一起删除。",
-        confirmText = "删除",
+        title = tr(R.string.android_delete_all_title),
+        body = tr(R.string.android_delete_all_note),
+        confirmText = tr(R.string.delete),
         danger = true,
         working = working,
         error = error,
@@ -274,7 +288,7 @@ fun DataImportConfirmScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     val pick = rememberLauncherForActivityResult(
@@ -292,7 +306,7 @@ fun DataImportConfirmScreen(
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         file.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("读不到这个文件")
+                    } ?: error(context.getString(R.string.android_read_failed))
                 }
                 runtime.importHistory(file) { done, total -> progress = done to total }
                 onEvent(UiEvent.ConfirmDialog)
@@ -314,10 +328,11 @@ fun DataImportConfirmScreen(
 
     DataManageScreen(ui, info, runtime, onEvent)
     ConfirmDialog(
-        title = "导入历史对话？",
-        body = progress?.let { (done, total) -> "正在导入 $done / $total 个会话…" }
-            ?: "文件会覆盖现有的全部对话和附件，原来的内容无法找回。",
-        confirmText = "导入",
+        title = tr(R.string.android_import_title),
+        body = progress?.let { (done, total) ->
+            tr(R.string.android_importing_progress, "done" to done, "total" to total)
+        } ?: tr(R.string.android_import_body),
+        confirmText = tr(R.string.android_import),
         danger = true,
         working = working,
         error = error,

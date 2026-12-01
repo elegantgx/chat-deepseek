@@ -23,12 +23,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.Busy
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
 
 /**
  * 全部页面共用的壳：顶栏（返回 + 标题 + 右侧动作）、忙碌条、同屏红字。
@@ -64,7 +69,7 @@ fun ScreenScaffold(
                 },
                 navigationIcon = {
                     if (back) {
-                        TextButton(onClick = { onEvent(UiEvent.Back) }) { Text("返回") }
+                        TextButton(onClick = { onEvent(UiEvent.Back) }) { Text(stringResource(R.string.android_back)) }
                     }
                 },
                 actions = topActions,
@@ -114,24 +119,25 @@ fun BusyRow(busy: Busy) {
     }
 }
 
+@Composable
 fun busyLabel(busy: Busy): String = when (busy) {
     Busy.None -> ""
-    Busy.Bootstrapping -> "正在读取本机数据…"
-    Busy.Probing -> "正在检查连接…"
-    Busy.Initializing -> "正在初始化…"
-    Busy.CreatingAccount -> "正在创建账户…"
-    Busy.Starting -> "正在启动服务…"
-    Busy.Stopping -> "正在停止服务…"
-    Busy.Restarting -> "正在重启服务…"
-    Busy.LoggingIn -> "正在登录…"
-    Busy.Connecting -> "正在连接…"
+    Busy.Bootstrapping -> tr(R.string.android_busy_bootstrapping)
+    Busy.Probing -> tr(R.string.android_busy_probing)
+    Busy.Initializing -> tr(R.string.android_busy_initializing)
+    Busy.CreatingAccount -> tr(R.string.android_busy_creating_account)
+    Busy.Starting -> tr(R.string.android_busy_starting)
+    Busy.Stopping -> tr(R.string.android_busy_stopping)
+    Busy.Restarting -> tr(R.string.android_busy_restarting)
+    Busy.LoggingIn -> tr(R.string.android_busy_logging_in)
+    Busy.Connecting -> tr(R.string.android_busy_connecting)
 }
 
 @Composable
-fun ErrorText(error: String?) {
+fun ErrorText(error: UiText?) {
     if (error == null) return
     Text(
-        text = error,
+        text = error.text(),
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodyMedium,
     )
@@ -200,7 +206,7 @@ fun CredentialFields(
     OutlinedTextField(
         value = username,
         onValueChange = onUsername,
-        label = { Text("用户名") },
+        label = { Text(stringResource(R.string.login_username)) },
         singleLine = true,
         enabled = ui.busy == Busy.None,
         modifier = Modifier.fillMaxWidth(),
@@ -208,7 +214,7 @@ fun CredentialFields(
     OutlinedTextField(
         value = password,
         onValueChange = onPassword,
-        label = { Text("密码") },
+        label = { Text(stringResource(R.string.login_password)) },
         singleLine = true,
         enabled = ui.busy == Busy.None,
         visualTransformation = PasswordVisualTransformation(),

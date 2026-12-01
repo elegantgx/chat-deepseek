@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.speech
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +76,10 @@ class VoiceRecorderTest {
 
         assertTrue("建出口成功就算 start 成功，设备错误在后台报", recorder.start(onLimit = {}))
 
-        assertEquals("录音失败，请检查麦克风后重试。", withTimeout(5_000) { error.await() })
+        assertEquals(
+            UiText.res(R.string.android_recording_failed),
+            withTimeout(5_000) { error.await() },
+        )
         assertNull(recorder.stop())
     }
 

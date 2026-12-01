@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.data.connection
 
+import com.elegantgx.deepseek.data.text.logText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -186,7 +187,7 @@ class ConnectionController @Inject constructor(
         is UiEvent.SubmitAccount -> "提交账户（user=${event.username}）"
         is UiEvent.SubmitLogin -> "提交登录（user=${event.username}）"
         is UiEvent.SubmitOrigin -> "提交地址（${event.origin}）"
-        is UiEvent.InputRejected -> "输入被拒（${event.message}）"
+        is UiEvent.InputRejected -> "输入被拒（${event.message.logText()}）"
         else -> event.toString().removePrefix("UiEvent.")
     }
 

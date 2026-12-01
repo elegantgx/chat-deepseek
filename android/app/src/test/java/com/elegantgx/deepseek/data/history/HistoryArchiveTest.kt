@@ -1,5 +1,8 @@
 package com.elegantgx.deepseek.data.history
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.data.text.logText
 import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.ChatSession
@@ -183,10 +186,40 @@ class HistoryArchiveTest {
                     .withError(ReplyError.of("http", "服务端炸了", status = 500)),
             ),
         )
-        val reply = toSessionFile(session) { null }.messages[1]
+        // 归档里的错误模板是「导出时界面上的话」：resolver 决定语言。
+        val reply = toSessionFile(session, resolve = ::zhResolve) { null }.messages[1]
         assertEquals(ChatMessageStatus.FAILED, reply.status)
         val template = reply.fragments.filterIsInstance<Fragment.TemplateResponse>().single()
         assertEquals("服务器繁忙，请稍后再试", template.content)
+    }
+
+    @Test
+    fun `归档错误模板随 resolver 语言变化`() {
+        val session = linearSession(
+            "s1",
+            listOf(
+                Message.user("u1", "问", 1_000),
+                Message.assistant("a1", 2_000, status = ReplyStatus.ERROR, blocks = emptyList())
+                    .withError(ReplyError.of("http", "服务端炸了", status = 500)),
+            ),
+        )
+        // 同一个回复、同一个资源 id，resolver 不同 → 归档里落下的文字就不同。
+        val a = toSessionFile(session, resolve = { text -> "A:${text.logText()}" }) { null }
+        val b = toSessionFile(session, resolve = { text -> "B:${text.logText()}" }) { null }
+        val templateA = a.messages[1].fragments.filterIsInstance<Fragment.TemplateResponse>().single()
+        val templateB = b.messages[1].fragments.filterIsInstance<Fragment.TemplateResponse>().single()
+        assertEquals("A:res:${R.string.completion_server_busy_toast}", templateA.content)
+        assertEquals("B:res:${R.string.completion_server_busy_toast}", templateB.content)
+        assertTrue(templateA.content != templateB.content, "两份归档的模板文案必须不同")
+    }
+
+    /** 测试用 resolver：模拟中文界面——500 错误取「服务器繁忙」那句，其余资源用 id 记账。 */
+    private fun zhResolve(text: UiText): String = when (text) {
+        is UiText.Raw -> text.text
+        is UiText.Res -> when (text.id) {
+            R.string.completion_server_busy_toast -> "服务器繁忙，请稍后再试"
+            else -> "res:${text.id}"
+        }
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.connection
 
+import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.text.UiText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -17,6 +19,10 @@ import kotlin.test.assertTrue
  * 服务器现在跟着屏走（[Route.server]），所以每行不再有「origin 该不该是空」这种断言，
  * 只剩「去哪一屏」和「这一屏带着哪台」。比较用 [Route.label]，载荷由各行的 `check` 单独断言。
  */
+/** 输入被拒的本地文案（用例只关心「事件原样进 UiState.error」，不关心具体措辞）。 */
+private val HOST_MISSING = UiText.res(R.string.android_origin_no_host, "url" to "https://x")
+private val BACKUP_Failed = UiText.raw("归档损坏")
+
 class ConnectionMachineTest {
     /** 「这一屏 × 这一类事件」在表里有没有被断言过。按**类**记，不按载荷：同屏不同服务器是同一条边。 */
     private val handled = mutableSetOf<Pair<Class<*>, Class<*>>>()
@@ -162,9 +168,9 @@ class ConnectionMachineTest {
             assertEquals(Busy.None, it.busy)
             assertNotNull(it.error)
         }
-        edge(s, UiEvent.InputRejected("用户名不能为空")) {
+        edge(s, UiEvent.InputRejected(UiText.res(R.string.android_username_empty))) {
             assertEquals(Busy.None, it.busy)
-            assertEquals("用户名不能为空", it.error)
+            assertEquals(UiText.res(R.string.android_username_empty), it.error)
         }
         edge(s, UiEvent.Back, Route.Launch)
 
@@ -346,9 +352,9 @@ class ConnectionMachineTest {
             assertEquals(Busy.LoggingIn, it.busy)
             assertNull(it.error)
         }
-        edge(s, UiEvent.InputRejected("地址里没有主机名")) {
+        edge(s, UiEvent.InputRejected(HOST_MISSING)) {
             assertEquals(Busy.None, it.busy)
-            assertEquals("地址里没有主机名", it.error)
+            assertEquals(HOST_MISSING, it.error)
         }
         // 登录页下面是聊天（会话过期那种）：退回去，别把正在看的会话冲掉。
         edge(s, UiEvent.LoginOk, Route.ChatMain(Server.Remote(REMOTE))) {
@@ -363,7 +369,9 @@ class ConnectionMachineTest {
 
         s = UiState(route = Route.LocalLogin, stack = listOf(Route.ChatWelcome(Server.Local)))
         edge(s, UiEvent.SubmitLogin("u", "p")) { assertEquals(Busy.LoggingIn, it.busy) }
-        edge(s, UiEvent.InputRejected("用户名不能为空")) { assertEquals("用户名不能为空", it.error) }
+        edge(s, UiEvent.InputRejected(UiText.res(R.string.android_username_empty))) {
+            assertEquals(UiText.res(R.string.android_username_empty), it.error)
+        }
         edge(s, UiEvent.RequestFailed) { assertNotNull(it.error) }
         edge(s, UiEvent.LoginOk, Route.ChatWelcome(Server.Local))
         edge(s, UiEvent.LoginFailed) { assertNotNull(it.error) }
@@ -442,13 +450,13 @@ class ConnectionMachineTest {
             assertEquals(listOf<Route>(Route.ServerLocal), it.stack)
         }
         // 恢复失败且服务还在：留在 24 贴 ipc 的原话，现场没丢。
-        edge(s, UiEvent.BackupRestoreFailed("归档损坏", serviceRunning = true), Route.BackupRestoreConfirm) {
-            assertEquals("归档损坏", it.error)
+        edge(s, UiEvent.BackupRestoreFailed(BACKUP_Failed, serviceRunning = true), Route.BackupRestoreConfirm) {
+            assertEquals(BACKUP_Failed, it.error)
             assertEquals(true, it.localRunning)
         }
         // 恢复失败且服务已经停了：落 09，别让 24 显示「运行中」。
-        edge(s, UiEvent.BackupRestoreFailed("归档损坏", serviceRunning = false), Route.ServerStopped) {
-            assertEquals("归档损坏", it.error)
+        edge(s, UiEvent.BackupRestoreFailed(BACKUP_Failed, serviceRunning = false), Route.ServerStopped) {
+            assertEquals(BACKUP_Failed, it.error)
             assertEquals(false, it.localRunning)
         }
 
@@ -772,11 +780,11 @@ class ConnectionMachineTest {
             UiEvent.BootedReady(Server.Local), UiEvent.BootedServeFailed, UiEvent.BootedIpcFailed,
             UiEvent.BootedNetworkFailed(Server.Local), UiEvent.InitLocal, UiEvent.RetryInit,
             UiEvent.SubmitAccount("u", "p"), UiEvent.AccountCreated, UiEvent.AccountRejected,
-            UiEvent.InputRejected("x"), UiEvent.AutoAdvance, UiEvent.StartService, UiEvent.RestartService,
+            UiEvent.InputRejected(UiText.raw("x")), UiEvent.AutoAdvance, UiEvent.StartService, UiEvent.RestartService,
             UiEvent.StopService, UiEvent.OpenServerAccounts, UiEvent.OpenBackups, UiEvent.OpenHost,
             UiEvent.SaveHost, UiEvent.AddAccount, UiEvent.CreateLocalAccount, UiEvent.OpenBackup("x"),
             UiEvent.RestoreBackup, UiEvent.DeleteBackup, UiEvent.CancelDialog, UiEvent.ConfirmDialog,
-            UiEvent.BackupRestoreFailed("x", serviceRunning = true),
+            UiEvent.BackupRestoreFailed(UiText.raw("x"), serviceRunning = true),
             UiEvent.OpenDrawer, UiEvent.CloseDrawer, UiEvent.OpenSession, UiEvent.NewChat,
             UiEvent.OpenSettings, UiEvent.OpenServerDetail, UiEvent.OpenAccountManage,
             UiEvent.OpenDataManage, UiEvent.OpenLanguage, UiEvent.OpenAppearance, UiEvent.OpenFontSize,

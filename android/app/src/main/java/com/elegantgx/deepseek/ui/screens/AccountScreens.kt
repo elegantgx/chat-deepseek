@@ -19,14 +19,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.auth.AccountRules
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
+import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -44,10 +49,10 @@ fun AccountManageScreen(
     onEvent: (UiEvent) -> Unit,
 ) {
     ScreenScaffold(
-        title = "账号管理",
+        title = tr(R.string.android_account_manage),
         ui = ui,
         onEvent = onEvent,
-        subtitle = info.serverLabel.ifBlank { null },
+        subtitle = info.serverLabel?.text(),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -56,23 +61,23 @@ fun AccountManageScreen(
         ) {
             Avatar(initial = info.username)
             Text(
-                info.username.ifBlank { "未登录" },
+                info.username.ifBlank { tr(R.string.android_not_signed_in) },
                 style = MaterialTheme.typography.titleMedium,
             )
         }
 
         SettingsGroup {
-            SettingsRow(title = "用户名", onClick = { onEvent(UiEvent.OpenUsername) })
+            SettingsRow(title = stringResource(R.string.login_username), onClick = { onEvent(UiEvent.OpenUsername) })
             SettingsDivider()
-            SettingsRow(title = "密码", onClick = { onEvent(UiEvent.OpenPassword) })
+            SettingsRow(title = stringResource(R.string.login_password), onClick = { onEvent(UiEvent.OpenPassword) })
         }
 
         SettingsGroup {
-            SettingsRow(title = "切换用户", onClick = { onEvent(UiEvent.SwitchUser) })
+            SettingsRow(title = tr(R.string.android_switch_user), onClick = { onEvent(UiEvent.SwitchUser) })
         }
 
         Text(
-            "头像和用户名只保存在当前连接的服务器上。",
+            tr(R.string.android_account_local_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -107,27 +112,27 @@ fun AccountUsernameScreen(
     val scope = rememberCoroutineScope()
     var value by rememberSaveable { mutableStateOf(info.username) }
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
 
     val trimmed = value.trim()
     val invalid = AccountRules.usernameError(trimmed)
     val changed = trimmed != info.username
 
-    ScreenScaffold(title = "用户名", ui = ui, onEvent = onEvent) {
+    ScreenScaffold(title = stringResource(R.string.login_username), ui = ui, onEvent = onEvent) {
         FormField(
             value = value,
             onValueChange = {
                 value = it
                 error = null
             },
-            label = "用户名",
+            label = stringResource(R.string.login_username),
             enabled = !working,
-            hint = "1-64 个字母、数字或 . _ -",
+            hint = tr(R.string.android_username_hint),
         )
         // 输入框空着时不额外骂一句「不能为空」：禁用确认已经说明问题了。
         FormError(if (value.isEmpty()) error else invalid ?: error)
         WideButton(
-            text = "确认",
+            text = tr(R.string.android_confirm),
             ui = ui,
             enabled = invalid == null && changed && !working,
         ) {
@@ -165,7 +170,7 @@ fun AccountPasswordScreen(
     var next by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
 
     val invalid = AccountRules.passwordError(next)
     val mismatch = AccountRules.confirmError(next, confirm)
@@ -174,11 +179,11 @@ fun AccountPasswordScreen(
         confirm.isNotEmpty() &&
         mismatch == null
 
-    ScreenScaffold(title = "密码", ui = ui, onEvent = onEvent) {
+    ScreenScaffold(title = stringResource(R.string.login_password), ui = ui, onEvent = onEvent) {
         FormField(
             value = current,
             onValueChange = { current = it; error = null },
-            label = "当前密码",
+            label = stringResource(R.string.account_current_password),
             enabled = !working,
             password = true,
             keyboardType = KeyboardType.Password,
@@ -186,16 +191,16 @@ fun AccountPasswordScreen(
         FormField(
             value = next,
             onValueChange = { next = it; error = null },
-            label = "新密码",
+            label = tr(R.string.android_new_password),
             enabled = !working,
-            hint = "新密码至少 8 位",
+            hint = tr(R.string.android_password_min_hint),
             password = true,
             keyboardType = KeyboardType.Password,
         )
         FormField(
             value = confirm,
             onValueChange = { confirm = it; error = null },
-            label = "确认新密码",
+            label = stringResource(R.string.account_confirm_password),
             enabled = !working,
             password = true,
             keyboardType = KeyboardType.Password,
@@ -209,11 +214,11 @@ fun AccountPasswordScreen(
             },
         )
         Text(
-            "新密码至少 8 位。修改后当前登录状态继续有效。",
+            tr(R.string.android_password_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        WideButton(text = "确认", ui = ui, enabled = ready && !working) {
+        WideButton(text = tr(R.string.android_confirm), ui = ui, enabled = ready && !working) {
             working = true
             error = null
             scope.launch {

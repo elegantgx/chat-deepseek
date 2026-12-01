@@ -33,8 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.model.ReplyStatus
@@ -44,6 +47,17 @@ import com.elegantgx.deepseek.render.MarkdownBlock
 import com.elegantgx.deepseek.render.MarkdownParser
 import com.elegantgx.deepseek.render.MarkdownText
 import com.elegantgx.deepseek.render.ReplyMarkdown
+import com.elegantgx.deepseek.ui.i18n.text
+import com.elegantgx.deepseek.ui.i18n.tr
+
+/**
+ * 距底多少以内算「用户回到了（或接近）底部」。48dp 约两三行：比底部 padding（12dp）
+ * 和条间距（20dp）宽裕，又远小于一屏，用户真上翻读历史时不会被误判成「到底」。
+ */
+private val FOLLOW_RESTORE_THRESHOLD_DP = 48.dp
+
+/** 列表末尾锚点的高度；贴底位置与「距底多远」都用它。 */
+private val BOTTOM_ANCHOR_HEIGHT = 1.dp
 
 /**
  * 37 的消息流，**Material3 原生默认 UI**（3a-1）：只用 `Text`/`TextButton`/`Surface` 这些
@@ -56,9 +70,9 @@ import com.elegantgx.deepseek.render.ReplyMarkdown
  * 数据动作都通过回调交给 [ChatScreen]（它持有 `ChatStore`），所以这里没有一条假数据，
  * 也没有按下去不发生的按钮。
  *
- * 滚动策略：贴着底时跟随新内容；用户主动往上翻之后就不抢滚动位置。
- * 判据不能只看「现在能不能往下滚」——流式正文一长这个值就是 true，
- * 会把「本来贴着底」误判成「用户翻上去了」。
+ * 滚动策略：贴着底时跟随新内容；用户主动往上翻之后就不抢滚动位置；回到底部（或接近）才恢复。
+ * 「要不要跟随」在 [FollowPolicy] 里，是纯状态机、有 JVM 单测；这里只负责把 Compose 的
+ * 手势/布局信号翻译成状态机输入，并用 `requestScrollToItem` 在测量前贴底（不再每拍硬跳）。
  */
 @Composable
 internal fun ChatMessageList(
@@ -80,23 +94,70 @@ internal fun ChatMessageList(
     onOpenSources: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = remember(sessionId) { LazyListState() }
     // 末尾放一个 1dp 锚点：滚到它就等于滚到底，不用自己算内容高度。
     val anchorIndex = rows.size
-    val lastId = rows.lastOrNull()?.id.orEmpty()
-    val lastLength = (rows.lastOrNull() as? Message.Assistant)?.let(::contentLength) ?: 0
+    // 首条消息默认跟随；长会话打开时直接从最后一项量起，不会先画一帧顶部再跳到底。
+    val listState = remember(sessionId) { LazyListState(firstVisibleItemIndex = anchorIndex) }
+    val density = LocalDensity.current
+    val anchorGapPx = with(density) { BOTTOM_ANCHOR_HEIGHT.roundToPx() }
+    val restoreThresholdPx = with(density) { FOLLOW_RESTORE_THRESHOLD_DP.roundToPx() }
+    val policy = remember(sessionId) { FollowPolicy(restoreThresholdPx) }
+    // 内容每次变都会换指纹；它只决定「要不要试一次贴底」，不参与跟随状态迁移。
+    val contentRevision = messageListRevision(rows)
+    // 锚点下标随 rows 变；已经启动的协程要读最新值，不能闭包住第一次组合的 rows.size。
+    val latestAnchorIndex by rememberUpdatedState(anchorIndex)
+    // 键盘弹出/收起改的是列表高度，不在 rows 里；单独记一份，变化后按同一规则贴底。
+    var viewportHeight by remember(sessionId) { mutableIntStateOf(0) }
 
-    var follow by remember(sessionId) { mutableStateOf(true) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
-            .collect { (scrolling, forward) ->
-                // 只有「用户正在滚 + 还能往下」才解除跟随；程序化滚动到一半不算。
-                if (scrolling && forward) follow = false
-                if (!forward) follow = true
-            }
+    /**
+     * 程序化贴底：`requestScrollToItem` 在下一帧测量前落位、不带滚动动画，也不产生
+     * `isScrollInProgress`（旧实现的 `scrollToItem` 两者都会，正是跟随被自己关掉的根因）。
+     *
+     * 手势/惯性期间绝不请求：这个 API 会取消正在进行的滚动，请求了就等于和用户抢位置。
+     */
+    fun pinToBottom() {
+        if (listState.isScrollInProgress) return
+        if (!policy.requestProgrammaticFollow()) return
+        listState.requestScrollToItem(latestAnchorIndex)
     }
-    LaunchedEffect(sessionId, rows.size, lastId, lastLength) {
-        if (follow) listState.scrollToItem(anchorIndex)
+
+    // 用户滚动的唯一判据是 isScrollInProgress：本文件贴底只用 requestScrollToItem，
+    // 它不产生「滚动进行中」状态，所以这里为真只可能是用户拖动或松手后的惯性。
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            listState.isScrollInProgress to
+                (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
+        }.collect { (scrolling, _) ->
+            when {
+                // 手势结束（含惯性）：按距底距离决定是否恢复跟随，恢复了才贴一次底。
+                !scrolling && policy.userScrolling ->
+                    if (policy.onUserScrollEnd(listState.bottomDistancePx(anchorGapPx))) pinToBottom()
+                scrolling && !policy.userScrolling -> {
+                    policy.onUserScrollStart()
+                    policy.onUserScrollPosition(listState.bottomDistancePx(anchorGapPx))
+                }
+                scrolling -> policy.onUserScrollPosition(listState.bottomDistancePx(anchorGapPx))
+            }
+        }
+    }
+
+    // 内容增长：文字增量、工具块/搜索块到达、停止与定稿换完整排版都会换指纹。
+    // 用户上翻时这里自然不贴底，新内容不会抢走阅读位置。
+    LaunchedEffect(sessionId, contentRevision) {
+        pinToBottom()
+    }
+
+    // 数据没变但高度变了也会发生（定稿后公式/Mermaid/代码高亮出图、字号换排版、键盘压扁视口）：
+    // 贴底状态下只要「下面又出现内容」就补一次。只补贴底，不反过来关跟随——那是手势的事。
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.canScrollForward }.collect { forward ->
+            if (forward) pinToBottom()
+        }
+    }
+
+    // 视口高度变化（键盘、待发附件行、旋转）：按同一个跟随规则再贴一次。
+    LaunchedEffect(sessionId, viewportHeight) {
+        if (viewportHeight > 0) pinToBottom()
     }
 
     // 折叠状态按消息记：用户点过就覆盖默认值，换会话重置（状态只活在界面层，不进会话 JSON）。
@@ -104,7 +165,13 @@ internal fun ChatMessageList(
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { size ->
+                // 只为了触发「视口高度变了」这次贴底尝试；写状态会安排在下一帧重组，
+                // 不在布局阶段直接动 LazyListState。
+                if (size.height != viewportHeight) viewportHeight = size.height
+            },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -135,7 +202,9 @@ internal fun ChatMessageList(
                 is Message.Other -> Unit
             }
         }
-        item(key = "__bottom__") { Spacer(Modifier.height(1.dp)) }
+        // 1dp 锚点：requestScrollToItem 只要把这一项放到测量结果的最底部，就等价于「贴底」，
+        // 不必自己累加内容高度。高度也参与「距底多远」的计算，见 [distanceToBottomPx]。
+        item(key = "__bottom__") { Spacer(Modifier.height(BOTTOM_ANCHOR_HEIGHT)) }
     }
 }
 
@@ -223,19 +292,24 @@ private fun AssistantMessageRow(
                 onToggle = onToggleThinking,
             )
         }
-        AssistantBody(message = message)
+        AssistantBody(
+            message = message,
+            // 引用角标点击与来源条走同一个入口：都打开这条回复的 42 来源卡。
+            onOpenSources = { onOpenSources(message.id) },
+        )
         if (waitingForFirstToken(message)) {
             // 3a-1 只给一个可读状态，不做三个点的动画（动画属于视觉层）。
-            Text(text = "正在回复…")
+            Text(text = stringResource(R.string.android_replying))
         }
         // 失败与停止都只贴一行字，不改下面的操作行。
         if (message.isFailed) {
             Text(
-                text = message.error?.message?.takeIf { it.isNotBlank() } ?: "回复失败",
+                text = message.error?.message?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.android_reply_failed),
                 color = MaterialTheme.colorScheme.error,
             )
         } else if (message.status == ReplyStatus.STOPPED) {
-            Text(text = "已停止生成")
+            Text(text = stringResource(R.string.android_generation_stopped))
         }
         if (!streaming && !message.isPending) {
             // 来源条在正文下面、操作行上面（稿子里就是这一层）：点开才是 42 来源卡。
@@ -267,12 +341,20 @@ private fun SourceBar(message: Message.Assistant, onOpenSources: (String) -> Uni
     if (message.isStreaming || message.isPending) {
         return
     }
-    val count = remember(message.raw) { ReplyMarkdown.prepare(message).searchResults.size }
+    // 计数与 42 来源卡用同一份完整来源表（含 deep_search 读过的网页），
+    // 否则「N 个网页」会和卡片条目数对不上。
+    val count = remember(message.raw) { ReplyMarkdown.prepare(message).sources.size }
     if (count == 0) {
         return
     }
     TextButton(onClick = { onOpenSources(message.id) }) {
-        Text(text = "$count 个网页")
+        // 单复数在英文里不同：1 条用 message_search_summary，其余带 count。
+        val label = if (count == 1) {
+            tr(R.string.message_search_summary)
+        } else {
+            tr(R.string.message_search_summaries, "count" to count)
+        }
+        Text(text = label)
     }
 }
 
@@ -294,9 +376,9 @@ private fun ThinkingArea(
     val title = thinkingTitle(reply, now) ?: return
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = title)
+            Text(text = title.text())
             TextButton(onClick = onToggle) {
-                Text(text = if (expanded) "收起" else "展开")
+                Text(text = if (expanded) tr(R.string.android_collapse) else tr(R.string.android_expand))
             }
         }
         if (expanded) {
@@ -308,7 +390,7 @@ private fun ThinkingArea(
                     when (step) {
                         is ReplyStep.Thinking -> Text(text = step.text)
                         is ReplyStep.Tool -> Text(
-                            text = step.label,
+                            text = step.label.text(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -340,18 +422,18 @@ private fun ReplyActions(
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (hasText) {
             TextButton(onClick = { onCopy(text) }) {
-                Text(text = "复制")
+                Text(text = stringResource(R.string.copy))
             }
             TextButton(onClick = { onSpeak(message) }) {
-                Text(text = if (speaking) "停止朗读" else "朗读")
+                Text(text = if (speaking) tr(R.string.tts_stop) else tr(R.string.tts_play))
             }
         }
         TextButton(onClick = { onRegenerate(message.id) }, enabled = !busy) {
-            Text(text = "重新生成")
+            Text(text = stringResource(R.string.regenerate))
         }
         if (canContinueReply(message) && !busy) {
             TextButton(onClick = { onContinue(message.id) }) {
-                Text(text = "继续生成")
+                Text(text = stringResource(R.string.continue_generating))
             }
         }
     }
@@ -371,14 +453,14 @@ private fun BranchSwitcher(
                 onClick = { versions.ids.getOrNull(versions.index - 1)?.let(onSelectVersion) },
                 enabled = !busy && versions.index > 0,
             ) {
-                Text(text = "上一个")
+                Text(text = stringResource(R.string.android_previous))
             }
             Text(text = label)
             TextButton(
                 onClick = { versions.ids.getOrNull(versions.index + 1)?.let(onSelectVersion) },
                 enabled = !busy && versions.index < versions.ids.size - 1,
             ) {
-                Text(text = "下一个")
+                Text(text = stringResource(R.string.android_next))
             }
         }
     }
@@ -393,7 +475,11 @@ private fun BranchSwitcher(
  * 所以文字是连续的，只有「并入前缀、按 Markdown 排版」这件事是定帧的。
  */
 @Composable
-private fun AssistantBody(message: Message.Assistant) {
+private fun AssistantBody(
+    message: Message.Assistant,
+    /** 打开这条回复的 42 来源卡；引用角标与来源条共用。 */
+    onOpenSources: () -> Unit,
+) {
     val latest = rememberUpdatedState(message)
     val display = if (message.isStreaming) {
         rememberStreamingDisplay(message)
@@ -474,6 +560,9 @@ private fun AssistantBody(message: Message.Assistant) {
                                     markdown = markdown,
                                     sources = rendered.sources,
                                     maxWidthPx = contentWidthPx,
+                                    // A′：只给定稿正文注入可点角标；流式路径（MarkdownBlock）
+                                    // 不传回调，保持原来的纯文本角标。
+                                    onCitationClick = { onOpenSources() },
                                 )
                             }
                         }
@@ -504,4 +593,24 @@ private fun rememberStreamingDisplay(message: Message.Assistant): State<Message.
         }
     }
     return throttled
+}
+
+/**
+ * 距列表末尾还有多少像素；输入取自 [LazyListState.layoutInfo]，语义见 [distanceToBottomPx]。
+ *
+ * `LazyListState` 没有现成的「距底距离」API，这里只做取值；判据与阈值都在纯函数里，
+ * 便于单测覆盖「最后一条可见」「锚点可见」「后面还隔着整条消息」三种情况。
+ */
+private fun LazyListState.bottomDistancePx(anchorGapPx: Int): Int {
+    val layout = layoutInfo
+    val last = layout.visibleItemsInfo.lastOrNull() ?: return 0
+    return distanceToBottomPx(
+        canScrollForward = canScrollForward,
+        totalItems = layout.totalItemsCount,
+        lastVisibleIndex = last.index,
+        lastVisibleEndOffset = last.offset + last.size,
+        viewportEndOffset = layout.viewportEndOffset,
+        // 锚点自己是最后一项；最后一条消息还可见时，中间还隔着条间距与锚点高度。
+        trailingGapPx = layout.mainAxisItemSpacing + anchorGapPx,
+    )
 }
