@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.render
 
+import androidx.compose.runtime.Immutable
+
 /**
  * 正文的中间模型：**只描述结构，不含 Compose 类型**。
  *
@@ -8,7 +10,12 @@ package com.elegantgx.deepseek.render
  * 一份纯数据，[MarkdownParser] 负责「AST → 模型」（可测），[MarkdownText] 只负责「模型 → Compose」。
  *
  * 与 Web 端 `MarkdownAstRenderer.tsx` 的节点集合一一对应；Mermaid 是第 5 步，这里没有对应节点。
+ *
+ * 标 `@Immutable` 是给 Compose 的稳定性承诺（数据类 + 只读 List，代码里从不原地改）：
+ * 流式每拍会重新解析出内容相等的新实例，标注后没变的块能被 `MarkdownBlock` 直接跳过，
+ * 不必每拍把前面的块重新测量一遍。
  */
+@Immutable
 sealed interface MdBlock {
 
     /** 段落。软换行与硬换行都折成正文里的 `\n`（Compose 的 Text 会换行，与 Web 的 `<br>` 等价）。 */
@@ -60,6 +67,7 @@ sealed interface MdBlock {
     data class Literal(val text: String) : MdBlock
 }
 
+@Immutable
 sealed interface MdInline {
 
     data class Text(val text: String) : MdInline

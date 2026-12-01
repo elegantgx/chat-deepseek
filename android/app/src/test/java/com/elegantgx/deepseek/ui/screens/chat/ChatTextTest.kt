@@ -167,4 +167,13 @@ class ChatTextTest {
         assertFalse(streamingMarkdownEnabled(streaming = true, textLength = STREAMING_MARKDOWN_MAX_CHARS + 1))
         assertTrue(streamingMarkdownEnabled(streaming = false, textLength = 100_000))
     }
+
+    @Test
+    fun `流式节拍按正文长度分档`() {
+        assertEquals(120L, streamRenderIntervalMs(0))
+        assertEquals(120L, streamRenderIntervalMs(6_000))
+        assertEquals(150L, streamRenderIntervalMs(6_001))
+        assertEquals(150L, streamRenderIntervalMs(12_000))
+        assertEquals(200L, streamRenderIntervalMs(12_001))
+    }
 }

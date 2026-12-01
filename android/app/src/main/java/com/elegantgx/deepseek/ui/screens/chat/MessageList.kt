@@ -38,6 +38,8 @@ import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.model.ReplyStatus
 import com.elegantgx.deepseek.data.model.Versions
 import com.elegantgx.deepseek.data.reply.canContinueReply
+import com.elegantgx.deepseek.render.MarkdownBlock
+import com.elegantgx.deepseek.render.MarkdownParser
 import com.elegantgx.deepseek.render.MarkdownText
 import com.elegantgx.deepseek.render.ReplyMarkdown
 
@@ -328,7 +330,7 @@ private fun BranchSwitcher(
  *
  * 流式中同时读两条状态：
  * - [latest] 是刚到的文本，**每个增量都更新**，用来把新文字按纯文本接在上一拍后面；
- * - [display] 是上一拍（250ms）的消息快照，用来**格式化前缀**。
+ * - [display] 是上一拍（约 120ms，按长度放宽）的消息快照，用来**格式化前缀**。
  * 所以文字是连续的，只有「并入前缀、按 Markdown 排版」这件事是定帧的。
  */
 @Composable
@@ -355,27 +357,11 @@ private fun AssistantBody(message: Message.Assistant) {
             },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (com.elegantgx.deepseek.BuildConfig.DEBUG) {
-            // 临时诊断（流式拍点）：模型里有几块、每块多长、快照前缀多长。
-            // 复现后看这一行：cur 很大但正文只剩最后一块 => 渲染层；cur 本身就小 => 数据层。
-            val sizes = current.blocks.joinToString(",") { b ->
-                when (b) {
-                    is Block.Text -> "T${b.text.length}"
-                    is Block.Thinking -> "K${b.thinking.length}"
-                    else -> "?"
-                }
-            }
-            Text(
-                text = "[dbg] b=${current.blocks.size} [$sizes] cur=${current.text.length} " +
-                    "pre=${prefix.blocks.size}/${prefix.text.length}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
         if (message.isStreaming) {
-            // 流式：快照整段解析成块，**每块一个 RichText** 渲染，快照之后的增量是纯文本尾巴。
-            // 整段塞进一个 RichText 在真机上会丢掉前面的块（2026-12-01 录屏：cur=2215 只画出
-            // 最后 300 字），拆开渲染后没变的块能跳过、变了的块只重排自己。
+            // 流式：快照整段解析成块，**每块一个 RichText** 渲染；快照之后的增量作为一段
+            // **独立的纯文本**紧贴在最后一块下面。不把尾巴并进模型：最后一块若是列表/表格，
+            // 每个增量都会让整块重新排版，真机上表现为拍点闪烁（2026-12-01 回归）。
+            // 尾巴和最后一块之间不加 8dp（由块本身的 padding 控制），避免「另起一段」的断缝。
             val streamText = current.blocks.filterIsInstance<Block.Text>().joinToString("") { it.text }
             val prefixText = prefix.blocks.filterIsInstance<Block.Text>().joinToString("") { it.text }
             val appended = streamText.startsWith(prefixText)
@@ -384,17 +370,8 @@ private fun AssistantBody(message: Message.Assistant) {
                 if (prefixText.isBlank()) {
                     emptyList()
                 } else {
-                    com.elegantgx.deepseek.render.MarkdownParser.parse(prefixText, rendered.sources)
+                    MarkdownParser.parse(prefixText, rendered.sources)
                 }
-            }
-            if (com.elegantgx.deepseek.BuildConfig.DEBUG) {
-                val head = prefixText.take(18).replace('\n', '⏎')
-                val endText = prefixText.takeLast(12).replace('\n', '⏎')
-                Text(
-                    text = "[dbg2] md=${blocks.size} head=$head end=$endText",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
             }
             if (
                 !appended ||
@@ -405,15 +382,22 @@ private fun AssistantBody(message: Message.Assistant) {
                     Text(text = streamText, style = MaterialTheme.typography.bodyLarge)
                 }
             } else {
-                blocks.forEach { block ->
-                    com.elegantgx.deepseek.render.MarkdownBlock(
-                        block = block,
-                        streaming = true,
-                        maxWidthPx = contentWidthPx,
-                    )
-                }
-                if (tail.isNotEmpty()) {
-                    Text(text = tail, style = MaterialTheme.typography.bodyLarge)
+                Column {
+                    blocks.forEachIndexed { index, block ->
+                        MarkdownBlock(
+                            block = block,
+                            modifier = if (index == blocks.lastIndex) {
+                                Modifier
+                            } else {
+                                Modifier.padding(bottom = 8.dp)
+                            },
+                            streaming = true,
+                            maxWidthPx = contentWidthPx,
+                        )
+                    }
+                    if (tail.isNotEmpty()) {
+                        Text(text = tail, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
         } else {
@@ -444,14 +428,7 @@ private fun AssistantBody(message: Message.Assistant) {
 }
 
 /**
- * 流式**格式化**的节流间隔；文字本身每个增量都会追加，不受它限制。
- *
- * 用时间而不是帧数：60Hz 与 120Hz 设备上「每 N 帧」频率会差一倍，掉帧时还会漂移。
- */
-private const val STREAM_RENDER_INTERVAL_MS = 250L
-
-/**
- * 流式中的**格式化前缀**：每 [STREAM_RENDER_INTERVAL_MS] 取一次最新消息。
+ * 流式中的**格式化前缀**：按 [streamRenderIntervalMs] 的节拍取一次最新消息。
  *
  * 只在 `streaming` 期间调用；定稿后调用方切回 `rememberUpdatedState`，采样协程随之取消。
  */
@@ -460,10 +437,10 @@ private fun rememberStreamingDisplay(message: Message.Assistant): State<Message.
     val latest = rememberUpdatedState(message)
     val throttled = remember(message.id) { mutableStateOf(message) }
     LaunchedEffect(message.id) {
-        // 从「已停止」切回「生成中」时先落一份，别让上一轮的旧内容先显示 250ms。
+        // 从「已停止」切回「生成中」时先落一份，别让上一轮的旧内容先显示一拍。
         throttled.value = latest.value
         while (true) {
-            delay(STREAM_RENDER_INTERVAL_MS)
+            delay(streamRenderIntervalMs(latest.value.text.length))
             throttled.value = latest.value
         }
     }

@@ -24,6 +24,18 @@ internal const val STREAMING_MARKDOWN_MAX_CHARS = 20_000
 internal fun streamingMarkdownEnabled(streaming: Boolean, textLength: Int): Boolean =
     !streaming || textLength <= STREAMING_MARKDOWN_MAX_CHARS
 
+/**
+ * 流式重排的节拍（ms）。
+ *
+ * 250ms 的台阶在真机上是看得出来的；压到 120ms 更跟手。但每一拍都要把前缀整段重解析，
+ * 长答案再按长度放宽，避免单拍成本超过一帧。
+ */
+internal fun streamRenderIntervalMs(textLength: Int): Long = when {
+    textLength > 12_000 -> 200L
+    textLength > 6_000 -> 150L
+    else -> 120L
+}
+
 internal fun thinkingBlocks(reply: Message.Assistant): List<Block.Thinking> =
     reply.blocks.filterIsInstance<Block.Thinking>()
 

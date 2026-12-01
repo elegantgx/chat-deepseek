@@ -41,12 +41,12 @@ import com.halilibo.richtext.ui.string.withFormat
  */
 internal val HeadingStyle: (Int, TextStyle) -> TextStyle = { level, base ->
     val (size, line) = when (level) {
-        0 -> 36.sp to 46.sp
-        1 -> 26.sp to 34.sp
-        2 -> 22.sp to 30.sp
-        3 -> 20.sp to 28.sp
-        4 -> 18.sp to 26.sp
-        else -> 16.sp to 24.sp
+        0 -> 34.sp to 44.sp
+        1 -> 24.sp to 32.sp
+        2 -> 21.sp to 29.sp
+        3 -> 19.sp to 27.sp
+        4 -> 17.sp to 25.sp
+        else -> 15.sp to 23.sp
     }
     base.copy(fontSize = size, lineHeight = line, fontWeight = FontWeight.Bold)
 }
@@ -73,9 +73,6 @@ internal val HeadingStyle: (Int, TextStyle) -> TextStyle = { level, base ->
  * （Prism4j 重新分词、JLaTeXMath 重新出位图、离屏 WebView 重新出图），而且半截公式/半截图
  * 每次都会生成新的缓存键。定稿后由调用方把这一档关掉，再完整渲染一次。
  *
- * [plainTail] 是「上一拍格式化之后新到的文字」：它按纯文本接在最后一个块后面，不参与解析。
- * 这样文字可以按流连续出现，格式化只在拍点发生；详见 [appendPlainTail]。
- *
  * [maxWidthPx] 是正文列的可用宽度，只用于公式超宽判定；<= 0 表示未知。由调用方量一次传进来，
  * **不再在这里套 `BoxWithConstraints`**：它是子组合布局，内容在测量阶段才组合，更新会晚一帧
  * （2026-12-01 真机：流式每拍会把上一拍的 layout 先画出来，表现为正文从第一句重排闪一下）。
@@ -88,23 +85,16 @@ fun MarkdownText(
     modifier: Modifier = Modifier,
     onMathFailure: ((MathFailure, String) -> Unit)? = null,
     streaming: Boolean = false,
-    plainTail: String = "",
     maxWidthPx: Int = 0,
 ) {
-    if (markdown.isBlank() && plainTail.isEmpty()) {
-        return
-    }
     // 解析与流式档位无关：同一份文本只解析一次，定稿时只是换渲染分支，不重新解析。
     val blocks = remember(markdown, sources) {
         if (markdown.isBlank()) emptyList() else MarkdownParser.parse(markdown, sources)
     }
-    val withTail = remember(blocks, markdown, plainTail) {
-        if (plainTail.isEmpty()) blocks else blocks.appendPlainTail(markdown, plainTail)
-    }
-    if (withTail.isEmpty()) {
+    if (blocks.isEmpty()) {
         return
     }
-    RichTextBody(withTail, streaming, modifier, maxWidthPx, onMathFailure)
+    RichTextBody(blocks, streaming, modifier, maxWidthPx, onMathFailure)
 }
 
 /**
