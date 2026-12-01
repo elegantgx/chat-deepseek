@@ -73,6 +73,12 @@ private val BOTTOM_ANCHOR_HEIGHT = 1.dp
 /** 思考区展开时只显示 5 行，窗口内部滚动；这是官方稿的默认高度。 */
 private const val THINKING_WINDOW_LINES = 5
 
+/** 新一轮开始后忽略发送按钮那一下的触摸信号；超过这个时间才算用户中途触摸。 */
+private const val TOUCH_GRACE_MS = 600L
+
+/** 气泡滚出视口后再多推一小段，避免边缘剩下几像素的“小尾巴”。 */
+private val REVEAL_OVERSHOOT_DP = 24.dp
+
 /**
  * 37 的消息流，**Material3 原生默认 UI**（3a-1）：只用 `Text`/`TextButton`/`Surface` 这些
  * 组件自己的默认样式，不模仿设计稿的布局、颜色与图标。
@@ -96,7 +102,7 @@ internal fun ChatMessageList(
     versions: Map<String, Versions>,
     /** 当前会话正在生成：分支翻页与重新生成都要停手。 */
     busy: Boolean,
-    /** 聊天页任意触摸的计数；变了就停本轮揭示。 */
+    /** 聊天页任意触摸的计数；新的一轮内会忽略发送按钮那一下。 */
     userTouchSignal: Int,
     /** 正在朗读的回复 id；null 表示没在朗读。 */
     speakingId: String?,
@@ -118,6 +124,7 @@ internal fun ChatMessageList(
     val density = LocalDensity.current
     val anchorGapPx = with(density) { BOTTOM_ANCHOR_HEIGHT.roundToPx() }
     val restoreThresholdPx = with(density) { FOLLOW_RESTORE_THRESHOLD_DP.roundToPx() }
+    val revealOvershootPx = with(density) { REVEAL_OVERSHOOT_DP.roundToPx() }
     val policy = remember(sessionId) { FollowPolicy(restoreThresholdPx) }
     // 锚点下标随 rows 变；已经启动的协程要读最新值，不能闭包住第一次组合的 rows.size。
     val latestAnchorIndex by rememberUpdatedState(anchorIndex)
@@ -129,10 +136,8 @@ internal fun ChatMessageList(
     var observedUserId by remember(sessionId) { mutableStateOf<String?>(null) }
     // 用户一摸就只是停本轮；下一轮发送/继续时重置。
     var revealCancelled by remember(sessionId) { mutableStateOf(false) }
-    // 整个聊天页（含输入卡）的按下事件由 ChatScreen 计数后传进来。
-    LaunchedEffect(userTouchSignal) {
-        if (userTouchSignal > 0) revealCancelled = true
-    }
+    // 发送按钮自己的按下也会计入 userTouchSignal；新一轮开始后的极短时间内忽略它。
+    var roundStartedAt by remember(sessionId) { mutableLongStateOf(0L) }
     // 旧协程被取消时，finally 可能晚于新协程的 revealing = true；用运行号避免把新一轮关掉。
     val revealRun = remember(sessionId) { intArrayOf(0) }
     // 揭示可能在生成结束后还要继续滚完，不能直接闭包住启动时的 busy；用最新值判断。
@@ -181,12 +186,23 @@ internal fun ChatMessageList(
         pinToBottom()
     }
 
+    // 整页触摸（含输入卡）：停止本轮；但发送按钮的 down 不能把自己的揭示停掉，
+    // 用「新一轮开始后的 600ms 宽限」区分。
+    LaunchedEffect(userTouchSignal) {
+        if (userTouchSignal > 0 &&
+            System.currentTimeMillis() - roundStartedAt > TOUCH_GRACE_MS
+        ) {
+            revealCancelled = true
+        }
+    }
+
     // 新一轮：开始生成（新发送/继续/重新生成）且用户消息已就绪。
     // 触摸只停本轮；这里在下一轮把取消标志清掉。
     LaunchedEffect(sessionId, busy, lastUserId) {
         val newRound = busy && (!wasBusy || lastUserId != observedUserId)
         if (newRound && lastUserId != null) {
             revealCancelled = false
+            roundStartedAt = System.currentTimeMillis()
             revealRound++
         }
         wasBusy = busy
@@ -206,6 +222,7 @@ internal fun ChatMessageList(
                 userMessageIndex = userIndex,
                 anchorIndex = { latestAnchorIndex },
                 reveal = sendReveal,
+                overshootPx = revealOvershootPx,
                 isCancelled = { revealCancelled },
                 isGenerating = { busyNow.value },
             )
@@ -225,7 +242,7 @@ internal fun ChatMessageList(
     Box(
         modifier = modifier
             .fillMaxSize()
-            // 消息区自己再兜一层按下检测（ChatScreen 的 userTouchSignal 覆盖输入卡等全局触摸）。
+            // 消息区按下就停本轮揭示；只观察按下，不消费子项的点击/长按/选择。
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -780,6 +797,7 @@ private suspend fun LazyListState.revealAfterSend(
     userMessageIndex: Int,
     anchorIndex: () -> Int,
     reveal: SendReveal,
+    overshootPx: Int,
     isCancelled: () -> Boolean,
     isGenerating: () -> Boolean,
 ) {
@@ -816,8 +834,13 @@ private suspend fun LazyListState.revealAfterSend(
         if (isCancelled()) return
         if (isScrollInProgress) return
 
-        val current = visibleUserItem() ?: return
-        if (isFullyAboveViewport(current.offset, current.size)) return
+        val current = layoutInfo.visibleItemsInfo.firstOrNull { it.index == userMessageIndex }
+        if (current == null) {
+            // 可见项里已经没有它了：再多推一小段，把边缘可能剩下的几像素彻底送出去。
+            if (overshootPx > 0) dispatchRawDelta(overshootPx.toFloat())
+            return
+        }
+        if (current.offset + current.size <= -overshootPx) return
 
         val step = reveal.stepPx(speed, elapsed)
         if (step <= 0f) return

@@ -6,7 +6,7 @@ import kotlin.math.min
  * 发送后的匀速揭示（官方 App 的观感）：从发送时开始，以**固定速度**一直滚，
  * 直到用户气泡完全移出视口、用户触摸或没有内容可滚为止；不按时间结束，也不追内容。
  *
- * 速度按「一屏约 5 秒」定：`viewportHeight / 5s`。这样不同屏幕高度观感一致；
+ * 速度按「一屏约 2.5 秒」定：`viewportHeight / 5s`。这样不同屏幕高度观感一致；
  * 气泡离视口多远都按同一速度走，不再出现“距离越远追得越快”。
  *
  * 如果发送时用户气泡不在视口内，界面层先瞬移到最底部，再按同一速度滚（见 `MessageList.kt`）。
@@ -36,8 +36,8 @@ internal class SendReveal(
     }
 
     companion object {
-        /** 一屏约 5 秒；真机觉得快/慢只调这一个常量。 */
-        const val DEFAULT_SCREEN_SECONDS = 5f
+        /** 一屏约 2.5 秒；真机觉得快/慢只调这一个常量。 */
+        const val DEFAULT_SCREEN_SECONDS = 2.5f
 
         /** 单帧最多按 50ms 计算：掉帧时宁可慢一点，也不要一次跳一大段。 */
         const val MAX_FRAME_SECONDS = 0.05f

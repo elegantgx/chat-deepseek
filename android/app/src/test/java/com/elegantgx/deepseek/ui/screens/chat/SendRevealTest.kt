@@ -14,8 +14,8 @@ import org.junit.Test
 class SendRevealTest {
 
     @Test
-    fun `速度等于一屏除以五秒`() {
-        assertEquals(400f, SendReveal().speedPxPerSecond(2_000f), 0.001f)
+    fun `速度等于一屏除以 2_5 秒`() {
+        assertEquals(800f, SendReveal().speedPxPerSecond(2_000f), 0.001f)
     }
 
     @Test
@@ -31,9 +31,9 @@ class SendRevealTest {
     @Test
     fun `固定速度按时间累积，单帧时间封顶`() {
         val reveal = SendReveal()
-        assertEquals(400f / 60f, reveal.stepPx(400f, 1f / 60f), 0.001f)
+        assertEquals(800f / 60f, reveal.stepPx(800f, 1f / 60f), 0.001f)
         // 掉帧 10 秒也只按 50ms 走，避免一次冲出去。
-        assertEquals(400f * SendReveal.MAX_FRAME_SECONDS, reveal.stepPx(400f, 10f), 0.001f)
+        assertEquals(800f * SendReveal.MAX_FRAME_SECONDS, reveal.stepPx(800f, 10f), 0.001f)
     }
 
     @Test
