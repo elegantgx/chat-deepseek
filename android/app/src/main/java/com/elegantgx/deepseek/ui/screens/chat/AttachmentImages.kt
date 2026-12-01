@@ -6,6 +6,9 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -17,17 +20,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.elegantgx.deepseek.R
@@ -52,6 +65,10 @@ private const val THUMBNAIL_EDGE_PX = 256
 
 /** 大图的目标长边：解码后落在 [1280, 2560)，够满屏显示，又不会把 48MP 原图整张解进内存。 */
 private const val VIEWER_EDGE_PX = 1280
+
+/** 大图缩放范围：1x 是完整显示，5x 足够看清截图里的字；再大只是马赛克。 */
+private const val MIN_VIEWER_SCALE = 1f
+private const val MAX_VIEWER_SCALE = 5f
 
 /** 解码缓存：按位图字节数封顶；键是「附件 id + 目标长边」，缩略图与大图各占一条。 */
 private object AttachmentImageCache {
@@ -182,6 +199,20 @@ internal fun AttachmentImageViewer(
             contentAlignment = Alignment.Center,
         ) {
             val state by rememberAttachmentImage(attachment, VIEWER_EDGE_PX, loadBytes)
+            // 缩放/平移只活在这一次大图里：换一张图或关掉重开都回到 1x 居中。
+            var scale by remember { mutableFloatStateOf(1f) }
+            var offset by remember { mutableStateOf(Offset.Zero) }
+            var viewport by remember { mutableStateOf(Size.Zero) }
+            val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+                val next = (scale * zoomChange).coerceIn(MIN_VIEWER_SCALE, MAX_VIEWER_SCALE)
+                scale = next
+                // 回到 1x 时把平移一并复位；放大后按边界钳制，图不能被拖出屏幕。
+                offset = if (next <= 1f) {
+                    Offset.Zero
+                } else {
+                    clampViewerOffset(offset, panChange, next, viewport)
+                }
+            }
             when (val current = state) {
                 AttachmentImageState.Loading -> CircularProgressIndicator(color = Color.White)
                 AttachmentImageState.Failed -> Text(
@@ -195,7 +226,24 @@ internal fun AttachmentImageViewer(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
+                        .padding(16.dp)
+                        .onSizeChanged { viewport = it.toSize() }
+                        // 双指缩放 + 放大后拖动；双击回到 1x（3a-1 只做这两种）。
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                },
+                            )
+                        }
+                        .transformable(transformState)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        },
                 )
             }
             TextButton(

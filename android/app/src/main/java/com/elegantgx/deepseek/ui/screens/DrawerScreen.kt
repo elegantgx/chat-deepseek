@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.ui.screens
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,8 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
@@ -67,7 +70,29 @@ fun DrawerScreen(
     var deletingId by remember { mutableStateOf<String?>(null) }
     var deletePending by remember { mutableStateOf(false) }
 
+    // 抽屉内横向滑动回聊天页（12 → 37）：和聊天页的右滑进抽屉互补。
+    // 3a-1 从宽：向右滑（回到右边聊天页）与向左滑都接受，不做跟手动画；左缘不判定，
+    // 免得和系统返回手势抢。阈值按 dp 走，不同密度手感一致。
+    val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
     Scaffold(
+        modifier = Modifier.pointerInput(swipeThresholdPx) {
+            var travelled = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { travelled = 0f },
+                onDragCancel = { travelled = 0f },
+                onDragEnd = {
+                    if (abs(travelled) >= swipeThresholdPx) {
+                        onEvent(UiEvent.CloseDrawer)
+                    }
+                    travelled = 0f
+                },
+                onHorizontalDrag = { change, dragAmount ->
+                    travelled += dragAmount
+                    // 消费横向位移，避免同一次拖动被列表再解释一遍。
+                    change.consume()
+                },
+            )
+        },
         topBar = {
             TopAppBar(
                 title = { Text(tr(R.string.android_sessions)) },
