@@ -46,7 +46,9 @@ class ReplyMarkdownTest {
             ),
             rendered.sources.map { Triple(it.index, it.url, it.title) },
         )
-        assertEquals("答案。[citation:1][citation:3] \n", rendered.textBlocks[2])
+        val group = rendered.textGroups.single()
+        assertEquals(listOf(2), group.indexes)
+        assertEquals("答案。[citation:1][citation:3] \n", group.markdown)
     }
 
     @Test
@@ -70,7 +72,7 @@ class ReplyMarkdownTest {
         val rendered = ReplyMarkdown.prepare(reply)
 
         assertEquals(1, rendered.sources.size)
-        assertEquals("答案[citation:1]", rendered.textBlocks[2])
+        assertEquals("答案[citation:1]", rendered.textGroups.single().markdown)
     }
 
     @Test
@@ -191,7 +193,7 @@ class ReplyMarkdownTest {
             listOf(1 to "https://a.example/x"),
             rendered.searchResults.map { it.index to it.url },
         )
-        assertEquals("答案[citation:2]", rendered.textBlocks[4])
+        assertEquals("答案[citation:2]", rendered.textGroups.single().markdown)
     }
 
     @Test
@@ -240,8 +242,9 @@ class ReplyMarkdownTest {
 
         val rendered = ReplyMarkdown.prepare(reply)
 
-        assertEquals(setOf(1), rendered.textBlocks.keys)
-        assertEquals("正文 **粗**", rendered.textBlocks[1])
+        val group = rendered.textGroups.single()
+        assertEquals(listOf(1), group.indexes)
+        assertEquals("正文 **粗**", group.markdown)
     }
 
     @Test
@@ -260,7 +263,74 @@ class ReplyMarkdownTest {
         val rendered = ReplyMarkdown.prepare(reply)
 
         assertEquals(emptyList<CitationSource>(), rendered.sources)
-        assertEquals("正文", rendered.textBlocks[0])
+        assertEquals("正文", rendered.textGroups.single().markdown)
+    }
+
+    @Test
+    fun `引用块后另起的句号块会并回上一段，不单独成段`() {
+        // 真机：服务端在带引用的块后另起一块，句号落在后一块；逐块渲染时句号成了独立段落。
+        val reply = Message.assistant(
+            id = "r11",
+            createdAt = 0,
+            blocks = listOf(
+                Block.text(
+                    text = "答案",
+                    citations = listOf(Citation.of("https://a.example/x", "A", "答案")),
+                ),
+                Block.text("。"),
+            ),
+        )
+
+        val rendered = ReplyMarkdown.prepare(reply)
+
+        val group = rendered.textGroups.single()
+        assertEquals(listOf(0, 1), group.indexes)
+        assertEquals("答案[citation:1]。", group.markdown)
+    }
+
+    @Test
+    fun `思考块会把文本组切开`() {
+        val thinking = Block.from(
+            buildJsonObject {
+                put("type", "thinking")
+                put("thinking", "想")
+            },
+        )
+        val reply = Message.assistant(
+            id = "r12",
+            createdAt = 0,
+            blocks = listOf(
+                Block.text("前"),
+                thinking,
+                Block.text("后"),
+            ),
+        )
+
+        val groups = ReplyMarkdown.prepare(reply).textGroups
+
+        assertEquals(2, groups.size)
+        assertEquals(listOf(0), groups[0].indexes)
+        assertEquals("前", groups[0].markdown)
+        assertEquals(listOf(2), groups[1].indexes)
+        assertEquals("后", groups[1].markdown)
+    }
+
+    @Test
+    fun `搜索结果块不在正文里画，也不会切断文本组`() {
+        // 和 Web 的 pendingText 一致：只有思考/工具调用会收段，结果块不参与正文排版。
+        val reply = Message.assistant(
+            id = "r13",
+            createdAt = 0,
+            blocks = listOf(
+                Block.text("前"),
+                searchResult("t1", "https://a.example/x" to "A"),
+                Block.text("后"),
+            ),
+        )
+
+        val group = ReplyMarkdown.prepare(reply).textGroups.single()
+        assertEquals(listOf(0, 2), group.indexes)
+        assertEquals("前后", group.markdown)
     }
 
     private fun serverToolUse(id: String, kind: String, query: String = "q"): Block = Block.from(

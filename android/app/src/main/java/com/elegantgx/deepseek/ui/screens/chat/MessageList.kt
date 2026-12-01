@@ -1,7 +1,10 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,17 +12,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -29,11 +38,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -59,6 +70,9 @@ private val FOLLOW_RESTORE_THRESHOLD_DP = 48.dp
 /** 列表末尾锚点的高度；贴底位置与「距底多远」都用它。 */
 private val BOTTOM_ANCHOR_HEIGHT = 1.dp
 
+/** 思考区展开时只显示 5 行，窗口内部滚动；这是官方稿的默认高度。 */
+private const val THINKING_WINDOW_LINES = 5
+
 /**
  * 37 的消息流，**Material3 原生默认 UI**（3a-1）：只用 `Text`/`TextButton`/`Surface` 这些
  * 组件自己的默认样式，不模仿设计稿的布局、颜色与图标。
@@ -70,9 +84,10 @@ private val BOTTOM_ANCHOR_HEIGHT = 1.dp
  * 数据动作都通过回调交给 [ChatScreen]（它持有 `ChatStore`），所以这里没有一条假数据，
  * 也没有按下去不发生的按钮。
  *
- * 滚动策略：贴着底时跟随新内容；用户主动往上翻之后就不抢滚动位置；回到底部（或接近）才恢复。
- * 「要不要跟随」在 [FollowPolicy] 里，是纯状态机、有 JVM 单测；这里只负责把 Compose 的
- * 手势/布局信号翻译成状态机输入，并用 `requestScrollToItem` 在测量前贴底（不再每拍硬跳）。
+ * 滚动策略（对齐官方 App）：发送后以固定速度把**用户气泡**慢慢滚出视口，气泡完全移出就停；
+ * 之后回答继续在下面生长也不再自动跟随，用户自己滚，或用右下角的下箭头一次跳到底部。
+ * 「发送后滚多快 / 滚多久」在 [SendReveal] 里，是纯计算、有 JVM 单测；[FollowPolicy] 只负责
+ * 「用户是否接管」和「换消息时要不要贴底」，不再驱动流式内容跟随。
  */
 @Composable
 internal fun ChatMessageList(
@@ -81,6 +96,8 @@ internal fun ChatMessageList(
     versions: Map<String, Versions>,
     /** 当前会话正在生成：分支翻页与重新生成都要停手。 */
     busy: Boolean,
+    /** 聊天页任意触摸的计数；变了就停本轮揭示。 */
+    userTouchSignal: Int,
     /** 正在朗读的回复 id；null 表示没在朗读。 */
     speakingId: String?,
     onCopy: (String) -> Unit,
@@ -102,17 +119,32 @@ internal fun ChatMessageList(
     val anchorGapPx = with(density) { BOTTOM_ANCHOR_HEIGHT.roundToPx() }
     val restoreThresholdPx = with(density) { FOLLOW_RESTORE_THRESHOLD_DP.roundToPx() }
     val policy = remember(sessionId) { FollowPolicy(restoreThresholdPx) }
-    // 内容每次变都会换指纹；它只决定「要不要试一次贴底」，不参与跟随状态迁移。
-    val contentRevision = messageListRevision(rows)
     // 锚点下标随 rows 变；已经启动的协程要读最新值，不能闭包住第一次组合的 rows.size。
     val latestAnchorIndex by rememberUpdatedState(anchorIndex)
-    // 键盘弹出/收起改的是列表高度，不在 rows 里；单独记一份，变化后按同一规则贴底。
-    var viewportHeight by remember(sessionId) { mutableIntStateOf(0) }
+    // 发送后的揭示：只在生成开始这一下跑一次；之后不追内容。
+    val sendReveal = remember { SendReveal() }
+    var revealing by remember(sessionId) { mutableStateOf(false) }
+    var revealRound by remember(sessionId) { mutableIntStateOf(0) }
+    var wasBusy by remember(sessionId) { mutableStateOf(false) }
+    var observedUserId by remember(sessionId) { mutableStateOf<String?>(null) }
+    // 用户一摸就只是停本轮；下一轮发送/继续时重置。
+    var revealCancelled by remember(sessionId) { mutableStateOf(false) }
+    // 整个聊天页（含输入卡）的按下事件由 ChatScreen 计数后传进来。
+    LaunchedEffect(userTouchSignal) {
+        if (userTouchSignal > 0) revealCancelled = true
+    }
+    // 旧协程被取消时，finally 可能晚于新协程的 revealing = true；用运行号避免把新一轮关掉。
+    val revealRun = remember(sessionId) { intArrayOf(0) }
+    // 揭示可能在生成结束后还要继续滚完，不能直接闭包住启动时的 busy；用最新值判断。
+    val busyNow = rememberUpdatedState(busy)
+    // 用户消息变化（新发送/换会话加载）时重启揭示；纯文字增量不会改这个 id。
+    val lastUserId = rows.lastOrNull { it is Message.User }?.id
 
     /**
-     * 程序化贴底：`requestScrollToItem` 在下一帧测量前落位、不带滚动动画，也不产生
-     * `isScrollInProgress`（旧实现的 `scrollToItem` 两者都会，正是跟随被自己关掉的根因）。
+     * 立即贴底：只用于「换了一条消息 / 用户松手回到附近 / 点下箭头」这类离散动作。
+     * `requestScrollToItem` 在下一帧测量前落位、不带滚动动画，也不产生 `isScrollInProgress`。
      *
+     * **流式内容增长不再走这里**：发送后由 [revealAfterSend] 匀速滚一次，之后保持不动。
      * 手势/惯性期间绝不请求：这个 API 会取消正在进行的滚动，请求了就等于和用户抢位置。
      */
     fun pinToBottom() {
@@ -121,8 +153,9 @@ internal fun ChatMessageList(
         listState.requestScrollToItem(latestAnchorIndex)
     }
 
-    // 用户滚动的唯一判据是 isScrollInProgress：本文件贴底只用 requestScrollToItem，
-    // 它不产生「滚动进行中」状态，所以这里为真只可能是用户拖动或松手后的惯性。
+    // 用户滚动的唯一判据是 isScrollInProgress：本文件的贴底与揭示分别用
+    // `requestScrollToItem` 和 `dispatchRawDelta`，两者都不产生「滚动进行中」状态，
+    // 所以这里为真只可能是用户拖动或松手后的惯性。
     LaunchedEffect(listState) {
         snapshotFlow {
             listState.isScrollInProgress to
@@ -141,70 +174,120 @@ internal fun ChatMessageList(
         }
     }
 
-    // 内容增长：文字增量、工具块/搜索块到达、停止与定稿换完整排版都会换指纹。
-    // 用户上翻时这里自然不贴底，新内容不会抢走阅读位置。
-    LaunchedEffect(sessionId, contentRevision) {
+    // 只有「换了一条消息」才立即贴底：新消息、打开会话、切分支。
+    // 同一个 id 的文字增量/工具块/定稿换排版都不再触发；流式内容不再自动跟随。
+    val lastRowId = rows.lastOrNull()?.id
+    LaunchedEffect(sessionId, rows.size, lastRowId) {
         pinToBottom()
     }
 
-    // 数据没变但高度变了也会发生（定稿后公式/Mermaid/代码高亮出图、字号换排版、键盘压扁视口）：
-    // 贴底状态下只要「下面又出现内容」就补一次。只补贴底，不反过来关跟随——那是手势的事。
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.canScrollForward }.collect { forward ->
-            if (forward) pinToBottom()
+    // 新一轮：开始生成（新发送/继续/重新生成）且用户消息已就绪。
+    // 触摸只停本轮；这里在下一轮把取消标志清掉。
+    LaunchedEffect(sessionId, busy, lastUserId) {
+        val newRound = busy && (!wasBusy || lastUserId != observedUserId)
+        if (newRound && lastUserId != null) {
+            revealCancelled = false
+            revealRound++
+        }
+        wasBusy = busy
+        observedUserId = lastUserId
+    }
+
+    // 揭示本身不 key busy：生成结束后如果还有内容可滚，要一直滚到用户气泡离开。
+    // 新的一轮会通过 revealRound 取消上一轮的协程。
+    LaunchedEffect(sessionId, revealRound) {
+        if (revealRound == 0) return@LaunchedEffect
+        val userIndex = rows.indexOfLast { it is Message.User }
+        if (userIndex < 0) return@LaunchedEffect
+        val run = ++revealRun[0]
+        revealing = true
+        try {
+            listState.revealAfterSend(
+                userMessageIndex = userIndex,
+                anchorIndex = { latestAnchorIndex },
+                reveal = sendReveal,
+                isCancelled = { revealCancelled },
+                isGenerating = { busyNow.value },
+            )
+        } finally {
+            if (revealRun[0] == run) revealing = false
         }
     }
 
-    // 视口高度变化（键盘、待发附件行、旋转）：按同一个跟随规则再贴一次。
-    LaunchedEffect(sessionId, viewportHeight) {
-        if (viewportHeight > 0) pinToBottom()
+    // 右下角「回到底部」：揭示期间不显示；不在底部时才出现。点击只跳一次，不恢复跟随。
+    val showJumpToBottom by remember(sessionId) {
+        derivedStateOf { !revealing && listState.canScrollForward }
     }
 
     // 折叠状态按消息记：用户点过就覆盖默认值，换会话重置（状态只活在界面层，不进会话 JSON）。
     val expanded = remember(sessionId) { mutableStateMapOf<String, Boolean>() }
 
-    LazyColumn(
-        state = listState,
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged { size ->
-                // 只为了触发「视口高度变了」这次贴底尝试；写状态会安排在下一帧重组，
-                // 不在布局阶段直接动 LazyListState。
-                if (size.height != viewportHeight) viewportHeight = size.height
+            // 消息区自己再兜一层按下检测（ChatScreen 的 userTouchSignal 覆盖输入卡等全局触摸）。
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    revealCancelled = true
+                }
             },
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        items(rows, key = { it.id }) { message ->
-            when (message) {
-                is Message.User -> UserMessageRow(
-                    message = message,
-                    onLongPress = onLongPress,
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            items(rows, key = { it.id }) { message ->
+                when (message) {
+                    is Message.User -> UserMessageRow(
+                        message = message,
+                        onLongPress = onLongPress,
+                    )
+                    is Message.Assistant -> AssistantMessageRow(
+                        message = message,
+                        versions = versions[message.id],
+                        busy = busy,
+                        speaking = speakingId == message.id,
+                        expanded = expanded[message.id] ?: thinkingExpandedByDefault(message),
+                        onToggleThinking = {
+                            expanded[message.id] =
+                                !(expanded[message.id] ?: thinkingExpandedByDefault(message))
+                        },
+                        onLongPress = onLongPress,
+                        onOpenSources = onOpenSources,
+                        onCopy = onCopy,
+                        onSpeak = onSpeak,
+                        onRegenerate = onRegenerate,
+                        onContinue = onContinue,
+                        onSelectVersion = onSelectVersion,
+                    )
+                    is Message.Other -> Unit
+                }
+            }
+            // 1dp 锚点：requestScrollToItem 只要把这一项放到测量结果的最底部，就等价于「贴底」，
+            // 不必自己累加内容高度。高度也参与「距底多远」的计算，见 [distanceToBottomPx]。
+            item(key = "__bottom__") { Spacer(Modifier.height(BOTTOM_ANCHOR_HEIGHT)) }
+        }
+        if (showJumpToBottom) {
+            SmallFloatingActionButton(
+                onClick = {
+                    // 这是一次手动跳转：只把跟随状态重新武装（下次换消息时贴底），
+                    // 不恢复流式内容跟随；跳完如果回答继续长，按钮会再次出现。
+                    policy.onUserScrollEnd(distanceToBottomPx = 0)
+                    listState.requestScrollToItem(latestAnchorIndex)
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_down),
+                    contentDescription = stringResource(R.string.android_scroll_to_bottom),
                 )
-                is Message.Assistant -> AssistantMessageRow(
-                    message = message,
-                    versions = versions[message.id],
-                    busy = busy,
-                    speaking = speakingId == message.id,
-                    expanded = expanded[message.id] ?: thinkingExpandedByDefault(message),
-                    onToggleThinking = {
-                        expanded[message.id] =
-                            !(expanded[message.id] ?: thinkingExpandedByDefault(message))
-                    },
-                    onLongPress = onLongPress,
-                    onOpenSources = onOpenSources,
-                    onCopy = onCopy,
-                    onSpeak = onSpeak,
-                    onRegenerate = onRegenerate,
-                    onContinue = onContinue,
-                    onSelectVersion = onSelectVersion,
-                )
-                is Message.Other -> Unit
             }
         }
-        // 1dp 锚点：requestScrollToItem 只要把这一项放到测量结果的最底部，就等价于「贴底」，
-        // 不必自己累加内容高度。高度也参与「距底多远」的计算，见 [distanceToBottomPx]。
-        item(key = "__bottom__") { Spacer(Modifier.height(BOTTOM_ANCHOR_HEIGHT)) }
     }
 }
 
@@ -359,12 +442,10 @@ private fun SourceBar(message: Message.Assistant, onOpenSources: (String) -> Uni
 }
 
 /**
- * 思考区：一行标题 + 「展开/收起」，展开时全量显示思考正文。
+ * 思考区：标题 + 展开/收起；展开时正文用更小、更浅的字，限高 5 行，窗口内部滚动。
  *
- * 3a-1 **不画 5 行限行窗口、顶边渐隐和竖向双箭头**：那些是 3a-2 的视觉。限行窗口还得自己
- * 维护一份滚动跟随，在「正文随时到达、折叠条随时收起」的流式过程中很容易和消息列表的跟随
- * 互相抢滚动位置；等视觉阶段连高度和行高一起定，才能一次画对。现在展开就看全文，
- * 功能上「能读到思考」已经满足。
+ * 思考进行中默认展开并自动跟到最新一行；回答一到，默认收起（用户手动展开过的保留）。
+ * 5 行窗口只限制思考正文，不会把整条回答顶得很长。
  */
 @Composable
 private fun ThinkingArea(
@@ -385,15 +466,74 @@ private fun ThinkingArea(
             // 按原始块顺序显示：思考 → 搜索 → 思考。只把思考正文拼起来的话，中间的搜索步骤
             // 整段消失，边想边搜看起来就像思考断成了两截（2026-12-01 真机发现的缺口）。
             val steps = remember(reply.raw) { replySteps(reply) }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                steps.forEach { step ->
-                    when (step) {
-                        is ReplyStep.Thinking -> Text(text = step.text)
-                        is ReplyStep.Tool -> Text(
-                            text = step.label.text(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            val contentStyle = MaterialTheme.typography.bodySmall
+            val contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val thinking = isThinkingInProgress(reply)
+            if (thinking) {
+                // 思考进行中：只给 5 行高的窗口，内容在窗口内部滚，自动跟到最新一行。
+                val density = LocalDensity.current
+                val windowHeight = with(density) {
+                    val line = if (contentStyle.lineHeight.isSp) {
+                        contentStyle.lineHeight.toDp()
+                    } else {
+                        // 样式没给 lineHeight 时的保守兜底；正常 Material3 bodySmall 是 16sp。
+                        contentStyle.fontSize.toDp() * 1.4f
+                    }
+                    line * THINKING_WINDOW_LINES.toFloat()
+                }
+                val scrollState = rememberScrollState()
+                // 用户摸过思考窗口后，本轮不再自动跟到最新；下一轮/新消息重新开始。
+                var autoScroll by remember(reply.id) { mutableStateOf(true) }
+                LaunchedEffect(scrollState, autoScroll) {
+                    if (!autoScroll) return@LaunchedEffect
+                    snapshotFlow { scrollState.maxValue }.collect { max ->
+                        if (max > 0) scrollState.scrollTo(max)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = windowHeight)
+                        .verticalScroll(scrollState)
+                        .pointerInput(reply.id) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                autoScroll = false
+                            }
+                        },
+                ) {
+                    // 窗口内段间距为 0，5 行才是整行数（分隔线/半截字问题）。
+                    steps.forEach { step ->
+                        when (step) {
+                            is ReplyStep.Thinking -> Text(
+                                text = step.text,
+                                style = contentStyle,
+                                color = contentColor,
+                            )
+                            is ReplyStep.Tool -> Text(
+                                text = step.label.text(),
+                                style = contentStyle,
+                                color = contentColor,
+                            )
+                        }
+                    }
+                }
+            } else {
+                // 思考结束后默认收起；用户手动展开时给全文，不再回到限行窗口。
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    steps.forEach { step ->
+                        when (step) {
+                            is ReplyStep.Thinking -> Text(
+                                text = step.text,
+                                style = contentStyle,
+                                color = contentColor,
+                            )
+                            is ReplyStep.Tool -> Text(
+                                text = step.label.text(),
+                                style = contentStyle,
+                                color = contentColor,
+                            )
+                        }
                     }
                 }
             }
@@ -490,6 +630,15 @@ private fun AssistantBody(
     val current = latest.value
     // 来源表按前缀算；流式中角标不插入正文（尾巴是纯文本，插在中间会来回跳），定稿再插。
     val rendered = remember(prefix.raw) { ReplyMarkdown.prepare(prefix) }
+    // 定稿正文按文本组渲染：服务端会在带引用的块后另起一块（句号可能落在后一块），
+    // 这里把同组后续块映射回组，界面只在组的第一块渲染一次。
+    val textGroupByBlock = remember(rendered) {
+        buildMap {
+            rendered.textGroups.forEach { group ->
+                group.indexes.forEach { put(it, group) }
+            }
+        }
+    }
     // 正文列宽度只给公式做超宽判定。以前在 `MarkdownText` 里用 `BoxWithConstraints` 取，
     // 但它是子组合布局、更新晚一帧，流式每拍会先把上一拍的 layout 画出来（真机：正文从
     // 第一句重排闪一下）。宽度不是每次文本变化都要算的东西，在布局时量一次即可。
@@ -548,16 +697,14 @@ private fun AssistantBody(
         } else {
             current.blocks.forEachIndexed { index, block ->
                 when (block) {
-                    is Block.Text -> if (block.text.isNotEmpty()) {
-                        if (block.isTemplate) {
-                            Text(text = block.text, style = MaterialTheme.typography.bodyLarge)
-                        } else {
-                            val markdown = rendered.textBlocks[index]
-                            if (markdown == null) {
-                                Text(text = block.text, style = MaterialTheme.typography.bodyLarge)
-                            } else {
+                    is Block.Text -> {
+                        val group = textGroupByBlock[index]
+                        if (group != null) {
+                            // 组内只在第一块渲染；后续块是服务端为引用另起的文本块（例如句号）。
+                            // 组 markdown 可能由多块拼成，空的首块也不能直接跳过。
+                            if (index == group.firstIndex && group.markdown.isNotBlank()) {
                                 MarkdownText(
-                                    markdown = markdown,
+                                    markdown = group.markdown,
                                     sources = rendered.sources,
                                     maxWidthPx = contentWidthPx,
                                     // A′：只给定稿正文注入可点角标；流式路径（MarkdownBlock）
@@ -565,6 +712,9 @@ private fun AssistantBody(
                                     onCitationClick = { onOpenSources() },
                                 )
                             }
+                        } else if (block.text.isNotEmpty()) {
+                            // 模板块没有进文本组；和以前一样按纯文本画。
+                            Text(text = block.text, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                     // 搜索/工具块属于来源卡（42/43），这一轮不画；思考块由 ThinkingArea 统一画。
@@ -599,7 +749,7 @@ private fun rememberStreamingDisplay(message: Message.Assistant): State<Message.
  * 距列表末尾还有多少像素；输入取自 [LazyListState.layoutInfo]，语义见 [distanceToBottomPx]。
  *
  * `LazyListState` 没有现成的「距底距离」API，这里只做取值；判据与阈值都在纯函数里，
- * 便于单测覆盖「最后一条可见」「锚点可见」「后面还隔着整条消息」三种情况。
+ * 便于单测覆盖「最后一条可见」「锚点可见」「最后一条比视口还高」「后面还隔着整条消息」。
  */
 private fun LazyListState.bottomDistancePx(anchorGapPx: Int): Int {
     val layout = layoutInfo
@@ -613,4 +763,66 @@ private fun LazyListState.bottomDistancePx(anchorGapPx: Int): Int {
         // 锚点自己是最后一项；最后一条消息还可见时，中间还隔着条间距与锚点高度。
         trailingGapPx = layout.mainAxisItemSpacing + anchorGapPx,
     )
+}
+
+/**
+ * 发送后的匀速揭示：**固定速度**一直滚，直到用户气泡完全移出视口上沿。
+ *
+ * - 气泡不在视口内：先 `requestScrollToItem` **瞬移到最底部**，再看它在不在；
+ *   仍在屏幕外（继续生成/重新生成）就不滚，到底部为止；
+ * - 气泡可见：按一屏 / [SendReveal.screenSeconds] 的固定速度滚，气泡移出上沿就停；
+ * - 用户触摸（按下那一刻）立即停，本轮不再恢复；下一轮发送/继续时重置；
+ * - 生成结束后如果列表已到底、没有内容可滚，停；生成中滚不动就等下一帧的新内容。
+ *
+ * 程序化滚动用 `dispatchRawDelta`；它不置 `isScrollInProgress`，不会污染用户判据。
+ */
+private suspend fun LazyListState.revealAfterSend(
+    userMessageIndex: Int,
+    anchorIndex: () -> Int,
+    reveal: SendReveal,
+    isCancelled: () -> Boolean,
+    isGenerating: () -> Boolean,
+) {
+    // 等一帧，让「新消息贴底」的 requestScrollToItem 先在这个测量周期落位。
+    withFrameNanos { }
+    if (isCancelled()) return
+    if (isScrollInProgress) return
+
+    fun visibleUserItem() = layoutInfo.visibleItemsInfo.firstOrNull {
+        it.index == userMessageIndex && !isFullyAboveViewport(it.offset, it.size)
+    }
+
+    // 不在视口内：瞬移到最底部，再看一眼。仍在屏幕外就停（例如继续生成时用户气泡在很上面）。
+    if (visibleUserItem() == null) {
+        requestScrollToItem(anchorIndex())
+        // 两次帧：requestScrollToItem 在下一帧测量时落位，再等一帧才读到新布局。
+        withFrameNanos { }
+        withFrameNanos { }
+        if (isCancelled()) return
+        if (isScrollInProgress) return
+    }
+
+    val start = withFrameNanos { it }
+    val startLayout = layoutInfo
+    if (visibleUserItem() == null) return
+    val viewportHeight = (startLayout.viewportEndOffset - startLayout.viewportStartOffset).toFloat()
+    val speed = reveal.speedPxPerSecond(viewportHeight)
+    var previous = start
+
+    while (true) {
+        val now = withFrameNanos { it }
+        val elapsed = (now - previous) / 1_000_000_000f
+        previous = now
+        if (isCancelled()) return
+        if (isScrollInProgress) return
+
+        val current = visibleUserItem() ?: return
+        if (isFullyAboveViewport(current.offset, current.size)) return
+
+        val step = reveal.stepPx(speed, elapsed)
+        if (step <= 0f) return
+        val consumed = dispatchRawDelta(step)
+        // 内容还不够长，滚不动：生成中下一帧再试；生成结束就停（已经没有东西可滚）。
+        if (consumed <= 0f && !isGenerating()) return
+    }
 }

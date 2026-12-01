@@ -198,6 +198,8 @@ fun ChatScreen(
     // 录音状态是界面层的：40/41 只是它的两种画法，退出这两屏不该把录音丢掉。
     var voicePhase by remember { mutableStateOf(VoicePhase.IDLE) }
     var voiceSeconds by remember { mutableIntStateOf(0) }
+    // 任意触摸都停掉发送后的自动滚动；只递增计数，不消费事件。
+    var userTouchSignal by remember { mutableIntStateOf(0) }
 
     val voicePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -315,6 +317,12 @@ fun ChatScreen(
     }
 
     Scaffold(
+        modifier = Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                userTouchSignal++
+            }
+        },
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -416,6 +424,7 @@ fun ChatScreen(
                         sessionId = activeId,
                         session = session,
                         streaming = streaming,
+                        userTouchSignal = userTouchSignal,
                         speakingId = speakingId,
                         runtime = runtime,
                         clipboard = clipboard,
@@ -673,6 +682,7 @@ private fun MessageListContent(
     sessionId: String,
     session: ChatSession,
     streaming: Boolean,
+    userTouchSignal: Int,
     speakingId: String?,
     runtime: ChatRuntime,
     clipboard: ClipboardManager,
@@ -688,6 +698,7 @@ private fun MessageListContent(
         rows = session.visibleMessages.filter { it is Message.User || it is Message.Assistant },
         versions = remember(session) { session.versionGroups() },
         busy = streaming,
+        userTouchSignal = userTouchSignal,
         speakingId = speakingId,
         onLongPress = onLongPress,
         onOpenSources = onOpenSources,

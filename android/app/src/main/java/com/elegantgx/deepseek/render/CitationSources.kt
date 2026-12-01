@@ -39,8 +39,8 @@ internal data class SourceMetadata(
 
 /**
  * 一次回复的渲染输入：[sources] 是全局来源表（42 来源卡与来源条计数用，含 deep_search 读过的
- * 网页），[searchResults] 是其中来自搜索结果的那些（保留与 Web 对齐/测试用），[textBlocks] 是
- * 「块下标 → 已插好角标的 markdown」。
+ * 网页），[searchResults] 是其中来自搜索结果的那些（保留与 Web 对齐/测试用），
+ * [textGroups] 是按 Web `joinTextBlocks` 的规则**合并相邻文本块**后的正文组。
  *
  * 中间不暴露 commonmark 的 Java 类型：解析发生在渲染时，这边只负责「正文写什么」。
  */
@@ -48,15 +48,33 @@ data class RenderedReply(
     val sources: List<CitationSource>,
     /** 搜索结果（去重、按出现顺序）；只有引用、没有搜索的回复这里是空的。 */
     val searchResults: List<CitationSource> = emptyList(),
-    val textBlocks: Map<Int, String>,
+    val textGroups: List<RenderedTextGroup>,
 )
+
+/**
+ * 一组被合并渲染的正文文本块。
+ *
+ * 服务端在挂过引用的文本块之后会另起一个文本块，句号常常落在后一块里。Web 的
+ * `joinTextBlocks` 会把它们拼回同一份 markdown；Android 以前逐块渲染，句号就变成了
+ * 独立段落（真机：每段引用后面的「。」单独占一行）。这里按同一规则先分组，界面层
+ * 每组只渲染第一块，其余块跳过。
+ *
+ * [indexes] 保存组内文本块在 `reply.blocks` 里的下标（通常连续；夹在中间、不参与正文的
+ * 搜索结果块不会把组切断，所以不假设一定是连续区间）。[firstIndex] 是界面渲染这一组的锚点。
+ */
+data class RenderedTextGroup(
+    val indexes: List<Int>,
+    val markdown: String,
+) {
+    val firstIndex: Int get() = indexes.first()
+}
 
 /**
  * 把回复整理成可渲染的 markdown。
  *
  * 存储里的正文**没有** `[citation:N]` 标记——标记是 Web 端在渲染时按块尾插入的
- * （`joinTextBlocks`）。这里照同一套规则补上：引用随文本块走、插在块尾空白之前，
- * 编号由 [SourceRegistry] 统一分配；同一个 URL 只占一个号。
+ * （`joinTextBlocks`）。这里照同一套规则补上：相邻文本块先合并成 [RenderedTextGroup]，
+ * 引用随文本块走、插在块尾空白之前，编号由 [SourceRegistry] 统一分配；同一个 URL 只占一个号。
  */
 object ReplyMarkdown {
 
@@ -100,16 +118,37 @@ object ReplyMarkdown {
             }
         }
 
-        val textBlocks = LinkedHashMap<Int, String>()
-        reply.blocks.forEachIndexed { index, block ->
-            if (block !is Block.Text || block.isTemplate) return@forEachIndexed
-            textBlocks[index] = withCitations(block, registry)
+        val textGroups = ArrayList<RenderedTextGroup>()
+        // 和 Web 的 pendingText 一样，先把相邻文本块攒起来；遇到思考/工具调用就收一段。
+        // 模板块在这里单独成段（Android 会把它画出来；不切断的话，组内后一段文字会跑到
+        // 模板块前面，顺序就错了）。
+        val pending = ArrayList<Pair<Int, Block.Text>>()
+        fun flushTextGroup() {
+            if (pending.isEmpty()) return
+            val markdown = buildString {
+                for ((_, block) in pending) append(withCitations(block, registry))
+            }
+            textGroups += RenderedTextGroup(
+                indexes = pending.map { it.first },
+                markdown = markdown,
+            )
+            pending.clear()
         }
+        reply.blocks.forEachIndexed { index, block ->
+            when {
+                block is Block.Text && !block.isTemplate -> pending += index to block
+                block is Block.Text -> flushTextGroup()
+                block is Block.Thinking || block is Block.ServerToolUse -> flushTextGroup()
+                // 搜索结果/读取结果不在正文里画，和 Web 一样不让它们切断文本组。
+                else -> Unit
+            }
+        }
+        flushTextGroup()
 
         // 元数据可能后到（先 url 后标题/摘要），所以最后按 URL 顺序从登记表里取最终形态，
         // 而不是在遍历时保存当时的快照。
         val searchResults = searchOrder.mapNotNull { registry.find(it) }
-        return RenderedReply(registry.list(), searchResults, textBlocks)
+        return RenderedReply(registry.list(), searchResults, textGroups)
     }
 
     /**

@@ -3,7 +3,6 @@ package com.elegantgx.deepseek.ui.screens.chat
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.Message
-import com.elegantgx.deepseek.data.model.ReplyError
 import com.elegantgx.deepseek.data.model.ReplyStatus
 import com.elegantgx.deepseek.data.model.Versions
 import com.elegantgx.deepseek.data.text.UiText
@@ -13,7 +12,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -348,62 +346,6 @@ class ChatTextTest {
             )
         },
     )
-
-    // ---------- 列表高度指纹（消息列表判断要不要贴底用） ----------
-
-    @Test
-    fun `内容不变时高度指纹稳定`() {
-        val rows = listOf(reply(blocks = listOf(Block.text("第一段"))))
-        assertEquals(messageListRevision(rows), messageListRevision(rows.toList()))
-    }
-
-    @Test
-    fun `空列表的高度指纹为 0`() {
-        assertEquals(0, messageListRevision(emptyList()))
-    }
-
-    @Test
-    fun `文本增长会换高度指纹`() {
-        val short = listOf(reply(blocks = listOf(Block.text("答"))))
-        val long = listOf(reply(blocks = listOf(Block.text("答得很长"))))
-        assertNotEquals(messageListRevision(short), messageListRevision(long))
-    }
-
-    @Test
-    fun `工具块到达也换高度指纹`() {
-        // 工具块不改变正文字符数，但会多画一行「搜索/打开」步骤，列表高度会变。
-        val before = listOf(reply(blocks = listOf(Block.text("回答"))))
-        val after = listOf(reply(blocks = listOf(Block.text("回答"), toolUse(action = "search", queries = listOf("a")))))
-        assertNotEquals(messageListRevision(before), messageListRevision(after))
-    }
-
-    @Test
-    fun `定稿状态变化换高度指纹`() {
-        // streaming → done 会把正文从流式省电档换成完整排版（公式/Mermaid/高亮），高度会变。
-        val streaming = listOf(reply(status = ReplyStatus.STREAMING, blocks = listOf(Block.text("回答"))))
-        val done = listOf(reply(status = ReplyStatus.DONE, blocks = listOf(Block.text("回答"))))
-        assertNotEquals(messageListRevision(streaming), messageListRevision(done))
-    }
-
-    @Test
-    fun `失败文案出现换高度指纹`() {
-        val ok = listOf(reply(status = ReplyStatus.ERROR, blocks = listOf(Block.text("回答"))))
-        val failed = listOf(
-            reply(status = ReplyStatus.ERROR, blocks = listOf(Block.text("回答")))
-                .withError(ReplyError.of(kind = "network_error", message = "网络错误")),
-        )
-        assertNotEquals(messageListRevision(ok), messageListRevision(failed))
-    }
-
-    @Test
-    fun `新增消息换高度指纹`() {
-        val one = listOf(reply(blocks = listOf(Block.text("回答"))))
-        val two = listOf(
-            Message.user(id = "u", content = "问", createdAt = 0),
-            reply(blocks = listOf(Block.text("回答"))),
-        )
-        assertNotEquals(messageListRevision(one), messageListRevision(two))
-    }
 
     private fun fetchBlock(toolUseId: String, url: String, title: String): Block = Block.from(
         buildJsonObject {

@@ -1,7 +1,9 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
 /**
- * 消息列表「贴底跟随」的**纯状态机**：不碰 Compose，状态迁移可以直接用 JVM 单测钉住。
+ * 消息列表「什么时候可以自动贴底」的**纯状态机**：不碰 Compose，状态迁移可以直接用 JVM 单测钉住。
+ * 流式内容增长已经不再自动跟随（发送后由 `SendReveal` 滚一次），这里只决定换消息/切分支时
+ * 要不要跳到底部，以及用户上翻后不许新的跳转抢位置。
  *
  * 旧实现只看两件事：`snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }`——
  * 滚动中且还能往下就关跟随，不能往下就恢复跟随。它有两个硬伤，正好对上真机上的两种观感：
@@ -16,14 +18,14 @@ package com.elegantgx.deepseek.ui.screens.chat
  * 所以这里把输入拆成三类，并在类型上分开：
  * - 用户手势（滚动开始/位置变化/结束）才能改变 [following]；
  * - 程序化贴底走 [requestProgrammaticFollow]，**只问能不能贴，不改任何状态**；
- * - 内容/尺寸变化由调用方在 [requestProgrammaticFollow] 为 true 时自己贴底。
+ * - 换消息/切分支由调用方在 [requestProgrammaticFollow] 为 true 时贴底；流式内容增长不贴。
  *
  * @param restoreThresholdPx 距列表末尾多少像素内算「回到（或接近）底部」。由界面层按 dp 换算，
  *   不在这里依赖 `Density`，纯逻辑才能直接单测。
  */
 internal class FollowPolicy(private val restoreThresholdPx: Int) {
 
-    /** 新内容到达时是否应该贴底。false = 用户正在往回读，新内容不许抢位置。 */
+    /** 换消息/切分支时是否应该贴底。false = 用户正在往回读，新的跳转不许抢位置。 */
     var following: Boolean = true
         private set
 
@@ -57,7 +59,7 @@ internal class FollowPolicy(private val restoreThresholdPx: Int) {
      * 用户手势结束（含惯性停止）。返回 true 表示此刻在跟随状态、可以贴一次底。
      *
      * 贴底发生在松手之后，不和手势抢；如果松手时离底部还远，[following] 保持 false，
-     * 这是「用户上翻后新内容不抢位置」的核心保证。
+     * 这是「用户上翻后新的跳转不抢位置」的核心保证。
      */
     fun onUserScrollEnd(distanceToBottomPx: Int): Boolean {
         userScrolling = false
@@ -80,9 +82,14 @@ internal class FollowPolicy(private val restoreThresholdPx: Int) {
  * - `canScrollForward == false` 时返回 0：正好贴底、内容不满一屏、内容刚变短，这三种情况
  *   下面都没有东西可滚，在「离底部多远」的语义上等价（旧实现把这三者混成「恢复跟随」，
  *   问题不在这里，而在于它不区分是谁造成的）；
- * - 末尾的 1dp 锚点单独算：最后一条消息还可见、锚点还没画时，剩余距离 = 消息末尾到视口末尾
- *   再加上「条间距 + 锚点高度」，否则有 20dp 的间距被漏掉，恢复阈值会显得偏紧；
+ * - 末尾的 1dp 锚点单独算：最后一条消息还可见、锚点还没画时，锚点底部 = 消息末尾 +
+ *   「条间距 + 锚点高度」，剩余距离是它到视口末尾的差；
  * - 中间还隔着整条消息时返回 [Int.MAX_VALUE]：不必去估未绘制 item 的高度，反正远大于阈值。
+ *
+ * **`missingItems == 1` 时不能把符号写反。** 流式回复是一条很高的 item，它的末尾通常已经
+ * 在视口下方；这时「还差多少才到底」是 `消息末尾 + 间距 - 视口末尾` 的正数。旧公式反过来
+ * 减，会把「在长回答中间往上翻、锚点还没出现」误判成距底 0，于是跟随被提前打开，新内容
+ * 就会把用户正在读的位置抢走。这个函数同时被手势恢复和跟随相机使用，两种场景都要是正的。
  */
 internal fun distanceToBottomPx(
     canScrollForward: Boolean,
@@ -95,6 +102,11 @@ internal fun distanceToBottomPx(
     if (!canScrollForward || totalItems <= 0) return 0
     val missingItems = totalItems - 1 - lastVisibleIndex
     if (missingItems > 1) return Int.MAX_VALUE
-    val end = if (missingItems == 1) lastVisibleEndOffset + trailingGapPx else lastVisibleEndOffset
-    return (viewportEndOffset - end).coerceAtLeast(0)
+    return if (missingItems == 1) {
+        // 锚点还没画：最后一条消息的末尾可能已经在视口下面，差额要取正方向。
+        (lastVisibleEndOffset + trailingGapPx - viewportEndOffset).coerceAtLeast(0)
+    } else {
+        // 锚点自己可见：视口末尾到锚点末尾就是剩余可滚距离。
+        (viewportEndOffset - lastVisibleEndOffset).coerceAtLeast(0)
+    }
 }

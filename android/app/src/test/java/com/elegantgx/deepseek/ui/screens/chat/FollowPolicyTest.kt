@@ -220,10 +220,29 @@ class FollowPolicyTest {
     }
 
     @Test
-    fun `最后一条消息可见但锚点未画时算上条间距与锚点`() {
+    fun `最后一条消息的末尾已经在视口下方时，剩余距离是还差多少到底`() {
+        // 流式回复是一条很高的 item：它的末尾通常在视口下面，锚点还没出现。
+        // 距底 = 消息末尾 + 条间距/锚点 - 视口末尾，必须是正数；否则用户读到长回答中间时
+        // 会被误判成「已经到底」，跟随提前打开，新内容把阅读位置抢走。
         assertEquals(
-            // 1000 - (900 + 21)
-            79,
+            321,
+            distanceToBottomPx(
+                canScrollForward = true,
+                totalItems = 6,
+                lastVisibleIndex = 4,
+                lastVisibleEndOffset = 1_300,
+                viewportEndOffset = 1_000,
+                trailingGapPx = 21,
+            ),
+        )
+    }
+
+    @Test
+    fun `最后一条消息完整可见、锚点还没画时不往回算成负距离`() {
+        // 几何上这是过渡帧（消息末尾在视口上方，锚点本该出现）；没有可滚内容就按 0 处理，
+        // 不能把「视口到锚点的空档」当成距底距离。
+        assertEquals(
+            0,
             distanceToBottomPx(
                 canScrollForward = true,
                 totalItems = 5,
