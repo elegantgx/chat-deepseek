@@ -92,6 +92,7 @@ import com.elegantgx.deepseek.data.speech.pcm16WavOrNull
 import com.elegantgx.deepseek.data.state.Draft
 import com.elegantgx.deepseek.render.CitationSource
 import com.elegantgx.deepseek.render.ReplyMarkdown
+import com.elegantgx.deepseek.render.sourcesFor
 import com.elegantgx.deepseek.ui.i18n.resolve
 import com.elegantgx.deepseek.ui.i18n.text
 import com.elegantgx.deepseek.ui.i18n.tr
@@ -468,7 +469,9 @@ fun ChatScreen(
                         scope = scope,
                         readAloud = readAloud,
                         onLongPress = { id -> onEvent(UiEvent.LongPressMessage(id)) },
-                        onOpenSources = { id -> onEvent(UiEvent.OpenSourceCard(id)) },
+                        onOpenSources = { id, index ->
+                            onEvent(UiEvent.OpenSourceCard(id, index))
+                        },
                     )
                 }
             }
@@ -523,9 +526,11 @@ fun ChatScreen(
     if (ui.route is Route.SourceCard) {
         // 42 用完整来源表（RenderedReply.sources）：正文角标编号就是这张表的 index，
         // deep_search 读过的网页也在这里，卡片数因此与「N 个网页」计数一致。
+        // 从角标点进来时只显示那一条（同一张卡、同一个 UI）；来源条入口显示总览。
         // 标题仍按设计稿叫「搜索结果」（见 SourceCardSheet）。
+        val sourceIndex = (ui.route as Route.SourceCard).sourceIndex
         val sources = (overlayMessage as? Message.Assistant)
-            ?.let { ReplyMarkdown.prepare(it).sources }
+            ?.let { ReplyMarkdown.prepare(it).sourcesFor(sourceIndex) }
             .orEmpty()
         SourceCardSheet(
             sources = sources,
@@ -726,7 +731,7 @@ private fun MessageListContent(
     scope: CoroutineScope,
     readAloud: ReadAloudPlayer,
     onLongPress: (String) -> Unit,
-    onOpenSources: (String) -> Unit,
+    onOpenSources: (String, Int?) -> Unit,
 ) {
     val context = LocalContext.current
     ChatMessageList(

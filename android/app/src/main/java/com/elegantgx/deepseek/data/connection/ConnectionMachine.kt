@@ -258,7 +258,7 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         is UiEvent.SelectText ->
             state.push(Route.ChatSelect(state.requireServer, event.messageId))
         is UiEvent.OpenSourceCard ->
-            state.push(Route.SourceCard(state.requireServer, event.messageId))
+            state.push(Route.SourceCard(state.requireServer, event.messageId, event.sourceIndex))
         is UiEvent.OpenBrowse ->
             state.push(Route.ChatBrowse(state.requireServer, event.url, event.title))
         UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))

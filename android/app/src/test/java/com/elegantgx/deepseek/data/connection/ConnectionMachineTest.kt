@@ -273,6 +273,10 @@ class ConnectionMachineTest {
         edge(s, UiEvent.OpenSourceCard(MSG), Route.SourceCard(Server.Local, MSG)) {
             assertEquals(Route.SourceCard(Server.Local, MSG), it.route)
         }
+        // 正文角标点进来时只显示被点的那一条：编号是路由的载荷，界面不另存选择。
+        edge(s, UiEvent.OpenSourceCard(MSG, 3), Route.SourceCard(Server.Local, MSG, 3)) {
+            assertEquals(Route.SourceCard(Server.Local, MSG, 3), it.route)
+        }
         edge(s, UiEvent.OpenBrowse(PAGE_URL, PAGE_TITLE), Route.ChatBrowse(Server.Local, PAGE_URL, PAGE_TITLE)) {
             assertEquals(Route.ChatBrowse(Server.Local, PAGE_URL, PAGE_TITLE), it.route)
         }

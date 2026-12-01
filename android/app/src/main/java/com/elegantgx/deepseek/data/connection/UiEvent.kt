@@ -168,8 +168,13 @@ sealed interface UiEvent {
     data object ReleaseCancel : UiEvent
     data object SlideBack : UiEvent
 
-    /** 打开某条回复的 42 来源卡。 */
-    data class OpenSourceCard(val messageId: String) : UiEvent
+    /**
+     * 打开某条回复的 42 来源卡。
+     *
+     * [sourceIndex] 是正文角标的来源编号（`[citation:N]` 的 N）：非 null 时只显示这一条；
+     * null 是「N 个网页」入口，显示完整来源总览。
+     */
+    data class OpenSourceCard(val messageId: String, val sourceIndex: Int? = null) : UiEvent
 
     /** 在 App 内打开一个网页（42 → 43）：地址与标题在打开的这一刻就定下来。 */
     data class OpenBrowse(val url: String, val title: String) : UiEvent

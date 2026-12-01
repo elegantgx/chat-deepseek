@@ -144,7 +144,7 @@ user/csrf/expiresAt，**没有 `hasApiKey`**（只有 `/auth/me` 的 `meResponse
 所以 `SessionManager.login` 登录成功后会再打一次 `/auth/me`：既拿准确状态，也顺手证明
 cookie 真的进了 CookieJar。
 
-JVM 单测 551 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
+JVM 单测 554 条（`gradle :app:testDebugUnitTest`）覆盖档案原子写、凭据往返与失败归一、
 CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 → 换实例恢复」与
 「CSRF 失效自动重取」的**请求序列**，SSE 分帧与事件映射的宽松/严格边界
 （`ping` 与未知类型丢弃、工具块原样透传、提前 EOF 归为 `interrupted`），
@@ -387,7 +387,7 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 **2026-12-01 渲染修正（待真机验收）**：标题行高（HaliLib 默认标题样式没有 `lineHeight`，
 36sp 的 h1 换行会叠行）、任务列表勾选框并入第一段（不再单独占一行）、Mermaid 强制 `<text>`
 标签（WebView 光栅化 foreignObject 不稳）+ 无语言围栏/缩进代码的识别兜底 + 失败重试与
-`MermaidRenderer` 日志；JVM 单测 551 条。
+`MermaidRenderer` 日志；JVM 单测 554 条。
 
 **38/39/42/43 与开源许可已接（2026-12-01，原生浮层/整页，待真机验收）**：
 
@@ -412,10 +412,13 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
   （GPL-2.0 + 链接例外）与 Mermaid（含 dagre/d3）、Prism4j、HaliLib、commonmark、OkHttp、
   Kotlin/Compose/Hilt 等逐条列出，版本以 `libs.versions.toml` 为准并由 JVM 单测兜住。
 - **引用角标可点（2026-12-02 接上，待真机验收）**：A′——保留 HaliLib，只在定稿角标上注入
-  `LinkAnnotation.Clickable`（`styles = null`，10sp 上标外观不变）；点击打开 42。42 改用完整
-  `sources`（含 deep_search 读过的网页），来源条「N 个网页」计数同步；**相邻文本块按 Web 的 `joinTextBlocks` 合并后再排版**（引用块后另起的句号块不再单独成段）；**不新增高亮/自动滚动**，
+  `LinkAnnotation.Clickable`（`styles = null`，10sp 上标外观不变）；**点角标打开 42 时只显示
+  被点的那一条来源**（编号 `[citation:N]` 就是来源表的 index，载荷放路由 `Route.SourceCard.sourceIndex`），
+  卡片结构/顺序/样式与总览完全一致，只是列表里只剩一条；正文下方「N 个网页」入口仍是完整
+  `sources` 总览（含 deep_search 读过的网页），计数同步；**相邻文本块按 Web 的 `joinTextBlocks`
+  合并后再排版**（引用块后另起的句号块不再单独成段）；**不新增高亮/自动滚动**，
   42 条目仍不设选中态（按稿子）。长按角标与 38 长按手势的竞争待真机确认。
-- 门禁：JVM 单测 551 条全绿 + `assembleDebug`（用 `.android-home` 里已有的 debug key 出包）。
+- 门禁：JVM 单测 554 条全绿 + `assembleDebug`（用 `.android-home` 里已有的 debug key 出包）。
 
 **40/41 语音输入与 12 抽屉会话操作（2026-12-02，待真机验收）**：
 
@@ -479,11 +482,11 @@ Markdown 排版这一层已真机走通（链接/`mailto:`、引用角标、定�
   右下角（输入框右上方）新增下箭头「回到底部」，只在不在底部且不在揭示时出现，点击只跳一次。
   思考区正文用更小更浅的字，思考中限高 5 行并在窗口内自动跟到最新；思考结束默认收起，
   用户手动展开时看全文。
-- 引用角标可点（A′）：定稿角标注入透明 `LinkAnnotation.Clickable`；42 用完整 `sources`、
-  来源条计数同步；不加高亮/自动滚动。
+- 引用角标可点（A′）：定稿角标注入透明 `LinkAnnotation.Clickable`；点角标打开 42 且只显示
+  该条来源，「N 个网页」入口用完整 `sources` 总览、计数同步；不加高亮/自动滚动。
 - i18n：生成式 `strings_web.xml` + 手写 `strings_android.xml`、`LocaleStore` + recreate、
   `UiText` 数据层文案；UI/render/许可/归档描述已迁。
-- 门禁：JVM 单测 **551** 条全绿；`assembleDebug` 成功（生成器在 clean 后重建资源）；
+- 门禁：JVM 单测 **554** 条全绿；`assembleDebug` 成功（生成器在 clean 后重建资源）；
   以上改动均未真机验证，验收清单见 §7 对应条目。
 
 **27–36 设置子树已接真数据面（2026-12-01）**：
@@ -696,7 +699,7 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
    发送/停止、失败/停止提示、38 长按菜单、39 整条选中（系统选区降级）、42 来源卡、43 站内浏览、
    思考区里的搜索/打开步骤行。
    已完成（2026-12-02）：40/41 长按说话 → 服务端 ASR → 追加到草稿；12 长按会话 → 重命名/删除；
-   TTS AudioFocus、正文引用角标可点（A′）、发送后揭示/回到底部。
+   TTS AudioFocus、正文引用角标可点（A′，角标只显示单条来源）、发送后揭示/回到底部。
    仍未做：流式淡入/保底高度/防抖、来源条的视觉（稿子里的 3 个圆标 + 「N 个网页」）、
    语音的波形/音量（3a-2）；i18n 与图片缩放已补（见 §7/§9）。
    长代码块与表格已能排版（代码高亮、公式、Mermaid 已接）。
@@ -706,8 +709,8 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
 
 ## 12. 下一步 TODO（2026-12-02，供新 session 接手）
 
-> 状态：功能批次已落地并提交；2026-12-02 第二批（顶栏自动朗诵/静音、删会话清本地原件）已落地、
-> **未提交**，551 条 JVM 单测 + `assembleDebug` 通过；真机未验；视觉未开始。
+> 状态：功能批次已落地并提交；2026-12-02 第二批（顶栏自动朗诵/静音、删会话清本地原件、
+> 角标点开单条来源）已落地、**未提交**，554 条 JVM 单测 + `assembleDebug` 通过；视觉未开始。
 > 仓库约定：不 commit 由新 session 自行判断（前一批已按用户要求提交）；视觉要等用户明确批准。
 
 ### 12.1 先做：真机验收
@@ -723,7 +726,9 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
   触摸是否立刻停且本轮不再恢复；之后回答增长不自动跟随；气泡本就在屏幕外时是否先瞬移到底部；
   右下角下箭头是否只在不在底部时出现、点一次到底。
 - [ ] 思考区：思考中是否 5 行窗口、字体更小更浅、自动跟到最新；思考完毕是否默认收起；手动展开是否看全文。
-- [ ] 引用角标：点角标打开 42；42 显示完整 `sources`（含 deep_search 读过的网页）；长按角标是否仍出 38；10sp 命中区是否够点；引用块后的句号不再单独成段。
+- [ ] 引用角标：点角标打开 42 **且只显示这一条**（编号/站点/日期/标题/摘要与总览同款）；
+  点「N 个网页」才是完整 `sources` 总览（含 deep_search 读过的网页）；长按角标是否仍出 38；
+  10sp 命中区是否够点；引用块后的句号不再单独成段。
 - [ ] 语言：36 切 English/中文/系统；冷启动不闪；流式中切语言；英文许可/公式失败/代码块复制/Mermaid 重试；英文导出含错误回复的归档，检查 `TEMPLATE_RESPONSE`。
 - [ ] 回归：连接/登录/设置/管理/语音/附件三入口/切换用户。
 

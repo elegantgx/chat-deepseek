@@ -182,8 +182,18 @@ sealed interface Route {
     /** 41 上滑取消。 */
     data class ChatHoldCancel(override val server: Server) : Route
 
-    /** 42 来源卡：底部抽屉，记住是哪条回复的来源表。 */
-    data class SourceCard(override val server: Server, val messageId: String) : Route
+    /**
+     * 42 来源卡：底部抽屉，记住是哪条回复的来源表。
+     *
+     * [sourceIndex] 为 null 是「全部网页」总览（正文下方「N 个网页」那条入口）；
+     * 非 null 是从正文角标点进来的单条视图：同一张卡、同一套 UI，只留被点的那一条。
+     * 载荷放路由（与 38/39 同一个判据）：界面不再另存「点了哪个角标」。
+     */
+    data class SourceCard(
+        override val server: Server,
+        val messageId: String,
+        val sourceIndex: Int? = null,
+    ) : Route
 
     /**
      * 43 站内浏览：地址与标题都是这一屏的构造参数。

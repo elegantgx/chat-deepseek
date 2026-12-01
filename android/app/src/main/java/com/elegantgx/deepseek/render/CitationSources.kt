@@ -52,6 +52,14 @@ data class RenderedReply(
 )
 
 /**
+ * 42 来源卡要显示哪几条：[index] 是正文角标的来源编号，非 null 时只留这一条；
+ * null 表示「N 个网页」入口，显示完整总览。编号不存在时返回空表（界面给「没有来源」），
+ * 而不是退回总览——用户点的是第 3 条，塞给他另一份列表比空着更奇怪。
+ */
+fun RenderedReply.sourcesFor(index: Int?): List<CitationSource> =
+    if (index == null) sources else sources.filter { it.index == index }
+
+/**
  * 一组被合并渲染的正文文本块。
  *
  * 服务端在挂过引用的文本块之后会另起一个文本块，句号常常落在后一块里。Web 的

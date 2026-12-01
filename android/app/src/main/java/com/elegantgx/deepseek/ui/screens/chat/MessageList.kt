@@ -113,8 +113,11 @@ internal fun ChatMessageList(
     onSelectVersion: (String) -> Unit,
     /** 长按某条消息：打开 38 长按菜单。 */
     onLongPress: (String) -> Unit,
-    /** 打开某条回复的 42 来源卡。 */
-    onOpenSources: (String) -> Unit,
+    /**
+     * 打开某条回复的 42 来源卡：[index] 为正文角标的来源编号（只显示这一条），
+     * null 是来源条的完整总览。
+     */
+    onOpenSources: (String, Int?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 末尾放一个 1dp 锚点：滚到它就等于滚到底，不用自己算内容高度。
@@ -352,7 +355,7 @@ private fun AssistantMessageRow(
     expanded: Boolean,
     onToggleThinking: () -> Unit,
     onLongPress: (String) -> Unit,
-    onOpenSources: (String) -> Unit,
+    onOpenSources: (String, Int?) -> Unit,
     onCopy: (String) -> Unit,
     onSpeak: (Message.Assistant) -> Unit,
     onRegenerate: (String) -> Unit,
@@ -394,8 +397,8 @@ private fun AssistantMessageRow(
         }
         AssistantBody(
             message = message,
-            // 引用角标点击与来源条走同一个入口：都打开这条回复的 42 来源卡。
-            onOpenSources = { onOpenSources(message.id) },
+            // 角标带上来源编号（42 只显示被点的那一条）；来源条传 null 看总览。
+            onOpenSources = { index -> onOpenSources(message.id, index) },
         )
         if (waitingForFirstToken(message)) {
             // 3a-1 只给一个可读状态，不做三个点的动画（动画属于视觉层）。
@@ -413,7 +416,7 @@ private fun AssistantMessageRow(
         }
         if (!streaming && !message.isPending) {
             // 来源条在正文下面、操作行上面（稿子里就是这一层）：点开才是 42 来源卡。
-            SourceBar(message = message, onOpenSources = onOpenSources)
+            SourceBar(message = message, onOpenSources = { id -> onOpenSources(id, null) })
             ReplyActions(
                 message = message,
                 text = answerText,
@@ -634,8 +637,8 @@ private fun BranchSwitcher(
 @Composable
 private fun AssistantBody(
     message: Message.Assistant,
-    /** 打开这条回复的 42 来源卡；引用角标与来源条共用。 */
-    onOpenSources: () -> Unit,
+    /** 打开这条回复的 42 来源卡；参数是角标编号（null 由上层来源条给，这里始终有编号）。 */
+    onOpenSources: (Int) -> Unit,
 ) {
     val latest = rememberUpdatedState(message)
     val display = if (message.isStreaming) {
@@ -726,7 +729,7 @@ private fun AssistantBody(
                                     maxWidthPx = contentWidthPx,
                                     // A′：只给定稿正文注入可点角标；流式路径（MarkdownBlock）
                                     // 不传回调，保持原来的纯文本角标。
-                                    onCitationClick = { onOpenSources() },
+                                    onCitationClick = { number -> onOpenSources(number) },
                                 )
                             }
                         } else if (block.text.isNotEmpty()) {
