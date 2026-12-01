@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  拍照临时文件的分享范围。
+
+  只暴露 cacheDir 下的 attachments/ 子目录，不写整个 cacheDir：FileProvider 授权出去的是
+  content:// Uri，暴露多少就把多少临时文件变成了别的 App 能读的地址。attachments/ 里只有
+  拍照中转文件，读完（readCapturedPhoto）就删。
+-->
+<paths>
+    <cache-path name="attachments" path="attachments/" />
+</paths>

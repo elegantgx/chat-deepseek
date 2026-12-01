@@ -294,6 +294,9 @@ fun LogoutDialog(ui: UiState, onEvent: (UiEvent) -> Unit) {
  * 还没接的页面。**只有从界面上点不到的路由才会落在这里**：接了哪屏就从
  * [com.elegantgx.deepseek.ui.AppRoot] 里拿走一条分支。它存在的意义是不让
  * 「点了没反应」变成默认行为——真落进来了，至少能一眼看出是哪一屏没做。
+ *
+ * 2026-12-02 起 45 个路由都有界面，**没有任何路由会落在这里**；保留它是给以后新增路由
+ * 留一个「先能进、再补界面」的过渡位（`AppRoot` 的 when 没有 else，新路由不加分支编不过）。
  */
 @Composable
 fun TodoScreen(route: Route, ui: UiState, onEvent: (UiEvent) -> Unit) {

@@ -40,3 +40,5 @@ coverage.out
 local.properties
 /android/app/src/main/jniLibs/
 .android-home/
+# Kotlin 编译会话缓存（Kotlin Gradle Plugin 生成，不含源码）
+.kotlin/

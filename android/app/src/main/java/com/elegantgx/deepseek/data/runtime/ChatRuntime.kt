@@ -491,6 +491,12 @@ class ChatRuntime @Inject constructor(
      */
     fun synthesizeSpeech(text: String): Flow<ByteArray> = requireApi().synthesizeSpeech(text)
 
+    /**
+     * 语音输入：把一段 WAV 交给服务端 ASR，返回识别出的文字。
+     * 与 TTS 一样在数据层收口——界面只负责录音与把文字填进草稿。
+     */
+    suspend fun transcribe(audio: ByteArray): String = requireApi().transcribe(audio)
+
     /** 把服务端设置同时投影到发送路径（[settingsFlow]）与界面（[_info]）。 */
     private fun applySettings(snapshot: SettingsSnapshot) {
         settingsFlow.value = settingsFlow.value.copy(

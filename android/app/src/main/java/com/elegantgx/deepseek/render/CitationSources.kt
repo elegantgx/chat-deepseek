@@ -11,21 +11,42 @@ import java.net.URI
  *
  * 来源编号按**搜索结果在回复里出现的顺序**排（不是正文引用的先后），与 Web 端
  * `src/services/chat/view.ts` 的 `SourceRegistry` 一致；两边打开同一条会话时角标数字必须相同。
+ *
+ * 编号之外还带上 42 来源卡要用的元数据（站点、日期、摘要、图标）：搜索结果块里本来就有这些
+ * 字段，渲染时再拼一遍只会漏。3a-1 不加载图标，先原样存着，视觉阶段直接用。
  */
 data class CitationSource(
     val index: Int,
     val url: String,
     /** 服务端给的标题；缺省时用 url 兜底。 */
     val title: String,
+    /** 服务端给的站点名；没有时用域名（去掉 `www.`）。 */
+    val siteName: String = "",
+    /** 搜索结果是 RFC 3339，阅读链接是爬虫提取的原始日期；缺省时为 null。 */
+    val publishedAt: String? = null,
+    /** 明文摘要；阅读链接没有摘要时为 null。 */
+    val snippet: String? = null,
+    /** 站点图标地址；3a-1 不加载图片，只保留数据。 */
+    val siteIcon: String? = null,
+)
+
+/** 搜索结果条目自带的展示元数据，与 Web 的 `Pick<WebSearchResult, 'snippet'|'site_icon'|'site_name'>` 对齐。 */
+internal data class SourceMetadata(
+    val siteName: String? = null,
+    val snippet: String? = null,
+    val siteIcon: String? = null,
 )
 
 /**
- * 一次回复的渲染输入：[sources] 是全局来源表，[textBlocks] 是「块下标 → 已插好角标的 markdown」。
+ * 一次回复的渲染输入：[sources] 是全局来源表，[searchResults] 是其中来自搜索结果的那些
+ * （42 来源卡与「N 个网页」用），[textBlocks] 是「块下标 → 已插好角标的 markdown」。
  *
  * 中间不暴露 commonmark 的 Java 类型：解析发生在渲染时，这边只负责「正文写什么」。
  */
 data class RenderedReply(
     val sources: List<CitationSource>,
+    /** 搜索结果（去重、按出现顺序）；只有引用、没有搜索的回复这里是空的。 */
+    val searchResults: List<CitationSource> = emptyList(),
     val textBlocks: Map<Int, String>,
 )
 
@@ -53,16 +74,25 @@ object ReplyMarkdown {
         }
 
         val registry = SourceRegistry()
+        // 来源编号按搜索结果、打开的网页在回复里出现的顺序，与正文引用无关。
+        val searchOrder = LinkedHashSet<String>()
         for (block in reply.blocks) {
             if (block !is Block.ServerToolUse) continue
             when (val result = results[block.id]) {
                 is Block.SearchResult -> result.items.forEach { item ->
-                    if (item is SearchItem.Result) registry.add(item.url, item.title)
+                    if (item !is SearchItem.Result) return@forEach
+                    val source = registry.add(
+                        url = item.url,
+                        title = item.title,
+                        publishedAt = item.pageAge,
+                        metadata = SourceMetadata(item.siteName, item.snippet, item.siteIcon),
+                    ) ?: return@forEach
+                    searchOrder += source.url
                 }
                 is Block.FetchResult -> {
                     val page = result.content as? FetchContent.Page
                     if (block.kind == DEEP_SEARCH && page != null) {
-                        registry.add(page.url, page.title)
+                        registry.add(page.url, page.title, page.publishedAt)
                     }
                 }
                 else -> Unit
@@ -74,7 +104,11 @@ object ReplyMarkdown {
             if (block !is Block.Text || block.isTemplate) return@forEachIndexed
             textBlocks[index] = withCitations(block, registry)
         }
-        return RenderedReply(registry.list(), textBlocks)
+
+        // 元数据可能后到（先 url 后标题/摘要），所以最后按 URL 顺序从登记表里取最终形态，
+        // 而不是在遍历时保存当时的快照。
+        val searchResults = searchOrder.mapNotNull { registry.find(it) }
+        return RenderedReply(registry.list(), searchResults, textBlocks)
     }
 
     /**
@@ -99,7 +133,7 @@ object ReplyMarkdown {
  * 来源去重与编号，照搬 Web 的 `SourceRegistry`：
  *
  * - 非 http/https 的地址不进来（渲染层只放行网页链接）；
- * - 同一个 URL 只占一个号，后到的标题可以补全先到的 url 占位；
+ * - 同一个 URL 只占一个号，后到的标题/站点/日期/摘要可以补全先到的占位，已有一律不覆盖；
  * - 编号就是加入顺序。
  */
 internal class SourceRegistry {
@@ -107,25 +141,55 @@ internal class SourceRegistry {
     private val sources = ArrayList<CitationSource>()
     private val byUrl = HashMap<String, CitationSource>()
 
-    fun add(url: String, title: String?): CitationSource? {
+    fun add(
+        url: String,
+        title: String?,
+        publishedAt: String? = null,
+        metadata: SourceMetadata? = null,
+    ): CitationSource? {
         if (!isWebUrl(url)) {
             return null
         }
+        val domain = siteNameOf(url)
+        val siteName = metadata?.siteName?.trim()?.takeIf { it.isNotEmpty() } ?: domain
+        val snippet = metadata?.snippet?.trim()?.takeIf { it.isNotEmpty() }
+        val siteIcon = metadata?.siteIcon?.trim()?.takeIf { it.isNotEmpty() }
+
         val existing = byUrl[url]
         if (existing != null) {
-            // 同一网页可能先以不完整元数据到达；后来有标题时补上，已有一律不覆盖。
+            var updated = existing
             if (existing.title == existing.url && !title.isNullOrBlank()) {
-                val updated = existing.copy(title = title.trim())
+                updated = updated.copy(title = title.trim())
+            }
+            // 站点名先按域名兜底，真正的品牌名到了再补（「掘金」比「juejin.cn」好认）。
+            if (existing.siteName == domain && siteName != domain) {
+                updated = updated.copy(siteName = siteName)
+            }
+            if (existing.publishedAt == null && publishedAt != null) {
+                updated = updated.copy(publishedAt = publishedAt)
+            }
+            if (existing.snippet == null && snippet != null) {
+                updated = updated.copy(snippet = snippet)
+            }
+            if (existing.siteIcon == null && siteIcon != null) {
+                updated = updated.copy(siteIcon = siteIcon)
+            }
+            if (updated != existing) {
                 byUrl[url] = updated
                 sources[existing.index - 1] = updated
                 return updated
             }
             return existing
         }
+
         val source = CitationSource(
             index = sources.size + 1,
             url = url,
             title = title?.trim()?.takeIf { it.isNotEmpty() } ?: url,
+            siteName = siteName,
+            publishedAt = publishedAt,
+            snippet = snippet,
+            siteIcon = siteIcon,
         )
         sources += source
         byUrl[url] = source
@@ -133,6 +197,8 @@ internal class SourceRegistry {
     }
 
     fun list(): List<CitationSource> = sources.toList()
+
+    fun find(url: String): CitationSource? = byUrl[url]
 }
 
 /** 只接受 http/https 的网页地址，与 Web 的 `isWebUrl` 同判据（`new URL()` 能解析出协议）。 */
@@ -141,3 +207,8 @@ internal fun isWebUrl(value: String): Boolean = runCatching {
     val scheme = uri.scheme?.lowercase()
     (scheme == "http" || scheme == "https") && !uri.authority.isNullOrBlank()
 }.getOrDefault(false)
+
+/** 域名兜底：去掉 `www.`、转小写，与浏览器地址栏里看到的一致（照 Web 的 `getSiteName`）。 */
+internal fun siteNameOf(url: String): String = runCatching {
+    URI(url).host?.removePrefix("www.")?.lowercase().orEmpty()
+}.getOrDefault("")

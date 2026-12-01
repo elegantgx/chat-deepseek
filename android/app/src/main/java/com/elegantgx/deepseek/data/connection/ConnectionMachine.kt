@@ -240,10 +240,16 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         // 以前这条边只在 11 上，抽屉里的「新建对话」（表外控件）按了只清 store、不换屏。
         UiEvent.NewChat -> state.swap(Route.ChatWelcome(state.requireServer))
         UiEvent.HoldToTalk -> state.push(Route.ChatHold(state.requireServer))
-        UiEvent.LongPressMessage -> state.push(Route.ChatMenu(state.requireServer))
-        UiEvent.SelectText -> state.push(Route.ChatSelect(state.requireServer))
-        UiEvent.OpenSourceCard -> state.push(Route.SourceCard(state.requireServer))
-        UiEvent.OpenBrowse -> state.push(Route.ChatBrowse(state.requireServer))
+        // 这四条边都带着「哪条消息」：菜单/选中/来源卡/站内浏览都是 37 上的一次点击，
+        // 目标由事件带进来、由路由记住，界面层不再另存一份选择。
+        is UiEvent.LongPressMessage ->
+            state.push(Route.ChatMenu(state.requireServer, event.messageId))
+        is UiEvent.SelectText ->
+            state.push(Route.ChatSelect(state.requireServer, event.messageId))
+        is UiEvent.OpenSourceCard ->
+            state.push(Route.SourceCard(state.requireServer, event.messageId))
+        is UiEvent.OpenBrowse ->
+            state.push(Route.ChatBrowse(state.requireServer, event.url, event.title))
         UiEvent.AuthExpired -> state.push(loginRoute(state.requireServer))
         UiEvent.RequestFailed -> state.requestFailed()
         else -> state
@@ -251,6 +257,9 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
 
     is Route.ChatDrawer -> when (event) {
         UiEvent.OpenSession -> state.swap(Route.ChatMain(state.requireServer))
+        // 抽屉里删掉**当前会话**之后回空态（会话操作，12 行上的「⋯」）。复用 NewChat
+        // 而不新增事件：结果与「新建对话」完全一样（清掉活动会话、落 11），多一个事件只会多一处要维护。
+        UiEvent.NewChat -> state.swap(Route.ChatWelcome(state.requireServer))
         UiEvent.OpenSettings -> state.push(Route.Settings(state.requireServer))
         UiEvent.CloseDrawer, UiEvent.Back -> state.back()
         else -> state
@@ -483,7 +492,10 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     }
 
     is Route.ChatMenu -> when (event) {
-        UiEvent.CopyText, UiEvent.SelectText, UiEvent.Regenerate, UiEvent.Speak -> state.pop()
+        // 菜单里的「选择文本」是进 39，不是回 37：用 swap 替换掉 38，这样 39 的返回
+        // 直接落回 37（出口表里 38/39 的终点都是 37），栈里不会留一张已经过期的浮卡。
+        is UiEvent.SelectText -> state.swap(Route.ChatSelect(route.server, route.messageId))
+        UiEvent.CopyText, UiEvent.Regenerate, UiEvent.Speak -> state.pop()
         UiEvent.Back -> state.back()
         else -> state
     }
@@ -497,6 +509,9 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     is Route.ChatHold -> when (event) {
         UiEvent.ReleaseSend -> state.pop()
         UiEvent.SlideToCancel -> state.swap(Route.ChatHoldCancel(state.requireServer))
+        // 退到后台时取消录音没有「上滑」这个动作（见 ChatScreen 的 ON_STOP）；
+        // 允许直接在录音中落回聊天，否则路由会卡在 40 的浮层上。
+        UiEvent.ReleaseCancel -> state.pop()
         else -> state
     }
 
@@ -507,7 +522,9 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     }
 
     is Route.SourceCard -> when (event) {
-        UiEvent.OpenBrowse -> state.push(Route.ChatBrowse(state.requireServer))
+        // 点某一条来源就在 App 里打开它（42 → 43）；地址与标题由被点的那一条带上来。
+        is UiEvent.OpenBrowse ->
+            state.push(Route.ChatBrowse(route.server, event.url, event.title))
         UiEvent.Back -> state.back()
         else -> state
     }

@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -72,6 +74,10 @@ internal fun ChatMessageList(
     onRegenerate: (String) -> Unit,
     onContinue: (String) -> Unit,
     onSelectVersion: (String) -> Unit,
+    /** 长按某条消息：打开 38 长按菜单。 */
+    onLongPress: (String) -> Unit,
+    /** 打开某条回复的 42 来源卡。 */
+    onOpenSources: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = remember(sessionId) { LazyListState() }
@@ -104,7 +110,10 @@ internal fun ChatMessageList(
     ) {
         items(rows, key = { it.id }) { message ->
             when (message) {
-                is Message.User -> UserMessageRow(message)
+                is Message.User -> UserMessageRow(
+                    message = message,
+                    onLongPress = onLongPress,
+                )
                 is Message.Assistant -> AssistantMessageRow(
                     message = message,
                     versions = versions[message.id],
@@ -115,6 +124,8 @@ internal fun ChatMessageList(
                         expanded[message.id] =
                             !(expanded[message.id] ?: thinkingExpandedByDefault(message))
                     },
+                    onLongPress = onLongPress,
+                    onOpenSources = onOpenSources,
                     onCopy = onCopy,
                     onSpeak = onSpeak,
                     onRegenerate = onRegenerate,
@@ -135,9 +146,15 @@ internal fun ChatMessageList(
  * 附件缩略图还要下载与解码，属于功能之外的开销，视觉阶段再决定画不画。
  */
 @Composable
-private fun UserMessageRow(message: Message.User) {
+private fun UserMessageRow(message: Message.User, onLongPress: (String) -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            // 长按打开 38 菜单：用 pointerInput 而不是给整行加 clickable，
+            // 免得用户消息也长出点击涟漪——这里只有「长按」一个手势。
+            .pointerInput(message.id) {
+                detectTapGestures(onLongPress = { onLongPress(message.id) })
+            },
         horizontalAlignment = Alignment.End,
     ) {
         if (message.content.isNotBlank()) {
@@ -165,6 +182,8 @@ private fun AssistantMessageRow(
     speaking: Boolean,
     expanded: Boolean,
     onToggleThinking: () -> Unit,
+    onLongPress: (String) -> Unit,
+    onOpenSources: (String) -> Unit,
     onCopy: (String) -> Unit,
     onSpeak: (Message.Assistant) -> Unit,
     onRegenerate: (String) -> Unit,
@@ -189,7 +208,11 @@ private fun AssistantMessageRow(
     val streaming = message.isStreaming
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(message.id) {
+                detectTapGestures(onLongPress = { onLongPress(message.id) })
+            },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (thinkingBlocks(message).isNotEmpty()) {
@@ -215,6 +238,8 @@ private fun AssistantMessageRow(
             Text(text = "已停止生成")
         }
         if (!streaming && !message.isPending) {
+            // 来源条在正文下面、操作行上面（稿子里就是这一层）：点开才是 42 来源卡。
+            SourceBar(message = message, onOpenSources = onOpenSources)
             ReplyActions(
                 message = message,
                 text = answerText,
@@ -228,6 +253,26 @@ private fun AssistantMessageRow(
             )
             BranchSwitcher(versions = versions, busy = busy, onSelectVersion = onSelectVersion)
         }
+    }
+}
+
+/**
+ * 37 的来源条：`N 个网页`，点开 42 来源卡。
+ *
+ * 只在定稿后出现：流式中来源还在增加，数出来的「N 个网页」每一拍都会变；角标本身
+ * 流式中也不插（尾巴是纯文本），所以这一行等到定稿再给，和角标同一时刻出现。
+ */
+@Composable
+private fun SourceBar(message: Message.Assistant, onOpenSources: (String) -> Unit) {
+    if (message.isStreaming || message.isPending) {
+        return
+    }
+    val count = remember(message.raw) { ReplyMarkdown.prepare(message).searchResults.size }
+    if (count == 0) {
+        return
+    }
+    TextButton(onClick = { onOpenSources(message.id) }) {
+        Text(text = "$count 个网页")
     }
 }
 
@@ -255,7 +300,21 @@ private fun ThinkingArea(
             }
         }
         if (expanded) {
-            Text(text = thinkingText(reply))
+            // 按原始块顺序显示：思考 → 搜索 → 思考。只把思考正文拼起来的话，中间的搜索步骤
+            // 整段消失，边想边搜看起来就像思考断成了两截（2026-12-01 真机发现的缺口）。
+            val steps = remember(reply.raw) { replySteps(reply) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                steps.forEach { step ->
+                    when (step) {
+                        is ReplyStep.Thinking -> Text(text = step.text)
+                        is ReplyStep.Tool -> Text(
+                            text = step.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 }

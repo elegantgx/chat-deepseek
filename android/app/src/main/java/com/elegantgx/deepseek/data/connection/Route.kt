@@ -165,11 +165,16 @@ sealed interface Route {
     /** 36 语言单选弹窗。 */
     data class LanguageDialog(override val server: Server) : Route
 
-    /** 38 长按菜单。 */
-    data class ChatMenu(override val server: Server) : Route
+    /**
+     * 38 长按菜单：盖在 37 上的一层，所以要记住「按住的是哪条消息」。
+     *
+     * 载荷放路由而不是 `UiState`：它和屏是一一对应的，换屏之后还留着上一条的选择
+     * 就是「菜单已经关了、点按钮却改了另一条消息」的来源。
+     */
+    data class ChatMenu(override val server: Server, val messageId: String) : Route
 
-    /** 39 文本选中态。 */
-    data class ChatSelect(override val server: Server) : Route
+    /** 39 文本选中态：整条消息进选中态，所以只带消息 id（局部选区 v1 不做）。 */
+    data class ChatSelect(override val server: Server, val messageId: String) : Route
 
     /** 40 按住说话。 */
     data class ChatHold(override val server: Server) : Route
@@ -177,11 +182,16 @@ sealed interface Route {
     /** 41 上滑取消。 */
     data class ChatHoldCancel(override val server: Server) : Route
 
-    /** 42 来源卡。 */
-    data class SourceCard(override val server: Server) : Route
+    /** 42 来源卡：底部抽屉，记住是哪条回复的来源表。 */
+    data class SourceCard(override val server: Server, val messageId: String) : Route
 
-    /** 43 站内浏览。 */
-    data class ChatBrowse(override val server: Server) : Route
+    /**
+     * 43 站内浏览：地址与标题都是这一屏的构造参数。
+     *
+     * 不靠「再去会话里找一遍」拿地址——WebView 只认 URL，标题只是顶栏文案，
+     * 两者在打开的那一下就已经确定；这样从 42 点进来也不会因为来源表刷新而换页。
+     */
+    data class ChatBrowse(override val server: Server, val url: String, val title: String) : Route
 
     /** 47 退出登录确认弹窗。 */
     data class LogoutConfirm(override val server: Server) : Route

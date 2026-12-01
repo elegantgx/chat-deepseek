@@ -80,6 +80,9 @@ sealed class Block(open val raw: JsonElement) {
 
         val kind: String get() = raw.string("kind").orEmpty()
 
+        /** 工具动作：`search` / `open_page` / `read_link` / `find`，由服务端在 `input` 里给。 */
+        val action: String? get() = input?.string("action")
+
         val useUrl: String? get() = input?.string("url")
 
         val query: String? get() = input?.string("query")

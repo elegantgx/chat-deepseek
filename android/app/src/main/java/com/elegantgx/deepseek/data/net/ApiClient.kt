@@ -278,6 +278,29 @@ class ApiClient(
     }
 
     /**
+     * 语音识别：`POST /api/v1/speech/asr`，multipart 上传一段 WAV（单声道 16-bit PCM），
+     * 一次返回全文（`{"text":"…"}`）。服务端用保存的 API Key 代理 DeepSeek，限 120 秒 / 8 MiB。
+     *
+     * 走 [send] 的同一个汇合点（它接受现成 RequestBody，附件上传正是 multipart），
+     * 所以 CSRF、403 重取与错误归一都自动复用；响应里没有 `text` 字段按协议错误抛出，
+     * 不把空串当识别结果——否则界面会以为「听到了但没说话」。
+     */
+    suspend fun transcribe(audio: ByteArray): String {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart(
+                "file",
+                "recording.wav",
+                audio.toRequestBody("audio/wav".toMediaType()),
+            )
+            .build()
+        val response = send("POST", "/api/v1/speech/asr", body)
+        val text = response["text"]?.jsonPrimitive?.contentOrNull
+            ?: throw ApiException(status = 200, code = "protocol", message = "响应里没有 text")
+        return text.trim()
+    }
+
+    /**
      * 朗读：`POST /api/v1/speech/tts` 回的是**裸 PCM 字节流**（24 kHz、单声道、16-bit 小端），
      * 边合成边下发；与 [downloadFile] 一样不能走 [send]，否则会拿音频去反序列化 JSON。
      *

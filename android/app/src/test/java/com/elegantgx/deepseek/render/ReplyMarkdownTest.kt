@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -39,11 +40,11 @@ class ReplyMarkdownTest {
 
         assertEquals(
             listOf(
-                CitationSource(1, "https://a.example/x", "A"),
-                CitationSource(2, "https://b.example/y", "B"),
-                CitationSource(3, "https://c.example/z", "https://c.example/z"),
+                Triple(1, "https://a.example/x", "A"),
+                Triple(2, "https://b.example/y", "B"),
+                Triple(3, "https://c.example/z", "https://c.example/z"),
             ),
-            rendered.sources,
+            rendered.sources.map { Triple(it.index, it.url, it.title) },
         )
         assertEquals("答案。[citation:1][citation:3] \n", rendered.textBlocks[2])
     }
@@ -85,9 +86,112 @@ class ReplyMarkdownTest {
         )
 
         assertEquals(
-            listOf(CitationSource(1, "https://f.example/page", "F")),
-            ReplyMarkdown.prepare(reply).sources,
+            listOf(Triple(1, "https://f.example/page", "F")),
+            ReplyMarkdown.prepare(reply).sources.map { Triple(it.index, it.url, it.title) },
         )
+    }
+
+    @Test
+    fun `搜索结果带站点日期与摘要，进来源表也进来源卡`() {
+        val reply = Message.assistant(
+            id = "r6",
+            createdAt = 0,
+            blocks = listOf(
+                serverToolUse("t1", "search", query = "重组"),
+                searchResultWithMeta(
+                    "t1",
+                    url = "https://juejin.cn/post/1",
+                    title = "重组优化",
+                    siteName = "掘金",
+                    pageAge = "2026-07-18T00:00:00Z",
+                    snippet = "把行内读取收窄到单个字段。",
+                ),
+                Block.text("答案"),
+            ),
+        )
+
+        val rendered = ReplyMarkdown.prepare(reply)
+
+        val source = rendered.searchResults.single()
+        assertEquals(1, source.index)
+        assertEquals("掘金", source.siteName)
+        assertEquals("2026-07-18T00:00:00Z", source.publishedAt)
+        assertEquals("把行内读取收窄到单个字段。", source.snippet)
+        // 没有搜索结果以外的来源时，两张表是同一份。
+        assertEquals(rendered.sources, rendered.searchResults)
+    }
+
+    @Test
+    fun `站点名缺省时用域名兜底并去掉 www`() {
+        val reply = Message.assistant(
+            id = "r7",
+            createdAt = 0,
+            blocks = listOf(
+                serverToolUse("t1", "search"),
+                searchResult("t1", "https://www.example.com/a" to "A"),
+            ),
+        )
+
+        val source = ReplyMarkdown.prepare(reply).searchResults.single()
+        assertEquals("example.com", source.siteName)
+        assertNull(source.publishedAt)
+        assertNull(source.snippet)
+    }
+
+    @Test
+    fun `来源卡只收搜索结果的网页，deep_search 读过的网页只进引用表`() {
+        val reply = Message.assistant(
+            id = "r8",
+            createdAt = 0,
+            blocks = listOf(
+                serverToolUse("t1", "search"),
+                searchResult("t1", "https://a.example/x" to "A"),
+                serverToolUse("t2", "deep_search"),
+                fetchResult("t2", "https://f.example/page", "F"),
+                Block.text("答案"),
+            ),
+        )
+
+        val rendered = ReplyMarkdown.prepare(reply)
+
+        assertEquals(
+            listOf("https://a.example/x", "https://f.example/page"),
+            rendered.sources.map { it.url },
+        )
+        assertEquals(listOf("https://a.example/x"), rendered.searchResults.map { it.url })
+    }
+
+    @Test
+    fun `先到的引用占位后到的搜索元数据会补全`() {
+        val reply = Message.assistant(
+            id = "r9",
+            createdAt = 0,
+            blocks = listOf(
+                // 引用先出现：这时只有 url 和标题，站点/日期/摘要都还没有。
+                Block.text(
+                    text = "答案",
+                    citations = listOf(Citation.of("https://a.example/x", "A", "答案")),
+                ),
+                serverToolUse("t1", "search"),
+                searchResultWithMeta(
+                    "t1",
+                    url = "https://a.example/x",
+                    title = "A",
+                    siteName = "A 站",
+                    pageAge = "2026-01-02T00:00:00Z",
+                    snippet = "摘要",
+                ),
+            ),
+        )
+
+        val rendered = ReplyMarkdown.prepare(reply)
+
+        // 引用表与来源卡指向同一条，编号不变，晚到的元数据补上。
+        val source = rendered.searchResults.single()
+        assertEquals(1, source.index)
+        assertEquals("A 站", source.siteName)
+        assertEquals("摘要", source.snippet)
+        assertEquals(rendered.sources, rendered.searchResults)
     }
 
     @Test
@@ -126,7 +230,7 @@ class ReplyMarkdownTest {
         assertEquals("正文", rendered.textBlocks[0])
     }
 
-    private fun serverToolUse(id: String, kind: String): Block = Block.from(
+    private fun serverToolUse(id: String, kind: String, query: String = "q"): Block = Block.from(
         buildJsonObject {
             put("type", "server_tool_use")
             put("id", id)
@@ -136,8 +240,38 @@ class ReplyMarkdownTest {
                 "input",
                 buildJsonObject {
                     put("action", "search")
-                    put("queries", JsonArray(listOf(JsonPrimitive("q"))))
+                    put("queries", JsonArray(listOf(JsonPrimitive(query))))
                 },
+            )
+        },
+    )
+
+    /** 带站点/日期/摘要的搜索结果：42 来源卡要显示的元数据都在这里。 */
+    private fun searchResultWithMeta(
+        toolUseId: String,
+        url: String,
+        title: String,
+        siteName: String? = null,
+        pageAge: String? = null,
+        snippet: String? = null,
+    ): Block = Block.from(
+        buildJsonObject {
+            put("type", "web_search_tool_result")
+            put("tool_use_id", toolUseId)
+            put(
+                "content",
+                JsonArray(
+                    listOf(
+                        buildJsonObject {
+                            put("type", "web_search_result")
+                            put("url", url)
+                            put("title", title)
+                            if (siteName != null) put("site_name", siteName)
+                            if (pageAge != null) put("page_age", pageAge)
+                            if (snippet != null) put("snippet", snippet)
+                        },
+                    ),
+                ),
             )
         },
     )

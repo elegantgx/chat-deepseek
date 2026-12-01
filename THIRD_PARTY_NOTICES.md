@@ -9,6 +9,15 @@
 - Simple Icons 以 [CC0-1.0](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md) 发布。
 - DeepSeek 名称和鲸鱼标志是 DeepSeek 的商标/品牌资产；本项目仅用其标识与 DeepSeek 服务的兼容性，与 DeepSeek 官方无隶属关系。
 
+## Lucide 图标
+
+Android 客户端输入卡「添加附件」的 circle-plus 图标来自 [Lucide](https://lucide.dev/icons/)：
+24×24 视口、2px 描边的原始 SVG 被原样转成 `android/app/src/main/res/drawable/ic_add_circle.xml`，
+并在 `docs/android/mockups/screens/chat-*.html` 里以内联 `i-add-circle` 符号复用。
+
+- Lucide 以 [ISC](https://github.com/lucide-icons/lucide/blob/main/LICENSE) 发布，版权归 Lucide Contributors。
+- 只取了 shape 路径，未引入它的图标包或字体。
+
 ## Electron / Chromium
 
 桌面端安装包分发 Electron 运行时与 Chromium；包内已随附 `LICENSE.electron.txt` 与 `LICENSES.chromium.html`，本节只做汇总，完整文本以包内文件为准。

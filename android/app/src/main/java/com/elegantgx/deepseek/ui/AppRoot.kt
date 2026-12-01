@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +29,7 @@ import com.elegantgx.deepseek.ui.screens.HealthzOkScreen
 import com.elegantgx.deepseek.ui.screens.HealthzScreen
 import com.elegantgx.deepseek.ui.screens.LanguageDialogScreen
 import com.elegantgx.deepseek.ui.screens.LaunchScreen
+import com.elegantgx.deepseek.ui.screens.LicenseScreen
 import com.elegantgx.deepseek.ui.screens.LocalLoginScreen
 import com.elegantgx.deepseek.ui.screens.LogoutDialog
 import com.elegantgx.deepseek.ui.screens.PickerScreen
@@ -46,7 +48,7 @@ import com.elegantgx.deepseek.ui.screens.ServerReadyScreen
 import com.elegantgx.deepseek.ui.screens.ServerStoppedScreen
 import com.elegantgx.deepseek.ui.screens.ServerUninitScreen
 import com.elegantgx.deepseek.ui.screens.SettingsScreen
-import com.elegantgx.deepseek.ui.screens.TodoScreen
+import com.elegantgx.deepseek.ui.screens.chat.BrowseScreen
 import com.elegantgx.deepseek.ui.screens.chat.ChatScreen
 
 /**
@@ -73,7 +75,12 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
     // 冷启动：Activity 重建会再走一次，controller 自己保证只做一次。
     LaunchedEffect(controller) { controller.boot() }
 
-    when (ui.route) {
+    // 系统返回键就是出口表里那条全局的 `Back` 边：有来路弹一层，栈空回 01。
+    // 01 自己不再拦，交给系统退出 App。浮层（38/39/42 的 Dialog/Sheet）有各自的
+    // dismiss 回调，会先消费掉返回键，走不到这里。
+    BackHandler(enabled = ui.route != Route.Launch) { send(UiEvent.Back) }
+
+    when (val route = ui.route) {
         // ---------- 01 / 02 ----------
         Route.Launch -> LaunchScreen(ui, send)
         is Route.Picker -> PickerScreen(ui, info, send)
@@ -98,23 +105,20 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
         is Route.RemoteOffline -> RemoteOfflineScreen(ui, send)
         is Route.RemoteFailed -> RemoteFailedScreen(ui, send)
 
-        // ---------- 11 / 12 / 13 / 37 ----------
+        // ---------- 11 / 12 / 13 / 37–42 ----------
         // 11 与 37 是同一屏的两种数据状态（空态 / 有消息），所以共用一个 Composable，
         // 靠 store.activeId 分叉；第一条消息发出去后由状态机把 11 换成 37。
-        is Route.ChatWelcome, is Route.ChatMain -> ChatScreen(
-            runtime = runtime,
-            onOpenDrawer = { send(UiEvent.OpenDrawer) },
-            onNewChat = {
-                // 空态与有消息的聊天都要回到「没有活动会话」，再让状态机换到 11。
-                runtime.store.value?.newChat()
-                send(UiEvent.NewChat)
-            },
-            onMessageSent = { send(UiEvent.MessageSent) },
-        )
+        // 38/39/42 是盖在 37 上的浮层（浮卡 / 选中态 / 来源抽屉）；40/41 的录音浮层也一样。
+        // 40/41 必须和 37 共用同一个 Composable：换屏会换组合，按住中的手势会被销毁，
+        // 松手事件就收不到了（手势挂在输入卡里，浮层只是它的另一种画法）。
+        is Route.ChatWelcome, is Route.ChatMain, is Route.ChatMenu, is Route.ChatSelect,
+        is Route.SourceCard, is Route.ChatHold, is Route.ChatHoldCancel,
+        -> ChatScreen(runtime = runtime, ui = ui, onEvent = send)
         is Route.ChatDrawer -> DrawerScreen(
             ui = ui,
             chat = chat,
             info = info,
+            runtime = runtime,
             onEvent = send,
             onOpenSession = { id -> runtime.store.value?.selectSession(id) },
         )
@@ -144,9 +148,15 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
         is Route.AppearanceDialog -> AppearanceDialogScreen(ui, info, runtime, send)
         is Route.LanguageDialog -> LanguageDialogScreen(ui, info, runtime, send)
 
-        // ---------- 38–43、许可：还没接的 ----------
-        is Route.License, is Route.ChatMenu, is Route.ChatSelect, is Route.ChatHold,
-        is Route.ChatHoldCancel, is Route.SourceCard, is Route.ChatBrowse,
-        -> TodoScreen(ui.route, ui, send)
+        // ---------- 43 站内浏览 ----------
+        // 43 是整页（WebView + App 顶栏），不盖在聊天上：地址与标题由路由带着。
+        is Route.ChatBrowse -> BrowseScreen(
+            url = route.url,
+            title = route.title,
+            onClose = { send(UiEvent.CloseBrowse) },
+        )
+
+        // ---------- 许可 ----------
+        is Route.License -> LicenseScreen(ui, send)
     }
 }

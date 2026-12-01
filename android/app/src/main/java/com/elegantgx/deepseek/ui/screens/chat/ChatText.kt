@@ -1,7 +1,9 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
 import com.elegantgx.deepseek.data.model.Block
+import com.elegantgx.deepseek.data.model.FetchContent
 import com.elegantgx.deepseek.data.model.Message
+import com.elegantgx.deepseek.data.model.SearchItem
 import com.elegantgx.deepseek.data.model.Versions
 import kotlin.math.roundToInt
 
@@ -38,10 +40,6 @@ internal fun streamRenderIntervalMs(textLength: Int): Long = when {
 
 internal fun thinkingBlocks(reply: Message.Assistant): List<Block.Thinking> =
     reply.blocks.filterIsInstance<Block.Thinking>()
-
-/** 所有思考块的正文拼在一起；渲染把多段思考当一个区域画。 */
-internal fun thinkingText(reply: Message.Assistant): String =
-    thinkingBlocks(reply).joinToString("") { it.thinking }
 
 /**
  * 思考总秒数，照 Web 的 `getTotalThinkingSeconds`：
@@ -116,6 +114,118 @@ internal fun branchLabel(versions: Versions?): String? {
     }
     return "${versions.index + 1} / ${versions.ids.size}"
 }
+
+/** 38 长按菜单里的动作。 */
+internal enum class MessageAction(val label: String) {
+    COPY("复制"),
+    SELECT_TEXT("选择文本"),
+    REGENERATE("重新生成"),
+    SPEAK("朗读"),
+}
+
+/**
+ * 这一条消息能做什么。判据与 37 的操作行同源，菜单里不摆按下去没反应的项：
+ *
+ * - 有可读正文才有复制/选择文本/朗读；
+ * - 只有**定稿**的助手回复才能重新生成（流式中按下去会和正在跑的生成打架）；
+ * - 用户消息没有重新生成/朗读，服务端也没有这个语义。
+ */
+internal fun messageActions(message: Message): List<MessageAction> = when (message) {
+    is Message.User ->
+        if (message.content.isNotBlank()) listOf(MessageAction.COPY, MessageAction.SELECT_TEXT) else emptyList()
+    is Message.Assistant -> buildList {
+        if (hasAnswerText(message)) {
+            add(MessageAction.COPY)
+            add(MessageAction.SELECT_TEXT)
+            add(MessageAction.SPEAK)
+        }
+        if (!message.isStreaming && !message.isPending) {
+            add(MessageAction.REGENERATE)
+        }
+    }
+    is Message.Other -> emptyList()
+}
+
+/** 来源卡上的日期：RFC 3339 只取日期部分，别的格式（爬虫抓到的原始日期）原样显示。 */
+internal fun sourceDateLabel(publishedAt: String?): String? {
+    val value = publishedAt?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (value.length >= 10 && value[4] == '-' && value[7] == '-') value.substring(0, 10) else value
+}
+
+/**
+ * 思考区展开后的逐段内容：思考和工具调用**按原始块顺序**排。
+ *
+ * 以前只把思考正文拼成一整段，中间的搜索/打开步骤整段丢掉，读起来像思考断成了两截
+ * （边想边搜时服务端会下发「思考 → 搜索 → 思考」）。这里只求「能看出这一步做了什么」，
+ * 图标与连线属于 3a-2 的视觉——这些中间态还没有稿。
+ */
+internal sealed interface ReplyStep {
+    /** 一段思考正文；相邻思考块合并成一段（照 Web 的 `mergedThinking`）。 */
+    data class Thinking(val text: String) : ReplyStep
+
+    /** 一次工具调用，[label] 是给用户看的一行中文。 */
+    data class Tool(val label: String) : ReplyStep
+}
+
+/** 把回复拆成 [ReplyStep] 列表；没有思考也没有工具调用时返回空列表（整块折叠区都不画）。 */
+internal fun replySteps(reply: Message.Assistant): List<ReplyStep> {
+    // 结果块里只有 tool_use_id；打开的网页标题要靠它反查。
+    val results = HashMap<String, Block>()
+    for (block in reply.blocks) {
+        when (block) {
+            is Block.SearchResult -> results[block.toolUseId] = block
+            is Block.FetchResult -> results[block.toolUseId] = block
+            else -> Unit
+        }
+    }
+
+    val steps = ArrayList<ReplyStep>()
+    for (block in reply.blocks) {
+        when (block) {
+            is Block.Thinking -> {
+                if (block.thinking.isEmpty()) continue
+                val last = steps.lastOrNull()
+                if (last is ReplyStep.Thinking) {
+                    steps[steps.lastIndex] = ReplyStep.Thinking(last.text + block.thinking)
+                } else {
+                    steps += ReplyStep.Thinking(block.thinking)
+                }
+            }
+            is Block.ServerToolUse -> toolLabel(block, results[block.id])?.let { steps += it }
+            else -> Unit
+        }
+    }
+    return steps
+}
+
+/** 工具调用的一行中文：动作 + 最有用的一条信息（查询词 / 网页标题）。 */
+private fun toolLabel(use: Block.ServerToolUse, result: Block?): ReplyStep.Tool? {
+    val fetched = (result as? Block.FetchResult)?.content as? FetchContent.Page
+    return when (use.action) {
+        "search" -> {
+            val queries = use.queries.ifEmpty { listOfNotNull(use.query) }
+            val head = if (queries.isEmpty()) "搜索" else "搜索：" + queries.joinToString("、")
+            val found = (result as? Block.SearchResult)
+                ?.items
+                ?.count { it is SearchItem.Result }
+                ?: 0
+            ReplyStep.Tool(if (found > 0) "$head（$found 个网页）" else head)
+        }
+        "open_page" -> ReplyStep.Tool("打开：" + pageLabel(use, fetched))
+        "read_link" -> ReplyStep.Tool("阅读：" + pageLabel(use, fetched))
+        "find" -> use.pattern?.takeIf { it.isNotBlank() }?.let { ReplyStep.Tool("页内查找：$it") }
+        // 认不出的动作：有 URL 就按「打开网页」说，什么都没给就不占一行。
+        else -> pageLabel(use, fetched).let { label ->
+            if (use.useUrl == null && fetched == null) null else ReplyStep.Tool("打开：$label")
+        }
+    }
+}
+
+private fun pageLabel(use: Block.ServerToolUse, page: FetchContent.Page?): String =
+    page?.title?.takeIf { it.isNotBlank() }
+        ?: page?.url?.takeIf { it.isNotBlank() }
+        ?: use.useUrl
+        ?: "网页"
 
 /**
  * 一条回复里会变化的内容长度，供消息列表判断「要不要跟随滚动」。

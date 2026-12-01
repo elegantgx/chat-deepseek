@@ -160,6 +160,52 @@ class ApiClientTest {
         assertEquals("正文为空", error.message)
     }
 
+    @Test(timeout = 15_000)
+    fun `语音识别走 multipart 上传 WAV 并取回文字`() {
+        server.enqueue(meResponse("csrf-5"))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"text":" 你好呀 "}"""),
+        )
+
+        val text = runBlocking { client().transcribe(byteArrayOf(1, 2, 3, 4)) }
+
+        // 服务端可能带首尾空白；界面直接用它拼草稿，所以在这里 trim 干净。
+        assertEquals("你好呀", text)
+        assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "写请求前必须先取 CSRF")
+        val request = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/speech/asr", request.path)
+        assertEquals("csrf-5", request.getHeader("X-CSRF-Token"))
+        assertTrue(
+            request.getHeader("Content-Type")!!.startsWith("multipart/form-data"),
+            "必须是 multipart，服务端按文件收",
+        )
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("name=\"file\""), "字段名必须是 file")
+        assertTrue(body.contains("recording.wav"), "文件名给个 .wav，服务端据此认格式")
+        assertTrue(body.contains("audio/wav"))
+    }
+
+    @Test(timeout = 15_000)
+    fun `语音识别响应缺 text 按协议错误抛出`() {
+        server.enqueue(meResponse("csrf-6"))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"ok":true}"""),
+        )
+
+        val error = runCatching { runBlocking { client().transcribe(byteArrayOf(1, 2)) } }
+            .exceptionOrNull()
+
+        assertTrue(error is ApiException)
+        assertEquals("protocol", (error as ApiException).code)
+    }
+
     private fun client(): ApiClient = ApiClient(
         target = ServerTarget.Remote(server.url("/").toString().trimEnd('/')),
         http = OkHttpClient(),

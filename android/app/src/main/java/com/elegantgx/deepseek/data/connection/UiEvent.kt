@@ -145,8 +145,17 @@ sealed interface UiEvent {
     data object Reconnect : UiEvent
 
     // ---------- 聊天 ----------
-    data object LongPressMessage : UiEvent
-    data object SelectText : UiEvent
+
+    /**
+     * 长按了哪条消息。载荷与 `Route.ChatMenu` 的构造参数是同一个值：
+     * 事件只负责「说要打开」，状态机把它钉进路由，之后所有动作都从路由读目标，
+     * 不再在事件里重复带一遍。
+     */
+    data class LongPressMessage(val messageId: String) : UiEvent
+
+    /** 进入 39：整条消息进选中态。 */
+    data class SelectText(val messageId: String) : UiEvent
+
     data object CopyText : UiEvent
     data object SelectAll : UiEvent
     data object Regenerate : UiEvent
@@ -156,8 +165,13 @@ sealed interface UiEvent {
     data object ReleaseSend : UiEvent
     data object ReleaseCancel : UiEvent
     data object SlideBack : UiEvent
-    data object OpenSourceCard : UiEvent
-    data object OpenBrowse : UiEvent
+
+    /** 打开某条回复的 42 来源卡。 */
+    data class OpenSourceCard(val messageId: String) : UiEvent
+
+    /** 在 App 内打开一个网页（42 → 43）：地址与标题在打开的这一刻就定下来。 */
+    data class OpenBrowse(val url: String, val title: String) : UiEvent
+
     data object CloseBrowse : UiEvent
     data object MessageSent : UiEvent
 

@@ -230,6 +230,8 @@ class ConnectionMachineTest {
 
         s = UiState(route = Route.ChatDrawer(Server.Local), stack = listOf(Route.ChatWelcome(Server.Local)))
         edge(s, UiEvent.OpenSession, Route.ChatMain(Server.Local))
+        // 抽屉里删掉当前会话后回空态：路由必须一起换，否则会停在 37 却没有活动会话。
+        edge(s, UiEvent.NewChat, Route.ChatWelcome(Server.Local))
         edge(s, UiEvent.OpenSettings, Route.Settings(Server.Local))
         edge(s, UiEvent.CloseDrawer, Route.ChatWelcome(Server.Local))
         edge(s, UiEvent.Back, Route.ChatWelcome(Server.Local))
@@ -256,11 +258,18 @@ class ConnectionMachineTest {
         s = UiState(route = Route.ChatMain(Server.Local), stack = emptyList())
         // 37 顶栏的「开启新对话」：回空态，和 11 上的同名动作一致。
         edge(s, UiEvent.NewChat, Route.ChatWelcome(Server.Local))
-        edge(s, UiEvent.LongPressMessage, Route.ChatMenu(Server.Local))
-        edge(s, UiEvent.SelectText, Route.ChatSelect(Server.Local))
+        edge(s, UiEvent.LongPressMessage(MSG), Route.ChatMenu(Server.Local, MSG)) {
+            // 菜单认的是「哪条消息」：载荷跟着路由走，界面层不再另存一份选择。
+            assertEquals(Route.ChatMenu(Server.Local, MSG), it.route)
+        }
+        edge(s, UiEvent.SelectText(MSG), Route.ChatSelect(Server.Local, MSG))
         edge(s, UiEvent.HoldToTalk, Route.ChatHold(Server.Local))
-        edge(s, UiEvent.OpenSourceCard, Route.SourceCard(Server.Local))
-        edge(s, UiEvent.OpenBrowse, Route.ChatBrowse(Server.Local))
+        edge(s, UiEvent.OpenSourceCard(MSG), Route.SourceCard(Server.Local, MSG)) {
+            assertEquals(Route.SourceCard(Server.Local, MSG), it.route)
+        }
+        edge(s, UiEvent.OpenBrowse(PAGE_URL, PAGE_TITLE), Route.ChatBrowse(Server.Local, PAGE_URL, PAGE_TITLE)) {
+            assertEquals(Route.ChatBrowse(Server.Local, PAGE_URL, PAGE_TITLE), it.route)
+        }
         edge(s, UiEvent.OpenDrawer, Route.ChatDrawer(Server.Local))
         edge(s, UiEvent.AuthExpired, Route.LocalLogin)
         edge(
@@ -270,14 +279,18 @@ class ConnectionMachineTest {
         )
         edge(s, UiEvent.RequestFailed, Route.ChatMain(Server.Local)) { assertNotNull(it.error) }
 
-        s = UiState(route = Route.ChatMenu(Server.Local), stack = listOf(Route.ChatMain(Server.Local)))
+        s = UiState(route = Route.ChatMenu(Server.Local, MSG), stack = listOf(Route.ChatMain(Server.Local)))
         edge(s, UiEvent.CopyText, Route.ChatMain(Server.Local))
-        edge(s, UiEvent.SelectText, Route.ChatMain(Server.Local))
+        // 38 的「选择文本」用 swap 把菜单换成 39：返回直接落回 37（出口表里两者终点都是 37），
+        // 栈里不会留一张已经关掉的浮卡。
+        edge(s, UiEvent.SelectText(MSG), Route.ChatSelect(Server.Local, MSG)) {
+            assertEquals(listOf<Route>(Route.ChatMain(Server.Local)), it.stack)
+        }
         edge(s, UiEvent.Regenerate, Route.ChatMain(Server.Local))
         edge(s, UiEvent.Speak, Route.ChatMain(Server.Local))
         edge(s, UiEvent.Back, Route.ChatMain(Server.Local))
 
-        s = UiState(route = Route.ChatSelect(Server.Local), stack = listOf(Route.ChatMain(Server.Local)))
+        s = UiState(route = Route.ChatSelect(Server.Local, MSG), stack = listOf(Route.ChatMain(Server.Local)))
         edge(s, UiEvent.CopyText, Route.ChatMain(Server.Local))
         edge(s, UiEvent.SelectAll, Route.ChatMain(Server.Local))
         edge(s, UiEvent.Back, Route.ChatMain(Server.Local))
@@ -285,18 +298,26 @@ class ConnectionMachineTest {
         s = UiState(route = Route.ChatHold(Server.Local), stack = listOf(Route.ChatMain(Server.Local)))
         edge(s, UiEvent.ReleaseSend, Route.ChatMain(Server.Local))
         edge(s, UiEvent.SlideToCancel, Route.ChatHoldCancel(Server.Local))
+        // 录音中退到后台直接取消：没有上滑动作，必须也能落回聊天，不能卡在 40。
+        edge(s, UiEvent.ReleaseCancel, Route.ChatMain(Server.Local))
 
         s = UiState(route = Route.ChatHoldCancel(Server.Local), stack = listOf(Route.ChatMain(Server.Local)))
         edge(s, UiEvent.SlideBack, Route.ChatHold(Server.Local))
         edge(s, UiEvent.ReleaseCancel, Route.ChatMain(Server.Local))
 
-        s = UiState(route = Route.SourceCard(Server.Local), stack = listOf(Route.ChatMain(Server.Local)))
-        edge(s, UiEvent.OpenBrowse, Route.ChatBrowse(Server.Local))
+        s = UiState(route = Route.SourceCard(Server.Local, MSG), stack = listOf(Route.ChatMain(Server.Local)))
+        // 42 → 43：地址与标题由被点的那一条带上来，不在 43 里再查一遍来源表。
+        edge(s, UiEvent.OpenBrowse(PAGE_URL, PAGE_TITLE), Route.ChatBrowse(Server.Local, PAGE_URL, PAGE_TITLE)) {
+            assertEquals(Route.ChatBrowse(Server.Local, PAGE_URL, PAGE_TITLE), it.route)
+        }
         edge(s, UiEvent.Back, Route.ChatMain(Server.Local))
 
-        s = UiState(route = Route.ChatBrowse(Server.Local), stack = listOf(Route.ChatMain(Server.Local), Route.SourceCard(Server.Local)))
-        edge(s, UiEvent.CloseBrowse, Route.SourceCard(Server.Local))
-        edge(s, UiEvent.Back, Route.SourceCard(Server.Local))
+        s = UiState(
+            route = Route.ChatBrowse(Server.Local, PAGE_URL, PAGE_TITLE),
+            stack = listOf(Route.ChatMain(Server.Local), Route.SourceCard(Server.Local, MSG)),
+        )
+        edge(s, UiEvent.CloseBrowse, Route.SourceCard(Server.Local, MSG))
+        edge(s, UiEvent.Back, Route.SourceCard(Server.Local, MSG))
 
         // ---------- 14 / 44 / 16 / 46 / 18 / 19 / 45 ----------
         s = UiState(route = Route.Healthz, stack = listOf(Route.Picker(current = null)))
@@ -722,6 +743,11 @@ class ConnectionMachineTest {
     private companion object {
         const val REMOTE = "https://chat.example.com"
 
+        /** 聊天子屏（38/39/42/43）的载荷：哪条消息、哪个网页。 */
+        const val MSG = "msg-1"
+        const val PAGE_URL = "https://a.example/x?y=1"
+        const val PAGE_TITLE = "示例网页"
+
         val allRoutes: List<Route> = listOf(
             Route.Launch, Route.Picker(null), Route.ServerUninit, Route.ServerPreparing, Route.ServerFailed,
             Route.AccountCreate, Route.ServerReady, Route.ServerStopped, Route.ServerLocal,
@@ -732,9 +758,10 @@ class ConnectionMachineTest {
             Route.AccountManage(Server.Local), Route.AccountUsername(Server.Local), Route.AccountPassword(Server.Local),
             Route.DataManage(Server.Local), Route.DataApiKey(Server.Local), Route.DataDeleteConfirm(Server.Local),
             Route.DataImportConfirm(Server.Local), Route.FontSize(Server.Local), Route.AppearanceDialog(Server.Local),
-            Route.LanguageDialog(Server.Local), Route.ChatMain(Server.Local), Route.ChatMenu(Server.Local),
-            Route.ChatSelect(Server.Local), Route.ChatHold(Server.Local), Route.ChatHoldCancel(Server.Local),
-            Route.SourceCard(Server.Local), Route.ChatBrowse(Server.Local), Route.HealthzOk(REMOTE),
+            Route.LanguageDialog(Server.Local), Route.ChatMain(Server.Local), Route.ChatMenu(Server.Local, MSG),
+            Route.ChatSelect(Server.Local, MSG), Route.ChatHold(Server.Local), Route.ChatHoldCancel(Server.Local),
+            Route.SourceCard(Server.Local, MSG), Route.ChatBrowse(Server.Local, PAGE_URL, PAGE_TITLE),
+            Route.HealthzOk(REMOTE),
             Route.RemoteFailed(REMOTE), Route.LocalLogin, Route.LogoutConfirm(Server.Local), Route.License(Server.Local),
         )
 
@@ -757,10 +784,11 @@ class ConnectionMachineTest {
             UiEvent.SubmitPassword, UiEvent.SwitchUser, UiEvent.OpenApiKey, UiEvent.SubmitApiKey,
             UiEvent.ExportHistory, UiEvent.OpenImport, UiEvent.OpenDeleteAll, UiEvent.Logout,
             UiEvent.ConfirmLogout, UiEvent.SubmitOrigin(REMOTE), UiEvent.SubmitLogin("u", "p"),
-            UiEvent.Connect, UiEvent.Disconnect, UiEvent.Reconnect, UiEvent.LongPressMessage,
-            UiEvent.SelectText, UiEvent.CopyText, UiEvent.SelectAll, UiEvent.Regenerate, UiEvent.Speak,
+            UiEvent.Connect, UiEvent.Disconnect, UiEvent.Reconnect, UiEvent.LongPressMessage(MSG),
+            UiEvent.SelectText(MSG), UiEvent.CopyText, UiEvent.SelectAll, UiEvent.Regenerate, UiEvent.Speak,
             UiEvent.HoldToTalk, UiEvent.SlideToCancel, UiEvent.ReleaseSend, UiEvent.ReleaseCancel,
-            UiEvent.SlideBack, UiEvent.OpenSourceCard, UiEvent.OpenBrowse, UiEvent.CloseBrowse,
+            UiEvent.SlideBack, UiEvent.OpenSourceCard(MSG), UiEvent.OpenBrowse(PAGE_URL, PAGE_TITLE),
+            UiEvent.CloseBrowse,
             UiEvent.MessageSent, UiEvent.IpcReady(false, false, false), UiEvent.IpcFailed,
             UiEvent.InitFinished, UiEvent.InitFailed, UiEvent.ServeStarted, UiEvent.ServeFailed,
             UiEvent.ServeStopped, UiEvent.ServeNeedLogin, UiEvent.ProbeOk(REMOTE), UiEvent.ProbeFailed,

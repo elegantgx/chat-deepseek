@@ -3,6 +3,8 @@
 
     <!-- 本机服务只走 127.0.0.1，但 serve 进程要访问 DeepSeek 上游，因此需要网络权限。 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 语音输入（40/41）：按住说话时录音，识别走服务端 ASR。权限在界面上按需申请。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:name=".DeepseekApp"
@@ -24,5 +26,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 拍照（附件来源之一）：系统相机 App 通过 FileProvider 往 cacheDir/attachments/
+             写临时文件，本进程再读回来。**不要**加 android.permission.CAMERA：拍照的是系统
+             相机 App，用 ACTION_IMAGE_CAPTURE 不需要本 App 申请相机权限，声明了反而要运行时申请。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_provider_paths" />
+        </provider>
     </application>
 </manifest>

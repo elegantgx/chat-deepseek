@@ -4,6 +4,8 @@ import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.model.ReplyStatus
 import com.elegantgx.deepseek.data.model.Versions
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -176,4 +178,158 @@ class ChatTextTest {
         assertEquals(150L, streamRenderIntervalMs(12_000))
         assertEquals(200L, streamRenderIntervalMs(12_001))
     }
+
+    @Test
+    fun `思考区按搜索步骤分段，相邻思考块合并`() {
+        val reply = reply(
+            status = ReplyStatus.DONE,
+            blocks = listOf(
+                thinkingBlock("第一段"),
+                thinkingBlock("接着想"),
+                toolUse(action = "search", queries = listOf("a", "b")),
+                searchResultBlock("t1", "https://a.example/x", "https://b.example/y"),
+                thinkingBlock("第二段"),
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                ReplyStep.Thinking("第一段接着想"),
+                ReplyStep.Tool("搜索：a、b（2 个网页）"),
+                ReplyStep.Thinking("第二段"),
+            ),
+            replySteps(reply),
+        )
+    }
+
+    @Test
+    fun `打开与阅读步骤用网页标题，缺标题时用地址`() {
+        val reply = reply(
+            status = ReplyStatus.DONE,
+            blocks = listOf(
+                toolUse(action = "open_page", id = "t1", url = "https://a.example/x"),
+                fetchBlock("t1", "https://a.example/x", "网页 A"),
+                toolUse(action = "read_link", id = "t2", url = "https://b.example/y"),
+                toolUse(action = "find", id = "t3", pattern = "重点"),
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                ReplyStep.Tool("打开：网页 A"),
+                // 没有结果块的阅读步骤只能显示输入的地址。
+                ReplyStep.Tool("阅读：https://b.example/y"),
+                ReplyStep.Tool("页内查找：重点"),
+            ),
+            replySteps(reply),
+        )
+    }
+
+    @Test
+    fun `没有思考也没有工具调用时没有步骤`() {
+        assertEquals(emptyList<ReplyStep>(), replySteps(reply(blocks = listOf(Block.text("回答")))))
+    }
+
+    @Test
+    fun `长按菜单只给这条消息能做的动作`() {
+        val user = Message.user(id = "u", createdAt = 0, content = "问题")
+        assertEquals(listOf(MessageAction.COPY, MessageAction.SELECT_TEXT), messageActions(user))
+
+        // 空消息没有可复制的正文，也就没有菜单项。
+        assertEquals(emptyList<MessageAction>(), messageActions(Message.user(id = "u2", createdAt = 0, content = "")))
+
+        // 回复定稿：复制/选择/朗读/重新生成都在。
+        assertEquals(
+            listOf(
+                MessageAction.COPY,
+                MessageAction.SELECT_TEXT,
+                MessageAction.SPEAK,
+                MessageAction.REGENERATE,
+            ),
+            messageActions(
+                reply(status = ReplyStatus.DONE, blocks = listOf(Block.text("回答"))),
+            ),
+        )
+
+        // 流式中不给「重新生成」：会和正在跑的生成打架。
+        assertEquals(
+            listOf(MessageAction.COPY, MessageAction.SELECT_TEXT, MessageAction.SPEAK),
+            messageActions(reply(status = ReplyStatus.STREAMING, blocks = listOf(Block.text("半句")))),
+        )
+
+        // 失败回复没有正文，但还能重来一次。
+        assertEquals(
+            listOf(MessageAction.REGENERATE),
+            messageActions(reply(status = ReplyStatus.ERROR)),
+        )
+    }
+
+    @Test
+    fun `来源日期只取 RFC 3339 的日期部分`() {
+        assertEquals("2026-07-18", sourceDateLabel("2026-07-18T00:00:00Z"))
+        // 爬虫抓到的原始日期不是 RFC 3339，原样显示，不猜格式。
+        assertEquals("2026年7月18日", sourceDateLabel("2026年7月18日"))
+        assertNull(sourceDateLabel(null))
+        assertNull(sourceDateLabel("   "))
+    }
+
+    private fun toolUse(
+        action: String,
+        id: String = "t1",
+        queries: List<String> = listOf("q"),
+        url: String? = null,
+        pattern: String? = null,
+    ): Block = Block.from(
+        buildJsonObject {
+            put("type", "server_tool_use")
+            put("id", id)
+            put("name", "deepseek_web_search")
+            put("kind", "deep_search")
+            put(
+                "input",
+                buildJsonObject {
+                    put("action", action)
+                    if (action == "search") {
+                        put("queries", JsonArray(queries.map { JsonPrimitive(it) }))
+                    }
+                    if (url != null) put("url", url)
+                    if (pattern != null) put("pattern", pattern)
+                },
+            )
+        },
+    )
+
+    private fun searchResultBlock(toolUseId: String, vararg urls: String): Block = Block.from(
+        buildJsonObject {
+            put("type", "web_search_tool_result")
+            put("tool_use_id", toolUseId)
+            put(
+                "content",
+                JsonArray(
+                    urls.map { url ->
+                        buildJsonObject {
+                            put("type", "web_search_result")
+                            put("url", url)
+                            put("title", url)
+                        }
+                    },
+                ),
+            )
+        },
+    )
+
+    private fun fetchBlock(toolUseId: String, url: String, title: String): Block = Block.from(
+        buildJsonObject {
+            put("type", "web_fetch_tool_result")
+            put("tool_use_id", toolUseId)
+            put(
+                "content",
+                buildJsonObject {
+                    put("type", "web_fetch_result")
+                    put("url", url)
+                    put("content", buildJsonObject { put("title", title) })
+                },
+            )
+        },
+    )
 }

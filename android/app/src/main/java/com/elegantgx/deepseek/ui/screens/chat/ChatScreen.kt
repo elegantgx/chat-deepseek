@@ -1,5 +1,12 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,11 +21,20 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -26,43 +42,74 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.elegantgx.deepseek.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.elegantgx.deepseek.data.connection.Route
+import com.elegantgx.deepseek.data.connection.UiEvent
+import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
+import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.speech.ReadAloudPlayer
+import com.elegantgx.deepseek.data.speech.VoiceRecorder
+import com.elegantgx.deepseek.data.speech.pcm16WavOrNull
 import com.elegantgx.deepseek.data.state.Draft
+import com.elegantgx.deepseek.render.CitationSource
+import com.elegantgx.deepseek.render.ReplyMarkdown
+import com.elegantgx.deepseek.ui.screens.isSessionExpired
 
 /**
- * 11（新对话）与 37（有消息）的聊天正文。
+ * 11（新对话）与 37（有消息）的聊天正文，外加盖在它上面的 38 长按菜单、39 选中态、42 来源卡。
  *
- * **3a-1 的原生 UI**：功能与交互都接真 [ChatRuntime]，但界面只用 Material3 默认组件，
- * 不模仿设计稿的布局/配色/图标——视觉统一留到 3a-2。每个按钮都对应一个已实现的动作
- * （状态层方法或朗读播放器），按钮平铺是这一阶段可以接受的。
+ * 这三屏在稿子里都是「37 上的一层」：38 是浮卡、39 是选中态、42 是底部抽屉。
+ * 3a-1 用 Material3 的默认浮层表达（`ModalBottomSheet` / `AlertDialog`），不画稿子的外形；
+ * 但层里的每一项都接到真动作或真数据，关掉就回 37，不新增只用于调试的控件。
+ *
+ * 40/41 按住说话也画在这一屏上：录音状态（松开取消 / 上滑取消）用整屏浮层表达，
+ * 但手势监听必须留在输入卡里——屏一换，正在进行的按下手势就会被组合销毁，
+ * 松手就再也收不到了。所以 40/41 的路由由本 Composable 一并处理，跟 38/39/42 同一处。
+ * 43 是独立的整页（`BrowseScreen`）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     runtime: ChatRuntime,
-    onOpenDrawer: () -> Unit,
-    onNewChat: () -> Unit,
-    /** 第一条消息真的发出去之后：让状态机把 11 换成 37。 */
-    onMessageSent: () -> Unit,
+    ui: UiState,
+    onEvent: (UiEvent) -> Unit,
 ) {
     val store by runtime.store.collectAsStateWithLifecycle()
     val chat by runtime.chatState.collectAsStateWithLifecycle()
@@ -86,7 +133,7 @@ fun ChatScreen(
     // 切会话/换服务器后，上一条的朗读继续念是不对的。
     LaunchedEffect(activeId) { readAloud.stop() }
 
-    val pickAttachments = rememberAttachmentPicker(
+    val picker = rememberAttachmentPicker(
         onPicked = { files ->
             val error = store?.addDraftFiles(activeId, files)
             if (error != null) {
@@ -95,6 +142,8 @@ fun ChatScreen(
         },
         onError = { message -> scope.launch { snackbar.showSnackbar(message) } },
     )
+    // 来源展开时输入卡的「+」要变成「×」，所以这个状态要在组合里读。
+    val attachmentsOpen by picker.isOpen
 
     val title = activeId
         ?.let { id -> chat.sessions.firstOrNull { it.id == id }?.title }
@@ -117,6 +166,143 @@ fun ChatScreen(
         (activeId == null || session != null) &&
         draft.prepare() != null
 
+    fun copy(text: String) {
+        clipboard.setText(AnnotatedString(text))
+        scope.launch { snackbar.showSnackbar("已复制") }
+    }
+
+    fun speak(message: Message.Assistant) {
+        val text = replyPlainText(message)
+        if (text.isNotEmpty()) {
+            readAloud.toggle(message.id) { runtime.synthesizeSpeech(text) }
+        }
+    }
+
+    // ---------- 40/41 按住说话 ----------
+    val context = LocalContext.current
+    // 录音器跟页面同生共死：离开聊天页就放弃本次录音、放掉麦克风。
+    val recorder = remember { VoiceRecorder(scope) }
+    LaunchedEffect(recorder) {
+        recorder.errors.collect { snackbar.showSnackbar(it) }
+    }
+    DisposableEffect(recorder) {
+        onDispose { recorder.release() }
+    }
+    // 录音状态是界面层的：40/41 只是它的两种画法，退出这两屏不该把录音丢掉。
+    var voicePhase by remember { mutableStateOf(VoicePhase.IDLE) }
+    var voiceSeconds by remember { mutableIntStateOf(0) }
+
+    val voicePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        scope.launch {
+            snackbar.showSnackbar(
+                if (granted) "麦克风已授权，按住说话开始录音" else "需要麦克风权限才能语音输入",
+            )
+        }
+    }
+
+    fun hasRecordPermission(): Boolean =
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /**
+     * 结束一次按住说话。[cancelled] 指「在取消区松手」，不是调用方被取消。
+     *
+     * 松手和「到 120 秒上限」两条路径共用这一个出口：先把路由退回 37，再等 ASR 返回；
+     * 识别结果追加到草稿末尾（Web 端插到光标处，Android 输入框还没暴露光标位置）。
+     */
+    fun finishVoice(cancelled: Boolean) {
+        if (voicePhase != VoicePhase.RECORDING) {
+            return
+        }
+        voicePhase = VoicePhase.IDLE
+        if (cancelled) {
+            recorder.cancel()
+            onEvent(UiEvent.ReleaseCancel)
+            return
+        }
+        onEvent(UiEvent.ReleaseSend)
+        val targetSession = activeId
+        scope.launch {
+            val wav = recorder.stop()?.let { pcm16WavOrNull(it) }
+            if (wav == null) {
+                snackbar.showSnackbar("没录到声音，请重试")
+                return@launch
+            }
+            voicePhase = VoicePhase.TRANSCRIBING
+            try {
+                val text = runtime.transcribe(wav)
+                if (text.isBlank()) {
+                    snackbar.showSnackbar("没有听清，请重试")
+                } else {
+                    val current = runtime.store.value
+                    val existing = current?.getDraft(targetSession)?.text.orEmpty()
+                    current?.setDraftText(targetSession, existing + text)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (e is ApiException && e.isSessionExpired()) {
+                    onEvent(UiEvent.AuthExpired)
+                } else {
+                    snackbar.showSnackbar("语音识别失败，请稍后重试")
+                }
+            } finally {
+                voicePhase = VoicePhase.IDLE
+            }
+        }
+    }
+
+    fun startVoice() {
+        if (store == null || chat.importingHistory || voicePhase != VoicePhase.IDLE) {
+            return
+        }
+        if (!hasRecordPermission()) {
+            // 授权后要用户再按住一次：权限弹窗会打断当前手势，继续录音只会录到静音。
+            voicePermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        readAloud.stop()
+        val started = recorder.start(onLimit = { scope.launch { finishVoice(cancelled = false) } })
+        if (!started) {
+            scope.launch { snackbar.showSnackbar("麦克风启动失败，请重试") }
+            return
+        }
+        voicePhase = VoicePhase.RECORDING
+        onEvent(UiEvent.HoldToTalk)
+    }
+
+    // 退到后台（按 Home / 切 App）就放弃这次录音：不做前台服务，也没有理由在后台占麦克风。
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (voicePhase == VoicePhase.RECORDING) {
+            finishVoice(cancelled = true)
+        }
+    }
+
+    // 录音秒数：只用于 40/41 浮层上的读秒；拍照/读数都在界面层，录音器不掺和界面。
+    LaunchedEffect(voicePhase) {
+        if (voicePhase != VoicePhase.RECORDING) {
+            voiceSeconds = 0
+            return@LaunchedEffect
+        }
+        val startedAt = System.currentTimeMillis()
+        while (true) {
+            voiceSeconds = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
+            delay(500)
+        }
+    }
+
+    // 浮层的目标消息：会话缓存里可能刚好没有（被淘汰/还没读回来），这时候浮层给一句话而不是空着。
+    val overlayMessage = when (val route = ui.route) {
+        is Route.ChatMenu -> route.messageId
+        is Route.ChatSelect -> route.messageId
+        is Route.SourceCard -> route.messageId
+        else -> null
+    }?.let { id ->
+        session?.visibleMessages?.firstOrNull { it.id == id }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -125,13 +311,14 @@ fun ChatScreen(
                     Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = {
-                    TextButton(onClick = onOpenDrawer) { Text("菜单") }
+                    TextButton(onClick = { onEvent(UiEvent.OpenDrawer) }) { Text("菜单") }
                 },
                 actions = {
                     TextButton(
                         onClick = {
                             readAloud.stop()
-                            onNewChat()
+                            store?.newChat()
+                            onEvent(UiEvent.NewChat)
                         },
                     ) { Text("新对话") }
                 },
@@ -150,16 +337,27 @@ fun ChatScreen(
                 onSend = {
                     readAloud.stop()
                     if (store?.sendMessage(activeId) == true) {
-                        onMessageSent()
+                        onEvent(UiEvent.MessageSent)
                     }
                 },
                 onStop = {
                     readAloud.stop()
                     activeId?.let { store?.stopReply(it) }
                 },
-                onAttach = pickAttachments,
+                attachOpen = attachmentsOpen,
+                onToggleAttach = picker.toggle,
+                onPickSource = picker.pick,
                 onRetryAttachment = { id -> store?.retryDraftAttachment(activeId, id) },
                 onRemoveAttachment = { id -> store?.removeDraftAttachment(activeId, id) },
+                voiceEnabled = store != null && !chat.importingHistory,
+                onVoiceStart = ::startVoice,
+                onVoiceSlideCancel = {
+                    if (voicePhase == VoicePhase.RECORDING) onEvent(UiEvent.SlideToCancel)
+                },
+                onVoiceSlideBack = {
+                    if (voicePhase == VoicePhase.RECORDING) onEvent(UiEvent.SlideBack)
+                },
+                onVoiceRelease = { cancelled -> finishVoice(cancelled) },
                 onToggleThinking = {
                     scope.launch {
                         try {
@@ -211,8 +409,242 @@ fun ChatScreen(
                         snackbar = snackbar,
                         scope = scope,
                         readAloud = readAloud,
+                        onLongPress = { id -> onEvent(UiEvent.LongPressMessage(id)) },
+                        onOpenSources = { id -> onEvent(UiEvent.OpenSourceCard(id)) },
                     )
                 }
+            }
+        }
+    }
+
+    // ---------- 38 长按菜单 ----------
+    if (ui.route is Route.ChatMenu) {
+        MessageMenuSheet(
+            message = overlayMessage,
+            onAction = { action ->
+                val target = overlayMessage
+                val sessionId = activeId
+                if (target == null || sessionId == null) {
+                    onEvent(UiEvent.Back)
+                } else {
+                    when (action) {
+                        MessageAction.SELECT_TEXT -> onEvent(UiEvent.SelectText(target.id))
+                        MessageAction.COPY -> {
+                            copy(menuCopyText(target))
+                            onEvent(UiEvent.CopyText)
+                        }
+                        MessageAction.REGENERATE -> {
+                            readAloud.stop()
+                            runtime.store.value?.regenerateReply(sessionId, target.id)
+                            onEvent(UiEvent.Regenerate)
+                        }
+                        MessageAction.SPEAK -> {
+                            (target as? Message.Assistant)?.let(::speak)
+                            onEvent(UiEvent.Speak)
+                        }
+                    }
+                }
+            },
+            onDismiss = { onEvent(UiEvent.Back) },
+        )
+    }
+
+    // ---------- 39 文本选中 ----------
+    if (ui.route is Route.ChatSelect) {
+        SelectTextDialog(
+            text = overlayMessage?.let(::menuCopyText),
+            onCopy = { text ->
+                copy(text)
+                onEvent(UiEvent.CopyText)
+            },
+            onDismiss = { onEvent(UiEvent.Back) },
+        )
+    }
+
+    // ---------- 42 来源卡 ----------
+    if (ui.route is Route.SourceCard) {
+        val sources = (overlayMessage as? Message.Assistant)
+            ?.let { ReplyMarkdown.prepare(it).searchResults }
+            .orEmpty()
+        SourceCardSheet(
+            sources = sources,
+            onOpen = { source -> onEvent(UiEvent.OpenBrowse(source.url, source.title)) },
+            onDismiss = { onEvent(UiEvent.Back) },
+        )
+    }
+
+    // ---------- 40/41 按住说话 ----------
+    // 40/41 是「录音中 / 已进入取消区」两种画法，都盖在聊天上；手势监听在输入卡里，
+    // 所以换屏只换浮层，不会把正在进行的手势一起销毁。
+    if (ui.route is Route.ChatHold || ui.route is Route.ChatHoldCancel) {
+        VoiceHoldOverlay(
+            cancelling = ui.route is Route.ChatHoldCancel,
+            seconds = voiceSeconds,
+        )
+    }
+
+    // 已经松手、正在等 ASR：路由已退回 37，用一个不可关闭的对话框说明「在处理」。
+    if (voicePhase == VoicePhase.TRANSCRIBING) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("正在识别…") },
+            text = { Text("语音已上传，正在转成文字。") },
+            confirmButton = {},
+        )
+    }
+}
+
+/** 按住说话的三个状态；40/41 只对应前两个的浮层，识别中是收尾阶段。 */
+private enum class VoicePhase { IDLE, RECORDING, TRANSCRIBING }
+
+/** 39/38 用的可复制正文：用户消息就是正文，助手回复跳过模板块。 */
+private fun menuCopyText(message: Message): String = when (message) {
+    is Message.User -> message.content
+    is Message.Assistant -> replyPlainText(message)
+    is Message.Other -> ""
+}
+
+/**
+ * 38 长按菜单（浮卡）。3a-1 用底部抽屉表达，稿子里的浮卡外形属于 3a-2。
+ *
+ * 动作可用性照 `messageActions` 的判据：没有正文就只留「重新生成」。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MessageMenuSheet(
+    message: Message?,
+    onAction: (MessageAction) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            if (message == null) {
+                Text("这条消息还没读回来。")
+            } else {
+                val actions = messageActions(message)
+                if (actions.isEmpty()) {
+                    Text("这条消息没有可用的操作。")
+                }
+                actions.forEach { action ->
+                    TextButton(onClick = { onAction(action) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(action.label, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text("关闭", modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/**
+ * 39 整条选中。3a-1 的降级：整条正文放进系统 `SelectionContainer`，用系统自带的选区手柄
+ * 与复制，浮条只保留「复制整条 / 关闭」。稿子里的自绘水滴手柄与「全选」浮条属于 3a-2；
+ * 局部字符级选区本来就不在 v1 范围内（见产品文档 §11）。
+ */
+@Composable
+private fun SelectTextDialog(
+    text: String?,
+    onCopy: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择文本") },
+        text = {
+            if (text.isNullOrBlank()) {
+                Text("这条消息还没读回来。")
+            } else {
+                SelectionContainer {
+                    // 整条消息都可能很长，对话框里允许滚动，不把内容截掉。
+                    Text(
+                        text = text,
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (!text.isNullOrBlank()) onCopy(text) },
+                enabled = !text.isNullOrBlank(),
+            ) { Text("复制整条") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+/**
+ * 42 来源卡（底部抽屉）：站点 / 日期 / 标题 / 摘要，序号与正文角标一致。
+ *
+ * 条目本身不设选中态（稿子明确要求）；点一条就在 App 内打开它（43）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourceCardSheet(
+    sources: List<CitationSource>,
+    onOpen: (CitationSource) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text("搜索结果", style = MaterialTheme.typography.titleMedium)
+            if (sources.isEmpty()) {
+                Text("这条回复没有可展示的来源。")
+            }
+            sources.forEach { source ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${source.index}", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            text = source.siteName.ifBlank { source.url },
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        sourceDateLabel(source.publishedAt)?.let { date ->
+                            Text(text = date, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    TextButton(
+                        onClick = { onOpen(source) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                    ) {
+                        Text(
+                            text = source.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    source.snippet?.let { snippet ->
+                        Text(
+                            text = snippet,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text("关闭", modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -229,6 +661,8 @@ private fun MessageListContent(
     snackbar: SnackbarHostState,
     scope: CoroutineScope,
     readAloud: ReadAloudPlayer,
+    onLongPress: (String) -> Unit,
+    onOpenSources: (String) -> Unit,
 ) {
     ChatMessageList(
         sessionId = sessionId,
@@ -236,6 +670,8 @@ private fun MessageListContent(
         versions = remember(session) { session.versionGroups() },
         busy = streaming,
         speakingId = speakingId,
+        onLongPress = onLongPress,
+        onOpenSources = onOpenSources,
         onCopy = { text ->
             clipboard.setText(AnnotatedString(text))
             scope.launch { snackbar.showSnackbar("已复制") }
@@ -328,10 +764,14 @@ private fun SaveErrorBanner(onRetry: () -> Unit) {
 }
 
 /**
- * 输入卡：文字 + 待发附件 + 开关 + 附件 + 发送/停止，全部用原生控件平铺。
+ * 输入卡：文字 + 待发附件 + 两个开关 + 添加附件（一个 +）+ 发送/停止，全部用原生控件平铺。
  *
- * 附件没传完时发送键是灰的，与 `Draft.prepare()` 同一判据；语音输入（40/41）还没做，
- * 所以这里不放麦克风。
+ * 右侧只有「+」和发送/停止：拍照/相册/文件都收进 + 里的同一张来源表（稿子要求），
+ * 语音不再占独立按钮——输入为空时整块输入框盖一层手势层，**按住说话**（placeholder 里
+ * 也写着），点一下则是正常聚焦输入。
+ *
+ * 附件没传完时发送键是灰的，与 `Draft.prepare()` 同一判据；语音输入（40/41）的**手势**
+ * 必须挂在输入卡这里而不是挂到 40/41 屏上：屏一换就换组合，按下中的手势会被销毁，松手收不到。
  */
 @Composable
 private fun ChatInputBar(
@@ -345,11 +785,19 @@ private fun ChatInputBar(
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    onAttach: () -> Unit,
+    /** 来源浮层是否展开：展开时「+」换成「×」。 */
+    attachOpen: Boolean,
+    onToggleAttach: () -> Unit,
+    onPickSource: (AttachmentSource) -> Unit,
     onRetryAttachment: (String) -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onToggleThinking: () -> Unit,
     onToggleSearch: () -> Unit,
+    voiceEnabled: Boolean,
+    onVoiceStart: () -> Unit,
+    onVoiceSlideCancel: () -> Unit,
+    onVoiceSlideBack: () -> Unit,
+    onVoiceRelease: (Boolean) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -366,14 +814,34 @@ private fun ChatInputBar(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        OutlinedTextField(
-            value = text,
-            onValueChange = onTextChange,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("发消息…") },
-            maxLines = 6,
-        )
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        Box(modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = onTextChange,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                placeholder = { Text("发消息或按住说话") },
+                maxLines = 6,
+            )
+            // 输入为空时盖一层透明手势层：点一下聚焦、按住说话。有文字时让位给输入框本身
+            // （长按是系统选词），所以这一层只在「空输入且没有待发附件」时存在。
+            if (voiceEnabled && text.isEmpty() && draft.attachments.isEmpty()) {
+                HoldToTalkGestureLayer(
+                    modifier = Modifier.matchParentSize(),
+                    onTap = {
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    },
+                    onStart = onVoiceStart,
+                    onSlideCancel = onVoiceSlideCancel,
+                    onSlideBack = onVoiceSlideBack,
+                    onRelease = onVoiceRelease,
+                )
+            }
+        }
+        // 开关与动作分两行：五个控件挤一行在 390dp 上会溢出（深度思考/智能搜索是中文字）。
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -384,12 +852,42 @@ private fun ChatInputBar(
             TextButton(onClick = onToggleSearch, enabled = enabled) {
                 Text("智能搜索：" + if (search) "开" else "关")
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onAttach, enabled = enabled) { Text("附件") }
+            // 一个 + 代替原来的「语音 + 上传附件」两个按钮：点开就是下面那三块来源瓷砖，
+            // 展开期间它变成「×」，再点一下收起。
+            // 和发送按钮同高：图标撑到 40dp（Button 的默认高度），而不是 IconButton 默认的 24dp，
+            // 否则并排看会明显小一圈。
+            IconButton(onClick = onToggleAttach, enabled = enabled) {
+                Icon(
+                    painter = painterResource(
+                        if (attachOpen) R.drawable.ic_close_circle else R.drawable.ic_add_circle,
+                    ),
+                    contentDescription = if (attachOpen) "收起附件来源" else "添加附件",
+                    // 图标 44dp 时，Lucide 圆环外径 = 44×22/24 ≈ 40dp，正好等于发送按钮的高度。
+                    modifier = Modifier.size(44.dp),
+                    // 「+」/「×」是入口提示，不该和正文抢视觉重量：正文色压到 90%（与稿子的 0.9 一致）。
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                )
+            }
             if (streaming) {
                 TextButton(onClick = onStop) { Text("停止") }
             } else {
                 Button(onClick = onSend, enabled = canSend) { Text("发送") }
+            }
+        }
+        if (attachOpen) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AttachmentSourceTile("拍照", Modifier.weight(1f)) { onPickSource(AttachmentSource.CAMERA) }
+                AttachmentSourceTile("相册", Modifier.weight(1f)) { onPickSource(AttachmentSource.GALLERY) }
+                AttachmentSourceTile("文件", Modifier.weight(1f)) { onPickSource(AttachmentSource.FILES) }
             }
         }
         Text(
@@ -398,5 +896,140 @@ private fun ChatInputBar(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** 上滑多远进入取消区（与「滑回多远恢复」分开，避免在边界上反复抖动）。 */
+private val VOICE_CANCEL_DP = 64.dp
+private val VOICE_RESUME_DP = 32.dp
+
+/**
+ * 输入框空态上的一层手势：点一下 = 聚焦输入，按住超过系统长按阈值 = 开始说话。
+ *
+ * 为什么不挂在 TextField 自己身上：TextField 的按下/长按被它自己的选区逻辑消费，
+ * 外面再挂一个 detectTapGestures 收不到长按（而且有文字时长按必须是选词）。
+ * 所以只在「空输入」时盖一层透明层，把这一层的两种手势分开处理。
+ *
+ * 手势自己收：按住够时长 → 开始录音；上滑超过阈值 → 进取消区；滑回 32dp 以内 → 恢复；
+ * 松手 → 按当前是否在取消区交给调用方。阈值换算成像素后在组合期算一次。
+ */
+@Composable
+private fun HoldToTalkGestureLayer(
+    modifier: Modifier,
+    onTap: () -> Unit,
+    onStart: () -> Unit,
+    onSlideCancel: () -> Unit,
+    onSlideBack: () -> Unit,
+    onRelease: (Boolean) -> Unit,
+) {
+    // 手势块会跨重组一直活着，回调必须读最新值，否则闭包会一直引用第一次组合的 lambda。
+    val latestTap by rememberUpdatedState(onTap)
+    val latestStart by rememberUpdatedState(onStart)
+    val latestCancel by rememberUpdatedState(onSlideCancel)
+    val latestBack by rememberUpdatedState(onSlideBack)
+    val latestRelease by rememberUpdatedState(onRelease)
+    val density = LocalDensity.current
+    val cancelPx = with(density) { VOICE_CANCEL_DP.toPx() }
+    val resumePx = with(density) { VOICE_RESUME_DP.toPx() }
+
+    Box(
+        modifier = modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                val slop = viewConfiguration.touchSlop * 2
+                var started = false
+                var cancelled = false
+                // 还没开始录音就滑走（想滚页面/误触）不算点按，避免把「划走」当成「点一下输入框」。
+                var aborted = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) {
+                        break
+                    }
+                    val delta = change.position - down.position
+                    // 相对按下点的纵向位移：负数是往上滑。
+                    val dy = delta.y
+                    if (!started) {
+                        // 用平方比较，省一次开方：滑动距离超过触摸阈值就算「不是长按」。
+                        if (delta.x * delta.x + delta.y * delta.y > slop * slop) {
+                            aborted = true
+                        }
+                        if (!aborted && change.uptimeMillis - down.uptimeMillis >= longPressMs) {
+                            started = true
+                            latestStart()
+                        }
+                    }
+                    if (started) {
+                        if (!cancelled && dy < -cancelPx) {
+                            cancelled = true
+                            latestCancel()
+                        } else if (cancelled && dy > -resumePx) {
+                            cancelled = false
+                            latestBack()
+                        }
+                        // 录音中吃掉事件：底下的 TextField 不该同时开始别的手势。
+                        change.consume()
+                    }
+                }
+                if (started) {
+                    latestRelease(cancelled)
+                } else if (!aborted) {
+                    latestTap()
+                }
+            }
+        },
+    )
+}
+
+/**
+ * 40/41 的整屏浮层：录音中（松开发送 / 上滑取消）与取消区（松开取消）两种文案。
+ *
+ * 只做「看得出现在是什么状态」：渐变、波形刻度、白色/红色提示语都是 3a-2 的视觉。
+ */
+@Composable
+private fun VoiceHoldOverlay(cancelling: Boolean, seconds: Int) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 28.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = if (cancelling) "松开取消" else "松开发送",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (cancelling) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            )
+            Text(text = "录音中 ${seconds}s", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = if (cancelling) "滑回中间可继续" else "上滑取消",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * 附件来源的一块瓷砖。3a-1 用 Material3 的默认按钮形态；3a-2 按稿子换成图标在上、
+ * 文字在下的浅灰圆角方块（`chat-main-attach`）。
+ */
+@Composable
+private fun AttachmentSourceTile(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier) {
+        Text(text = label)
     }
 }
