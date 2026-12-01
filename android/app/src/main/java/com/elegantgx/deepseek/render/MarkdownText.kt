@@ -1,6 +1,5 @@
 package com.elegantgx.deepseek.render
 
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
@@ -11,7 +10,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
 import com.elegantgx.deepseek.render.math.LocalMathFailureReporter
 import com.elegantgx.deepseek.render.math.LocalMathRenderContext
@@ -66,9 +64,9 @@ internal val HeadingStyle: (Int, TextStyle) -> TextStyle = { level, base ->
  * 失败一律降级为源码，不留白。第 5 步的 Mermaid 代码块改走 `render/mermaid/` 的
  * 离屏 WebView 管线（SVG → canvas → PNG），渲染失败时 `MermaidBlockView` 自己降级回代码块。
  *
- * 组合期一次性算出 [MathRenderContext]（字号/主题色/可用宽度）并通过 CompositionLocal 下传，
- * 块与行内的公式渲染、以及「太宽」判定都用它；`maxWidthPx` 取的是**这一列**的可用宽度，
- * 所以引用、列表里的缩进会被算进去。
+ * 组合期算出 [MathRenderContext]（字号/主题色/调用方给的列宽）并通过 CompositionLocal 下传，
+ * 块与行内的公式渲染、以及「太宽」判定都用它。`maxWidthPx` 是**气泡正文列**的宽度（px），
+ * 由调用方量一次传进来；列表/引用内部的缩进不会从里层再扣一次，超宽判定按整列算，偏保守。
  *
  * [streaming] 是流式排版档位：结构（段落/标题/列表/引用/表格）照常排，**代码块不高亮、
  * 公式只显示源码、Mermaid 按代码块显示**。这三样每 250ms 全量重做一次代价太高
@@ -77,6 +75,11 @@ internal val HeadingStyle: (Int, TextStyle) -> TextStyle = { level, base ->
  *
  * [plainTail] 是「上一拍格式化之后新到的文字」：它按纯文本接在最后一个块后面，不参与解析。
  * 这样文字可以按流连续出现，格式化只在拍点发生；详见 [appendPlainTail]。
+ *
+ * [maxWidthPx] 是正文列的可用宽度，只用于公式超宽判定；<= 0 表示未知。由调用方量一次传进来，
+ * **不再在这里套 `BoxWithConstraints`**：它是子组合布局，内容在测量阶段才组合，更新会晚一帧
+ * （2026-12-01 真机：流式每拍会把上一拍的 layout 先画出来，表现为正文从第一句重排闪一下）。
+ * 宽度不属于「每次文本变化都要重新计算」的东西，放在调用方量一次即可。
  */
 @Composable
 fun MarkdownText(
@@ -86,6 +89,7 @@ fun MarkdownText(
     onMathFailure: ((MathFailure, String) -> Unit)? = null,
     streaming: Boolean = false,
     plainTail: String = "",
+    maxWidthPx: Int = 0,
 ) {
     if (markdown.isBlank() && plainTail.isEmpty()) {
         return
@@ -100,6 +104,35 @@ fun MarkdownText(
     if (withTail.isEmpty()) {
         return
     }
+    RichTextBody(withTail, streaming, modifier, maxWidthPx, onMathFailure)
+}
+
+/**
+ * 渲染**一个**已经解析好的块（流式正文按块拆开渲染时用）。
+ *
+ * 和 [MarkdownText] 的区别只是不在这里解析 markdown：调用方已经拿到 `MdBlock`。
+ * 把它单独拆出来是因为真机录屏里「整段一个 RichText」在流式拍点上会丢掉前面的块；
+ * 每块一个 `RichText` 后，没变的块可以被 Compose 跳过，变了的块也只重排自己。
+ */
+@Composable
+fun MarkdownBlock(
+    block: MdBlock,
+    modifier: Modifier = Modifier,
+    onMathFailure: ((MathFailure, String) -> Unit)? = null,
+    streaming: Boolean = false,
+    maxWidthPx: Int = 0,
+) {
+    RichTextBody(listOf(block), streaming, modifier, maxWidthPx, onMathFailure)
+}
+
+@Composable
+private fun RichTextBody(
+    blocks: List<MdBlock>,
+    streaming: Boolean,
+    modifier: Modifier,
+    maxWidthPx: Int,
+    onMathFailure: ((MathFailure, String) -> Unit)?,
+) {
     val bodyStyle = MaterialTheme.typography.bodyLarge
     val density = LocalDensity.current
     // 公式字号跟着正文字号走（含服务端字号偏好乘进 LocalDensity 的 fontScale，sp→px 时会带上），
@@ -109,20 +142,17 @@ fun MarkdownText(
     // 标题行高必须自己给：HaliLib 默认只设字号/字重，lineHeight 会沿用正文的 24sp，
     // 36sp 的 h1 一旦换行，两行就会叠在一起（2026-12-01 真机截图定位）。
     val richTextStyle = remember { RichTextStyle.Default.copy(headingStyle = HeadingStyle) }
-    BoxWithConstraints(modifier) {
-        val maxWidthPx = if (constraints.maxWidth == Constraints.Infinity) 0 else constraints.maxWidth
-        val mathContext = remember(textSizePx, colorArgb, maxWidthPx) {
-            MathRenderContext(textSizePx = textSizePx, colorArgb = colorArgb, maxWidthPx = maxWidthPx)
-        }
-        CompositionLocalProvider(
-            LocalMathRenderContext provides mathContext,
-            LocalMathFailureReporter provides onMathFailure,
-        ) {
-            // HaliLib 的 RichText 取 LocalTextStyle；正文按 bodyLarge 排版，与纯文本阶段的行高一致。
-            ProvideTextStyle(bodyStyle) {
-                RichText(style = richTextStyle) {
-                    withTail.forEach { RenderBlock(it, streaming) }
-                }
+    val mathContext = remember(textSizePx, colorArgb, maxWidthPx) {
+        MathRenderContext(textSizePx = textSizePx, colorArgb = colorArgb, maxWidthPx = maxWidthPx)
+    }
+    CompositionLocalProvider(
+        LocalMathRenderContext provides mathContext,
+        LocalMathFailureReporter provides onMathFailure,
+    ) {
+        // HaliLib 的 RichText 取 LocalTextStyle；正文按 bodyLarge 排版，与纯文本阶段的行高一致。
+        ProvideTextStyle(bodyStyle) {
+            RichText(modifier = modifier, style = richTextStyle) {
+                blocks.forEach { RenderBlock(it, streaming) }
             }
         }
     }

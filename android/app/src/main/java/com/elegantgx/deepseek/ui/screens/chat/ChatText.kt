@@ -1,20 +1,15 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
-import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.Message
-import com.elegantgx.deepseek.data.model.ReplyStatus
+import com.elegantgx.deepseek.data.model.Versions
 import kotlin.math.roundToInt
 
 /**
- * 聊天正文的**纯文本投影**：模型 → 一行字，不碰 Compose。
+ * 聊天气泡的**纯函数判据**：模型 → 一行字 / 一个布尔值，不碰 Compose。
  *
- * 3a-1 的判据只有一条：真状态层能不能被界面驱动。所以这里不做 Markdown、不做公式，
- * 只把「这条回复现在处于什么状态」「思考了多久」这类判据集中在一处：
- * 等 `docs/android-render.md` §11 第 2 步接入 commonmark 时，换掉的是渲染器，不是这些规则。
- *
- * 放在 `ui/` 而不是 `data/`：它们是展示用文案，不是存储语义；但因为没有 Android 依赖，
- * 仍可以直接用 JVM 单测覆盖（见 `ChatTextTest`）。
+ * 这些规则决定「折叠条显示什么、什么时候收起、能不能续写、底部几个点」，
+ * 放在这里才能直接用 JVM 单测钉住；换渲染器、换屏都不该动它们。
  */
 
 /**
@@ -29,54 +24,85 @@ internal const val STREAMING_MARKDOWN_MAX_CHARS = 20_000
 internal fun streamingMarkdownEnabled(streaming: Boolean, textLength: Int): Boolean =
     !streaming || textLength <= STREAMING_MARKDOWN_MAX_CHARS
 
-/** 思考块的标题：进行中 / 有耗时 / 历史数据没记时间，三种情况都不许留白。 */
-internal fun thinkingLabel(block: Block.Thinking): String {
-    // 历史导入的数据可能只有 `elapsedSeconds`，没有事件时间。
-    val seconds = block.elapsedSeconds ?: block.startedAt?.let { started ->
-        block.endedAt?.takeIf { it >= started }?.let { (it - started) / 1000.0 }
+internal fun thinkingBlocks(reply: Message.Assistant): List<Block.Thinking> =
+    reply.blocks.filterIsInstance<Block.Thinking>()
+
+/** 所有思考块的正文拼在一起；渲染把多段思考当一个区域画。 */
+internal fun thinkingText(reply: Message.Assistant): String =
+    thinkingBlocks(reply).joinToString("") { it.thinking }
+
+/**
+ * 思考总秒数，照 Web 的 `getTotalThinkingSeconds`：
+ * 优先用历史数据里的 `elapsedSeconds`，否则用 `startedAt`/`endedAt`（还在思考时 `endedAt` 取 now）。
+ * 有一个块连时间都没有就返回 null——宁可不显示「用时」，也不编一个数字。
+ */
+internal fun thinkingSeconds(reply: Message.Assistant, now: Long): Int? {
+    var total = 0L
+    for (block in thinkingBlocks(reply)) {
+        val seconds = block.elapsedSeconds
+        if (seconds != null) {
+            total += (seconds * 1000).toLong()
+            continue
+        }
+        val started = block.startedAt ?: return null
+        total += (block.endedAt ?: now) - started
     }
-    if (seconds != null) {
-        return "已思考（用时 ${seconds.roundToInt().coerceAtLeast(1)} 秒）"
+    return maxOf(1, (total / 1000.0).roundToInt())
+}
+
+/** 正文是否已经有可读文字；模板块是服务端提示文案，不算正文。 */
+internal fun hasAnswerText(reply: Message.Assistant): Boolean =
+    reply.blocks.any { it is Block.Text && !it.isTemplate && it.text.isNotEmpty() }
+
+/** 思考是否还没出正文：这决定折叠条默认展开、窗口限行、发送键换停止。 */
+internal fun isThinkingInProgress(reply: Message.Assistant): Boolean =
+    (reply.isStreaming || reply.isPending) && !hasAnswerText(reply)
+
+/**
+ * 思考折叠条的标题；没有思考块时返回 null（整条折叠条都不画）。
+ *
+ * - 有正文：`已思考（用时 N 秒）`；历史数据没有时间就只写「已思考」；
+ * - 还在生成、还没有正文：`正在思考…`；
+ * - 已结束/停止/失败、又没有正文：`已停止思考`（Web 的 `messageThinkStopped`）。
+ */
+internal fun thinkingTitle(reply: Message.Assistant, now: Long): String? {
+    if (thinkingBlocks(reply).isEmpty()) {
+        return null
     }
-    // 有开始没结束 = 还在思考。thinking 块是逐段追加的，这时不能显示「已思考」。
-    val started = block.startedAt
-    if (started != null && block.endedAt == null) {
+    if (hasAnswerText(reply)) {
+        val seconds = thinkingSeconds(reply, now) ?: return "已思考"
+        return "已思考（用时 $seconds 秒）"
+    }
+    if (reply.isStreaming || reply.isPending) {
         return "正在思考…"
     }
-    return "已思考"
+    return "已停止思考"
 }
 
 /**
- * 助手消息下方的状态行；返回 null 表示不需要额外一行（正常结束且有正文）。
+ * 折叠条的默认展开状态：思考进行中展开（看得到实时思考），正文一到就收起。
  *
- * 与 `store.ts` 的状态白名单一致：判据来自 [Message.Assistant] 的 `status`，不自己发明新状态。
+ * 用户点过折叠后由界面层的覆盖值说了算；这里只给默认值。
  */
-internal fun replyStateLabel(reply: Message.Assistant): String? {
-    if (reply.isFailed) {
-        return reply.error?.message?.takeIf { it.isNotBlank() } ?: "回复失败"
-    }
-    if (reply.isPending) {
-        return "等待回复…"
-    }
-    if (reply.isStreaming) {
-        // 有正文就直接看正文；还没有正文时才提示「在干什么」。
-        if (reply.blocks.any { it is Block.Text && it.text.isNotEmpty() }) {
-            return null
-        }
-        return if (reply.thinking == true) "正在深度思考…" else "正在回复…"
-    }
-    if (reply.status == ReplyStatus.STOPPED) {
-        return "已停止"
-    }
-    return null
-}
+internal fun thinkingExpandedByDefault(reply: Message.Assistant): Boolean =
+    isThinkingInProgress(reply) && thinkingBlocks(reply).isNotEmpty()
 
-/** 提问附件的纯文本提示；没有附件返回 null。附件卡片是后续步骤（38–43 之后）。 */
-internal fun attachmentLabel(files: List<Attachment>): String? {
-    if (files.isEmpty()) {
+/** 复制用正文：跳过模板块，块之间空一行（与 Web 的复制文本一致）。 */
+internal fun replyPlainText(reply: Message.Assistant): String =
+    reply.blocks.filterIsInstance<Block.Text>()
+        .filter { !it.isTemplate && it.text.isNotEmpty() }
+        .joinToString("\n\n") { it.text }
+
+/** 首字之前的等待：流式中，且还没有任何块（已经有思考块就不算「等首字」）。 */
+internal fun waitingForFirstToken(reply: Message.Assistant): Boolean =
+    (reply.isStreaming || reply.isPending) && reply.blocks.isEmpty()
+
+/** 分支计数 `n / m`；只有多于一个版本时才返回（照 Web 的 `BranchSwitcher`）。 */
+internal fun branchLabel(versions: Versions?): String? {
+    if (versions == null || versions.ids.size <= 1) {
         return null
     }
-    return "附件：" + files.joinToString("、") { it.name.ifBlank { "未命名文件" } }
+    return "${versions.index + 1} / ${versions.ids.size}"
 }
 
 /**

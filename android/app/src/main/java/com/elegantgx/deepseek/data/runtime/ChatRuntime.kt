@@ -46,6 +46,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -483,6 +484,12 @@ class ChatRuntime @Inject constructor(
         requireStore().clearHistory()
         Unit
     }
+
+    /**
+     * 朗读：服务端 TTS 返回 24 kHz/单声道/16-bit 裸 PCM 的字节流。
+     * 惰性流：界面点「朗读」之前不会发请求；没连上服务器时抛 [IllegalStateException]。
+     */
+    fun synthesizeSpeech(text: String): Flow<ByteArray> = requireApi().synthesizeSpeech(text)
 
     /** 把服务端设置同时投影到发送路径（[settingsFlow]）与界面（[_info]）。 */
     private fun applySettings(snapshot: SettingsSnapshot) {

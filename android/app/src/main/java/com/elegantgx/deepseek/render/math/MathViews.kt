@@ -28,9 +28,10 @@ import com.elegantgx.deepseek.render.MdInline
 import com.halilibo.richtext.ui.string.InlineContent
 
 /**
- * 公式渲染的上下文：由 [com.elegantgx.deepseek.render.MarkdownText] 在正文入口算一次，
- * 用 CompositionLocal 传下来。三个值都是位图缓存的输入（或超宽判定输入），
- * 放一个对象里是为了让 `remember` 的键简单、且深浅色/字号变化时自动重算。
+ * 公式渲染的上下文：由正文入口（`AssistantBody`）量一次列宽、经
+ * [com.elegantgx.deepseek.render.MarkdownText] 下传，用 CompositionLocal 传给公式。
+ * 三个值都是位图缓存的输入（或超宽判定输入），放一个对象里是为了让 `remember` 的键简单、
+ * 且深浅色/字号变化时自动重算。
  *
  * [maxWidthPx] 是气泡里正文的可用宽度（px）；<= 0 或 [Int.MAX_VALUE] 表示未知，不做超宽判定。
  */

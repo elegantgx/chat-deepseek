@@ -4,10 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -18,31 +21,39 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
-import com.elegantgx.deepseek.data.state.ChatState
-import com.elegantgx.deepseek.data.state.ChatStore
+import com.elegantgx.deepseek.data.speech.ReadAloudPlayer
 import com.elegantgx.deepseek.data.state.Draft
 
 /**
  * 11（新对话）与 37（有消息）的聊天正文。
  *
- * **这是默认 UI，不是最终视觉**：3a-1 的判据是「状态层真的能被界面驱动」——
- * 消息列表读 `ChatState`，草稿、发送、流式、停止全部走真 [ChatStore]，
- * 这里没有一条假数据，也没有一个按下去不发生的按钮。
- *
- * 渲染管线（Markdown/代码高亮/数学/Mermaid）与自绘视觉是后续步骤：
- * 换的是这一层的呈现，事件与数据都不动。
+ * **3a-1 的原生 UI**：功能与交互都接真 [ChatRuntime]，但界面只用 Material3 默认组件，
+ * 不模仿设计稿的布局/配色/图标——视觉统一留到 3a-2。每个按钮都对应一个已实现的动作
+ * （状态层方法或朗读播放器），按钮平铺是这一阶段可以接受的。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,9 +66,35 @@ fun ChatScreen(
 ) {
     val store by runtime.store.collectAsStateWithLifecycle()
     val chat by runtime.chatState.collectAsStateWithLifecycle()
+    val info by runtime.info.collectAsStateWithLifecycle()
     val activeId = chat.activeId
     val session = activeId?.let { chat.sessionCache[it] }
     val draft = chat.drafts[activeId] ?: Draft()
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val clipboard = LocalClipboardManager.current
+
+    // 朗读器跟页面同生共死：离开聊天页就停声、放掉 AudioTrack。
+    val readAloud = remember { ReadAloudPlayer(scope) }
+    val speakingId by readAloud.playingMessageId.collectAsStateWithLifecycle()
+    DisposableEffect(readAloud) {
+        onDispose { readAloud.release() }
+    }
+    LaunchedEffect(readAloud) {
+        readAloud.errors.collect { snackbar.showSnackbar(it) }
+    }
+    // 切会话/换服务器后，上一条的朗读继续念是不对的。
+    LaunchedEffect(activeId) { readAloud.stop() }
+
+    val pickAttachments = rememberAttachmentPicker(
+        onPicked = { files ->
+            val error = store?.addDraftFiles(activeId, files)
+            if (error != null) {
+                scope.launch { snackbar.showSnackbar(error.message) }
+            }
+        },
+        onError = { message -> scope.launch { snackbar.showSnackbar(message) } },
+    )
 
     val title = activeId
         ?.let { id -> chat.sessions.firstOrNull { it.id == id }?.title }
@@ -81,30 +118,66 @@ fun ChatScreen(
         draft.prepare() != null
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(title) },
+                title = {
+                    Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 navigationIcon = {
                     TextButton(onClick = onOpenDrawer) { Text("菜单") }
                 },
                 actions = {
-                    TextButton(onClick = onNewChat) { Text("新对话") }
+                    TextButton(
+                        onClick = {
+                            readAloud.stop()
+                            onNewChat()
+                        },
+                    ) { Text("新对话") }
                 },
             )
         },
         bottomBar = {
             ChatInputBar(
                 text = draft.text,
+                draft = draft,
                 enabled = store != null && !chat.importingHistory,
                 canSend = canSend,
                 streaming = streaming,
+                thinking = info.preferences.thinking,
+                search = info.preferences.search,
                 onTextChange = { store?.setDraftText(activeId, it) },
                 onSend = {
+                    readAloud.stop()
                     if (store?.sendMessage(activeId) == true) {
                         onMessageSent()
                     }
                 },
-                onStop = { activeId?.let { store?.stopReply(it) } },
+                onStop = {
+                    readAloud.stop()
+                    activeId?.let { store?.stopReply(it) }
+                },
+                onAttach = pickAttachments,
+                onRetryAttachment = { id -> store?.retryDraftAttachment(activeId, id) },
+                onRemoveAttachment = { id -> store?.removeDraftAttachment(activeId, id) },
+                onToggleThinking = {
+                    scope.launch {
+                        try {
+                            runtime.updatePreferences { it.withThinking(!info.preferences.thinking) }
+                        } catch (e: Exception) {
+                            snackbar.showSnackbar("开关保存失败，请检查网络后重试")
+                        }
+                    }
+                },
+                onToggleSearch = {
+                    scope.launch {
+                        try {
+                            runtime.updatePreferences { it.withSearch(!info.preferences.search) }
+                        } catch (e: Exception) {
+                            snackbar.showSnackbar("开关保存失败，请检查网络后重试")
+                        }
+                    }
+                },
             )
         },
     ) { inset ->
@@ -128,16 +201,63 @@ fun ChatScreen(
                         loadError = activeId in chat.sessionLoadErrors,
                         onRetry = { activeId?.let { store?.ensureSessionLoaded(it) } },
                     )
-                    else -> ChatMessageList(
+                    else -> MessageListContent(
                         sessionId = activeId,
-                        rows = session.visibleMessages.filter {
-                            it is Message.User || it is Message.Assistant
-                        },
+                        session = session,
+                        streaming = streaming,
+                        speakingId = speakingId,
+                        runtime = runtime,
+                        clipboard = clipboard,
+                        snackbar = snackbar,
+                        scope = scope,
+                        readAloud = readAloud,
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun MessageListContent(
+    sessionId: String,
+    session: ChatSession,
+    streaming: Boolean,
+    speakingId: String?,
+    runtime: ChatRuntime,
+    clipboard: ClipboardManager,
+    snackbar: SnackbarHostState,
+    scope: CoroutineScope,
+    readAloud: ReadAloudPlayer,
+) {
+    ChatMessageList(
+        sessionId = sessionId,
+        rows = session.visibleMessages.filter { it is Message.User || it is Message.Assistant },
+        versions = remember(session) { session.versionGroups() },
+        busy = streaming,
+        speakingId = speakingId,
+        onCopy = { text ->
+            clipboard.setText(AnnotatedString(text))
+            scope.launch { snackbar.showSnackbar("已复制") }
+        },
+        onSpeak = { message ->
+            val text = replyPlainText(message)
+            if (text.isNotEmpty()) {
+                readAloud.toggle(message.id) { runtime.synthesizeSpeech(text) }
+            }
+        },
+        onRegenerate = { messageId ->
+            readAloud.stop()
+            runtime.store.value?.regenerateReply(sessionId, messageId)
+        },
+        onContinue = { messageId ->
+            readAloud.stop()
+            runtime.store.value?.continueReply(sessionId, messageId)
+        },
+        onSelectVersion = { messageId ->
+            runtime.store.value?.selectMessageVersion(sessionId, messageId)
+        },
+    )
 }
 
 @Composable
@@ -208,41 +328,75 @@ private fun SaveErrorBanner(onRetry: () -> Unit) {
 }
 
 /**
- * 输入栏。流式中只有一个动作可做：停止——这时发送会被状态层挡掉，画成可点的假按钮是骗人。
+ * 输入卡：文字 + 待发附件 + 开关 + 附件 + 发送/停止，全部用原生控件平铺。
  *
- * 底栏自己处理导航栏与输入法的 inset：targetSdk 35 在 Android 15 上强制 edge-to-edge，
- * Scaffold 的 `contentWindowInsets` 管不到 bottomBar。
+ * 附件没传完时发送键是灰的，与 `Draft.prepare()` 同一判据；语音输入（40/41）还没做，
+ * 所以这里不放麦克风。
  */
 @Composable
 private fun ChatInputBar(
     text: String,
+    draft: Draft,
     enabled: Boolean,
     canSend: Boolean,
     streaming: Boolean,
+    thinking: Boolean,
+    search: Boolean,
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onAttach: () -> Unit,
+    onRetryAttachment: (String) -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+    onToggleThinking: () -> Unit,
+    onToggleSearch: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .imePadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
+        if (draft.attachments.isNotEmpty()) {
+            DraftAttachmentList(
+                attachments = draft.attachments,
+                onRetry = onRetryAttachment,
+                onRemove = onRemoveAttachment,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         OutlinedTextField(
             value = text,
             onValueChange = onTextChange,
             enabled = enabled,
-            modifier = Modifier.weight(1f),
-            placeholder = { Text("发送消息…") },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("发消息…") },
             maxLines = 6,
         )
-        if (streaming) {
-            Button(onClick = onStop) { Text("停止") }
-        } else {
-            Button(onClick = onSend, enabled = canSend) { Text("发送") }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onToggleThinking, enabled = enabled) {
+                Text("深度思考：" + if (thinking) "开" else "关")
+            }
+            TextButton(onClick = onToggleSearch, enabled = enabled) {
+                Text("智能搜索：" + if (search) "开" else "关")
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onAttach, enabled = enabled) { Text("附件") }
+            if (streaming) {
+                TextButton(onClick = onStop) { Text("停止") }
+            } else {
+                Button(onClick = onSend, enabled = canSend) { Text("发送") }
+            }
         }
+        Text(
+            text = "回答由 AI 生成，仅供参考",
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

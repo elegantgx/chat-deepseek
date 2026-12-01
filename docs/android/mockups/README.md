@@ -6,7 +6,7 @@
 ## 目录
 
 ```text
-screens/            47 个页面，每个一个自包含 HTML（共用 mockup.css）
+screens/            47 张屏 + 37 的 6 张中间态稿，每个一个自包含 HTML（共用 mockup.css）
 mockup.css          全部样式；暗色规则在 @media (prefers-color-scheme: dark)
 assets/             稿子里引用的位图（站内浏览用的真实网页截图）
 shots/              渲染结果：shots/*.png 浅色、shots/dark/*.png 深色（gitignore）
@@ -14,6 +14,14 @@ shots/              渲染结果：shots/*.png 浅色、shots/dark/*.png 深色�
 
 > 编号 44–47 是后补的页面（测试成功 / 连接失败 / 本机登录 / 退出登录确认），按追加顺序编号，
 > 前 43 张不重排，免得动到文档里所有「37–43」这类引用。
+>
+> `chat-main-thinking` / `chat-main-thinking-open` / `chat-main-streaming` / `chat-main-files` /
+> `chat-main-stopped` / `chat-main-reply-failed` **不是新屏，也不编号**：它们是 37 在同一条数据上的
+> 中间态（思考中、思考展开、流式中、附件、已停止、失败）。
+> **这 6 张是 3a-2 的设计参考，3a-1 不实现**：3a-1 只用原生 Material3 保留思考展开/收起、
+> 复制/朗读、重新生成/继续生成、分支切换、附件选择与上传态、发送/停止等交互，
+> 不实现其中的布局/配色/图标/限行窗口。
+> 判据见 `docs/android-render.md` §5.2（3a-2 的视觉规范），改它们不用动 §8.1 的出口表。
 
 **稿子定的是什么**：结构、层次、信息密度、语气。它**不是像素契约**——Compose 不可能也不用
 逐像素还原 HTML（字体度量、行高取整、阴影都不同）。判据是「是不是同一套设计语言」。

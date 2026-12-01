@@ -114,7 +114,7 @@ go test ./... && go vet ./...
   连同 Activity 重建（小窗反复进出触发 5 次 `onCreate`，ipc 只拉起 1 次）都已实测。
   界面已开始：Compose 壳 + 连接流程已在真机走通真 ipc 与真 `/api/v1`；
   导航不再按三个粗阶段分叉，而是 45 个路由的显式状态机（出口表是事实源）。
-  会话列表/聊天/附件/设置照 `docs/android/mockups/` 一屏一屏铺，3a-1 只求可用。依赖底座：version catalog、Hilt(KSP) 提供进程级单例
+  会话列表/聊天/附件/设置按 `docs/android/mockups/` 的结构铺交互（3a-1 不套视觉），3a-1 只求可用。依赖底座：version catalog、Hilt(KSP) 提供进程级单例
   （`LocalServer`/`ChatRuntime`/`OkHttpClient`/数据目录）、Compose BOM 2024.12.01 + Material3、
   navigation-compose + hilt-navigation-compose，界面基类是 `ComponentActivity`。
   `data/` 已有：档案与账号落盘（`profile/`）、Keystore AES-GCM 凭据（`crypto/`）、
@@ -143,7 +143,7 @@ go test ./... && go vet ./...
   8s `callTimeout` 封顶 DNS，45 的「重连」用已存凭据恢复会话而不是只探活，
   19/45 补了 `ProbeFailed` 出口（探活失败清忙碌态，不再无限转圈），2026-12-01 修并真机确认
   （根因是 Tailscale MagicDNS 解析不稳定，Chrome 的 DNS 策略更宽容所以网页能开）），
-  408 条 JVM 单测（含「表外的事件一律原样返回」「每一屏都至少有一个出口」
+  423 条 JVM 单测（含「表外的事件一律原样返回」「每一屏都至少有一个出口」
   「挂上忙碌就必须有命令解下来」「登录命令带走当前屏的服务器」「栈里不会混两台服务器」
   「换服务器后返回不落回上一台」与执行器整链 fake 测试；本机入口「先服务、后登录」
   也有专项：服务停着落 09、服务在跑但会话不可用才落 46）；
@@ -203,13 +203,26 @@ go test ./... && go vet ./...
   已定但**未实现**：上传前图片缩放、「删除会话时清理不再引用的附件」、
   流式呈现的淡入/保底高度/平滑滚动/防抖
   （正文已按 Markdown 排版、代码块已高亮、公式与 Mermaid 已出图，但整条消息仍不做位图）。
-  **下一步是 37 的视觉与无稿状态**（流式中、思考展开、错误/重试等先补稿），
-  顺序与决定见 `docs/android-render.md`。
+  **3a-1 继续用原生 Material3，37 只保留交互（2026-12-01）**：37 这轮把「功能」和「视觉」
+  混在一起做，现在只留功能——按钮都在，但一律用 Material3 默认组件，不套设计稿。
+  保留的交互：思考展开/收起（简单 TextButton，不做 5 行限行窗口/渐隐/竖向箭头）、
+  复制、朗读（服务端 TTS，同一条再点停）、重新生成、继续生成、
+  分支上一个/下一个（多版本才出现）、附件选择（SAF）与待发附件的上传中/失败重试/移除
+  （纯文字行，不画缩略图/卡片）、深度思考/智能搜索开关（写服务端 `preferences`）、
+  发送/停止、失败提示、停止提示。
+  **视觉未做，推迟到 3a-2**：稿子的配色/字体/间距、手抄图标、气泡形状、输入卡外形、
+  附件卡缩略图、思考限行窗口与渐隐、等待三点动画、顶栏 66dp 等都不做；
+  `ui/screens/chat/ChatIcons.kt`、`AttachmentCards.kt` 这类只为视觉服务的文件删掉。
+  设计稿（47 张屏 + 37 的 6 张中间态稿）仍然有效，但只作 3a-2 的参考；
+  `docs/android-render.md` §5.2 的判据保留为 3a-2 的视觉规范，并注明 3a-1 不实现。
+  这一阶段的验收原则是「每个按钮的交互必须先有测试」：UI 只把按钮接到已测试的状态层/播放器
+  动作上，视觉之前先保证交互存在且可测。
+  **下一步**：继续 3a-1，用原生 UI 把 38–43 等交互补齐（只做按钮与行为，不做视觉），
+  再进 3a-2 统一做视觉；语音 40/41 与顶栏静音、输入卡麦克风仍不放，TTS 的 AudioFocus 也还没做。
   切到远程时停掉本机 `serve` 已由 `Effect.CloseLocal` 接上（停 serve → 关 ipc → 关连接），2026-12-01 真机复验通过。
   状态层照搬 `src/` 语义，不改 `src/`，保上游可合并。
-  静态界面示意 47 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：
+  静态界面示意 47 张 + 37 的 6 张中间态稿（`docs/android/mockups/`），聊天这一组（37–43）已定稿：
   有消息主界面、长按菜单、文本选中、按住说话（录音/上滑取消）、来源卡、站内浏览。
-  流式过程中的样子仍未出稿（行为已接「连续纯文本 + 250ms 格式化前缀」，稿子未出）。
 - 打包：`electron-builder.yml` 出 Linux/macOS 便携 zip（`chat-deepseek-<ver>-linux-amd64.zip`、
   `...-macos-arm64.zip`）和 Windows 只含单文件 NSIS setup 的 zip（`...-windows-amd64.zip`）；
   Go 二进制（也是 CLI）随包放在 `resources/bin/`；Linux 另发纯服务端 `...-linux-server-amd64.zip`。

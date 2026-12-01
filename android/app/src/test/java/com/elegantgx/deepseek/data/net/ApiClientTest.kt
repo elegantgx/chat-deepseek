@@ -8,6 +8,7 @@ import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -15,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * CSRF 的两个方向：**该带的时候必须带**（新建客户端、写请求前现取），
@@ -110,6 +112,52 @@ class ApiClientTest {
             """{"currentPassword":"old-pass","newPassword":"new-pass-1"}""",
             request.body.readUtf8(),
         )
+    }
+
+    @Test(timeout = 15_000)
+    fun `朗读请求带 CSRF 与正确的 JSON`() {
+        server.enqueue(meResponse("csrf-3"))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "audio/pcm")
+                .setBody(Buffer().write(byteArrayOf(1, 2, 3, 4))),
+        )
+
+        val chunks = runBlocking { client().synthesizeSpeech("你好").toList() }
+
+        // 裸 PCM 按块透传，界面/播放器拿到的是同样的字节。
+        assertEquals(listOf<Byte>(1, 2, 3, 4), chunks.flatMap { it.toList() })
+        assertNotNull(server.takeRequest(2, TimeUnit.SECONDS), "写请求前必须先取 CSRF")
+        val request = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("/api/v1/speech/tts", request.path)
+        assertEquals("POST", request.method)
+        assertEquals("csrf-3", request.getHeader("X-CSRF-Token"))
+        assertEquals("audio/pcm", request.getHeader("Accept"))
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("\"text\":\"你好\""))
+        assertTrue(body.contains("\"voice_id\":\"stella\""))
+        assertTrue(body.contains("\"format\":\"pcm\""))
+        assertTrue(body.contains("\"filter_markdown\":true"))
+    }
+
+    @Test(timeout = 15_000)
+    fun `朗读失败按 JSON 信封归一`() {
+        server.enqueue(meResponse("csrf-4"))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(400)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"error":{"code":"invalid_request","message":"正文为空"}}"""),
+        )
+
+        val error = runCatching {
+            runBlocking { client().synthesizeSpeech("").toList() }
+        }.exceptionOrNull()
+
+        assertTrue(error is ApiException)
+        assertEquals(400, (error as ApiException).status)
+        assertEquals("正文为空", error.message)
     }
 
     private fun client(): ApiClient = ApiClient(

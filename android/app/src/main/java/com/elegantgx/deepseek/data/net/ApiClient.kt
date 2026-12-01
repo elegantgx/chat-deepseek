@@ -277,6 +277,49 @@ class ApiClient(
         throw errorOf(code, bytes.toString(Charsets.UTF_8))
     }
 
+    /**
+     * 朗读：`POST /api/v1/speech/tts` 回的是**裸 PCM 字节流**（24 kHz、单声道、16-bit 小端），
+     * 边合成边下发；与 [downloadFile] 一样不能走 [send]，否则会拿音频去反序列化 JSON。
+     *
+     * 用 [flow] 惰性发请求：界面点「朗读」之前不会占一次网络；首帧到达就开始出声，
+     * 不攒整段（Web 端同样是边收边排程）。出错时响应体仍是 JSON 信封，按同一套规则归一。
+     */
+    fun synthesizeSpeech(text: String): Flow<ByteArray> = flow {
+        ensureCsrf()
+        val payload = buildJsonObject {
+            put("text", text)
+            // Android 还没有「朗读声音」设置项；先用 Web 的默认值，将来读 preferences.ttsVoice。
+            put("voice_id", TTS_VOICE)
+            put("format", "pcm")
+            put("filter_markdown", true)
+        }
+        val request = buildRequest("POST", "/api/v1/speech/tts", requestBody("POST", payload))
+            .newBuilder()
+            .header("Accept", "audio/pcm")
+            .build()
+        val response = try {
+            withContext(Dispatchers.IO) { client.newCall(request).execute() }
+        } catch (e: IOException) {
+            throw ApiException.network(e)
+        }
+        response.use { res ->
+            val body = res.body
+            if (res.code !in 200..299 || body == null) {
+                throw errorOf(res.code, body?.string().orEmpty())
+            }
+            val source = body.source()
+            val buffer = ByteArray(TTS_CHUNK_BYTES)
+            while (true) {
+                // OkHttp 的 source 是阻塞读：放到 IO 上读，再回到 flow 的上下文 emit。
+                val read = withContext(Dispatchers.IO) { source.read(buffer) }
+                if (read <= 0) {
+                    break
+                }
+                emit(buffer.copyOf(read))
+            }
+        }
+    }
+
     /** 把服务端的 `{"error":{code,message}}` 信封翻成 [ApiException]；读不懂就带上状态码。 */
     private fun errorOf(code: Int, text: String): ApiException {
         val error = runCatching { parseObject(text)["error"]?.jsonObject }.getOrNull()
@@ -355,5 +398,11 @@ class ApiClient(
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
         const val IMPORT_TIMEOUT_SECONDS = 180L
+
+        /** 与 Web 的默认朗读声音一致；设置页有 `ttsVoice` 之后从这里换。 */
+        const val TTS_VOICE = "stella"
+
+        /** 一次读 16 KB：够小，起播延迟不被缓冲吃掉；够大，不至于每帧一次系统调用。 */
+        const val TTS_CHUNK_BYTES = 16 * 1024
     }
 }

@@ -1,129 +1,170 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
-import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.Message
-import com.elegantgx.deepseek.data.model.ReplyError
 import com.elegantgx.deepseek.data.model.ReplyStatus
+import com.elegantgx.deepseek.data.model.Versions
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 聊天正文纯文本投影的判据。都是「模型 → 一行字」，不碰 Compose，所以能留在 JVM 单测里。
+ * 聊天气泡判据的 JVM 单测：思考用时/标题/默认展开、复制文本、等待首字、分支计数。
+ * 只碰模型与纯函数，不碰 Compose。
  */
 class ChatTextTest {
 
+    private fun reply(
+        status: String = ReplyStatus.STREAMING,
+        blocks: List<Block> = emptyList(),
+        thinking: Boolean? = null,
+    ) = Message.assistant(
+        id = "a",
+        createdAt = 0,
+        thinking = thinking,
+        status = status,
+        blocks = blocks,
+    )
+
+    private fun thinkingBlock(
+        text: String = "想",
+        startedAt: Long? = 1_000,
+        endedAt: Long? = null,
+        elapsed: Double? = null,
+    ): Block.Thinking {
+        val json = buildJsonObject {
+            put("type", "thinking")
+            put("thinking", text)
+            if (startedAt != null) put("startedAt", startedAt)
+            if (endedAt != null) put("endedAt", endedAt)
+            if (elapsed != null) put("elapsedSeconds", elapsed)
+        }
+        return Block.from(json) as Block.Thinking
+    }
+
     @Test
     fun `思考块按事件时间算秒`() {
-        val block = Block.thinking("想", signature = null, startedAt = 1_000).withEndedAt(13_000)
-        assertEquals("已思考（用时 12 秒）", thinkingLabel(block))
+        val reply = reply(blocks = listOf(thinkingBlock(startedAt = 1_000, endedAt = 13_000)))
+        assertEquals(12, thinkingSeconds(reply, now = 0))
     }
 
     @Test
     fun `历史数据只有 elapsedSeconds 时也算耗时`() {
-        val block = Block.from(
-            buildJsonObject {
-                put("type", "thinking")
-                put("thinking", "想")
-                put("elapsedSeconds", 7.4)
-            },
-        ) as Block.Thinking
-        assertEquals("已思考（用时 7 秒）", thinkingLabel(block))
+        val reply = reply(blocks = listOf(thinkingBlock(startedAt = null, elapsed = 7.4)))
+        assertEquals(7, thinkingSeconds(reply, now = 0))
     }
 
     @Test
-    fun `有开始没结束表示还在思考`() {
-        val block = Block.thinking("想", signature = null, startedAt = 1_000)
-        assertEquals("正在思考…", thinkingLabel(block))
-    }
-
-    @Test
-    fun `没有时间的思考块不留白`() {
-        val block = Block.thinking("想", signature = null, startedAt = null)
-        assertEquals("已思考", thinkingLabel(block))
-    }
-
-    @Test
-    fun `等待回复`() {
-        assertEquals("等待回复…", replyStateLabel(Message.assistant(id = "a", createdAt = 0)))
-    }
-
-    @Test
-    fun `流式思考且还没有正文`() {
-        val reply = Message.assistant(
-            id = "a",
-            createdAt = 0,
-            thinking = true,
-            status = ReplyStatus.STREAMING,
-        )
-        assertEquals("正在深度思考…", replyStateLabel(reply))
-    }
-
-    @Test
-    fun `流式已有正文就不再提示状态`() {
-        val reply = Message.assistant(
-            id = "a",
-            createdAt = 0,
-            status = ReplyStatus.STREAMING,
-            blocks = listOf(Block.text("你好")),
-        )
-        assertNull(replyStateLabel(reply))
-    }
-
-    @Test
-    fun `失败带服务端文案时优先显示它`() {
-        val reply = Message.assistant(id = "a", createdAt = 0, status = ReplyStatus.ERROR)
-            .withError(ReplyError.of("network", "网络错误"))
-        assertEquals("网络错误", replyStateLabel(reply))
-    }
-
-    @Test
-    fun `失败没有文案时也有兜底`() {
-        val reply = Message.assistant(id = "a", createdAt = 0, status = ReplyStatus.ERROR)
-        assertEquals("回复失败", replyStateLabel(reply))
-    }
-
-    @Test
-    fun `停止与正常结束`() {
-        assertEquals(
-            "已停止",
-            replyStateLabel(Message.assistant(id = "a", createdAt = 0, status = ReplyStatus.STOPPED)),
-        )
-        assertNull(replyStateLabel(Message.assistant(id = "a", createdAt = 0, status = ReplyStatus.DONE)))
-    }
-
-    @Test
-    fun `附件提示把文件名排成一行`() {
-        assertNull(attachmentLabel(emptyList()))
-        val files = listOf(
-            Attachment.of("1", "s1", "a.png", 10, true, "image/png"),
-            Attachment.of("2", null, "", 0, false, "text/plain"),
-        )
-        assertEquals("附件：a.png、未命名文件", attachmentLabel(files))
-    }
-
-    @Test
-    fun `内容长度只数正文与思考`() {
-        val reply = Message.assistant(
-            id = "a",
-            createdAt = 0,
+    fun `多段思考求和`() {
+        val reply = reply(
             blocks = listOf(
-                Block.text("ab"),
-                Block.thinking("想", signature = null, startedAt = null),
+                thinkingBlock(startedAt = 0, endedAt = 3_000),
+                thinkingBlock(startedAt = 10_000, endedAt = 18_000),
             ),
         )
-        assertEquals(3, contentLength(reply))
+        assertEquals(11, thinkingSeconds(reply, now = 0))
     }
 
     @Test
-    fun `流式正文超过上限时退回纯文本`() {
-        // 非流式（定稿/历史会话）一律完整排版，不受上限影响。
-        assertEquals(true, streamingMarkdownEnabled(streaming = false, textLength = 100_000))
-        // 上限本身仍排版；超过一个字符就退回纯文本。
-        assertEquals(true, streamingMarkdownEnabled(streaming = true, textLength = STREAMING_MARKDOWN_MAX_CHARS))
-        assertEquals(false, streamingMarkdownEnabled(streaming = true, textLength = STREAMING_MARKDOWN_MAX_CHARS + 1))
+    fun `思考中把 now 算进耗时`() {
+        val reply = reply(blocks = listOf(thinkingBlock(startedAt = 0, endedAt = null)))
+        assertEquals(5, thinkingSeconds(reply, now = 5_000))
+    }
+
+    @Test
+    fun `有一个块没有时间就不显示用时`() {
+        val reply = reply(
+            blocks = listOf(
+                thinkingBlock(startedAt = 0, endedAt = 3_000),
+                thinkingBlock(startedAt = null, endedAt = null),
+            ),
+        )
+        assertNull(thinkingSeconds(reply, now = 0))
+    }
+
+    @Test
+    fun `思考标题：进行中是正在思考`() {
+        val reply = reply(blocks = listOf(thinkingBlock(startedAt = 0)))
+        assertEquals("正在思考…", thinkingTitle(reply, now = 2_000))
+    }
+
+    @Test
+    fun `思考标题：正文到达后显示用时`() {
+        val reply = reply(
+            blocks = listOf(thinkingBlock(startedAt = 0, endedAt = 12_000), Block.text("回答")),
+        )
+        assertEquals("已思考（用时 12 秒）", thinkingTitle(reply, now = 0))
+    }
+
+    @Test
+    fun `思考标题：没有时间戳时不留空`() {
+        val reply = reply(blocks = listOf(thinkingBlock(startedAt = null), Block.text("回答")))
+        assertEquals("已思考", thinkingTitle(reply, now = 0))
+    }
+
+    @Test
+    fun `思考标题：没有正文就结束是已停止思考`() {
+        val reply = reply(
+            status = ReplyStatus.STOPPED,
+            blocks = listOf(thinkingBlock(startedAt = 0, endedAt = 1_000)),
+        )
+        assertEquals("已停止思考", thinkingTitle(reply, now = 0))
+    }
+
+    @Test
+    fun `没有思考块就没有折叠条标题`() {
+        assertNull(thinkingTitle(reply(blocks = listOf(Block.text("回答"))), now = 0))
+    }
+
+    @Test
+    fun `默认展开只在思考进行中`() {
+        val thinking = thinkingBlock(startedAt = 0)
+        assertTrue(thinkingExpandedByDefault(reply(blocks = listOf(thinking))))
+        assertFalse(
+            thinkingExpandedByDefault(reply(status = ReplyStatus.DONE, blocks = listOf(thinking))),
+        )
+        assertFalse(
+            thinkingExpandedByDefault(
+                reply(blocks = listOf(thinking, Block.text("回答"))),
+            ),
+        )
+    }
+
+    @Test
+    fun `复制文本跳过模板块并空行分块`() {
+        val reply = reply(
+            status = ReplyStatus.DONE,
+            blocks = listOf(
+                Block.text("第一段"),
+                Block.text("提示").withTemplate(true),
+                Block.text("第二段"),
+            ),
+        )
+        assertEquals("第一段\n\n第二段", replyPlainText(reply))
+    }
+
+    @Test
+    fun `等待首字只在还没有任何块时成立`() {
+        assertTrue(waitingForFirstToken(reply()))
+        assertFalse(waitingForFirstToken(reply(blocks = listOf(thinkingBlock(startedAt = 0)))))
+        assertFalse(waitingForFirstToken(reply(status = ReplyStatus.DONE)))
+    }
+
+    @Test
+    fun `分支计数只在多版本时出现`() {
+        assertNull(branchLabel(null))
+        assertNull(branchLabel(Versions(listOf("a"), 0)))
+        assertEquals("2 / 3", branchLabel(Versions(listOf("a", "b", "c"), 1)))
+    }
+
+    @Test
+    fun `流式正文字数上限`() {
+        assertTrue(streamingMarkdownEnabled(streaming = true, textLength = 100))
+        assertFalse(streamingMarkdownEnabled(streaming = true, textLength = STREAMING_MARKDOWN_MAX_CHARS + 1))
+        assertTrue(streamingMarkdownEnabled(streaming = false, textLength = 100_000))
     }
 }

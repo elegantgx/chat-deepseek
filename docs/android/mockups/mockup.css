@@ -2923,3 +2923,276 @@ body {
     color: #f9fafb;
   }
 }
+
+/* ---------- 37 的中间态：流式中 / 附件 / 失败与已停止 ---------- */
+
+/* 短会话贴顶显示：只有一条问答时内容不够高，贴底会留下半屏空白；
+   chat-main 那种长内容仍然贴底（等价于已经滚到底）。实现里 LazyColumn 也是贴顶。 */
+.chat-stream.is-top {
+  justify-content: flex-start;
+  padding-top: 12px;
+}
+
+/* 思考展开：字号与收起条一致，只把正文弱化成 --text-3。
+   不画 Web 的步骤时间线：Android 暂时不画搜索/工具步骤，等 42 的来源一起加，
+   先给一条竖线反而会让「思考被搜索打断」更像两段。 */
+.thinking-body {
+  margin: 0 0 10px 22px;
+  color: var(--text-3);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.thinking-body p {
+  margin: 0 0 10px;
+}
+
+.thinking-body p:last-child {
+  margin-bottom: 0;
+}
+
+/* 思考进行中的限行窗口：固定 5 行（22×5 = 110），内容贴底（自动跟到最新）。
+   段间距归零，窗口高度才是行的整数倍，顶边不会切在半截字上；
+   「上面还有」由首行从句子中间开始 + 标题行的竖向双箭头表达，不另加渐隐。
+   展开后的全文不用这个类。 */
+.thinking-clamp {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 110px;
+  overflow: hidden;
+}
+
+.thinking-clamp p {
+  margin: 0;
+}
+
+/* 顶边一道很浅的渐隐：提示上面还有内容；只压住首行上沿，不遮字 */
+.thinking-clamp::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 10px;
+  background: linear-gradient(to bottom, var(--bg), transparent);
+}
+
+/* 展开时箭头朝下；收起继续用稿子里的 chevron-right */
+.thinking-row .chevron.is-down {
+  transform: rotate(90deg);
+}
+
+/* 回复末尾的提示行：失败用 --danger，已停止等收尾用弱化灰。
+   图标与首行文字对齐（14/22 的正文 → 顶 4） */
+.reply-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-3);
+}
+
+.reply-notice.is-error {
+  color: var(--danger);
+}
+
+.reply-notice svg {
+  flex: 0 0 auto;
+  margin-top: 4px;
+}
+
+/* 续写：outlined 小按钮，只在「已停止」时出现；高度与设置页的小按钮一致 */
+.continue-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  margin-top: 10px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+/* 流式中发送键换成停止：同尺寸同位置，方块比叉号更像「停」 */
+.stop-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #ffffff;
+}
+
+/* 输入卡里的待发附件：超出就横向裁掉（真机是横向滚动），附件没传完时发送键保持禁用 */
+.attach-strip {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px 0;
+  overflow: hidden;
+}
+
+.attach-item {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  width: 166px;
+  height: 52px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--fill-2);
+}
+
+.attach-item.is-failed {
+  border-color: var(--danger);
+}
+
+.attach-thumb {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: var(--fill-3);
+  color: var(--text-3);
+}
+
+.attach-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attach-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.attach-state {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 失败只把边框与状态行描红，文件名保持正文色：要读的是「哪个文件没上去」 */
+.attach-item.is-failed .attach-state {
+  color: var(--danger);
+}
+
+/* 上传中的转圈用静态圆弧，稿子不假装在动 */
+.attach-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  border: 2px solid var(--pending-line);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  vertical-align: -2px;
+}
+
+/* 移除键压在卡片右上角 */
+.attach-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--text-3);
+  color: var(--bg);
+}
+
+.attach-remove svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+}
+
+/* 用户消息的附件：贴右、与气泡同宽上限。
+   图片给 132×99 的圆角缩略，其它文件是一行卡（图标 + 文件名 + 大小），
+   文件名不塞进气泡正文——气泡是用户写的话，附件是另一层信息。 */
+.msg-user.is-stack {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.msg-attachments {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.msg-attach-image {
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 99px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--fill-3);
+  color: var(--text-3);
+}
+
+.msg-attach-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 232px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.msg-attach-file .file-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--fill-3);
+  color: var(--text-3);
+}
+
+.msg-attach-file .file-name {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.msg-attach-file .file-size {
+  color: var(--ink-4);
+  font-size: 11px;
+  line-height: 15px;
+}
