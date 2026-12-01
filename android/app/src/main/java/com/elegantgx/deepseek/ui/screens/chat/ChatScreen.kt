@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +82,7 @@ import kotlinx.coroutines.launch
 import com.elegantgx.deepseek.data.connection.Route
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
+import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.net.ApiException
@@ -144,8 +146,17 @@ fun ChatScreen(
     LaunchedEffect(readAloud) {
         readAloud.errors.collect { snackbar.showSnackbar(it.resolve(context)) }
     }
-    // 切会话/换服务器后，上一条的朗读继续念是不对的。
-    LaunchedEffect(activeId) { readAloud.stop() }
+    // 消息里的图片：点缩略图看大图。和 40/41 一样是「37 上的一层」，属于界面状态，不进路由。
+    var imagePreview by remember { mutableStateOf<Attachment?>(null) }
+    // 原件读取器只依赖 runtime；remember 住，避免每次重组都把新 lambda 传进消息列表。
+    val loadImageBytes: suspend (Attachment) -> ByteArray? = remember(runtime) {
+        { attachment -> runtime.attachmentBytes(attachment) }
+    }
+    // 切会话/换服务器后，上一条的朗读继续念是不对的；挂着的大图也一并关掉。
+    LaunchedEffect(activeId) {
+        readAloud.stop()
+        imagePreview = null
+    }
 
     val picker = rememberAttachmentPicker(
         onPicked = { files ->
@@ -333,13 +344,17 @@ fun ChatScreen(
         session?.visibleMessages?.firstOrNull { it.id == id }
     }
 
+    // 右滑打开会话抽屉（12）：横向拖动累计超过 72dp 就换屏。
+    // 3a-1 不做跟手动画，也不从屏幕左缘判定——左缘要留给系统返回手势。
+    val drawerSwipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
     Scaffold(
-        modifier = Modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
-                userTouchSignal++
-            }
-        },
+        modifier = Modifier
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    userTouchSignal++
+                }
+            },
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -449,7 +464,31 @@ fun ChatScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    // 右滑打开会话抽屉：只挂在消息区，输入框的文本选择、顶栏点击都不受影响。
+                    // 3a-1 不做跟手动画，也不从屏幕左缘判定——左缘要留给系统返回手势。
+                    .pointerInput(drawerSwipeThresholdPx) {
+                        var travelled = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { travelled = 0f },
+                            onDragCancel = { travelled = 0f },
+                            onDragEnd = {
+                                if (travelled >= drawerSwipeThresholdPx) {
+                                    onEvent(UiEvent.OpenDrawer)
+                                }
+                                travelled = 0f
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                travelled += dragAmount
+                                // 消费掉横向位移，避免同一次拖动被下层再解释一遍。
+                                change.consume()
+                            },
+                        )
+                    },
+            ) {
                 when {
                     store == null -> CenteredHint(stringResource(R.string.android_connecting))
                     activeId == null -> EmptyChat()
@@ -472,6 +511,8 @@ fun ChatScreen(
                         onOpenSources = { id, index ->
                             onEvent(UiEvent.OpenSourceCard(id, index))
                         },
+                        loadImageBytes = loadImageBytes,
+                        onOpenImage = { attachment -> imagePreview = attachment },
                     )
                 }
             }
@@ -519,6 +560,16 @@ fun ChatScreen(
                 onEvent(UiEvent.CopyText)
             },
             onDismiss = { onEvent(UiEvent.Back) },
+        )
+    }
+
+    // ---------- 图片大图 ----------
+    // 37 上盖一层：黑底全屏、等比完整显示；没有手势缩放/翻页（3a-2）。
+    imagePreview?.let { attachment ->
+        AttachmentImageViewer(
+            attachment = attachment,
+            loadBytes = loadImageBytes,
+            onDismiss = { imagePreview = null },
         )
     }
 
@@ -732,6 +783,8 @@ private fun MessageListContent(
     readAloud: ReadAloudPlayer,
     onLongPress: (String) -> Unit,
     onOpenSources: (String, Int?) -> Unit,
+    loadImageBytes: suspend (Attachment) -> ByteArray?,
+    onOpenImage: (Attachment) -> Unit,
 ) {
     val context = LocalContext.current
     ChatMessageList(
@@ -743,6 +796,8 @@ private fun MessageListContent(
         speakingId = speakingId,
         onLongPress = onLongPress,
         onOpenSources = onOpenSources,
+        loadImageBytes = loadImageBytes,
+        onOpenImage = onOpenImage,
         onCopy = { text ->
             clipboard.setText(AnnotatedString(text))
             scope.launch { snackbar.showSnackbar(context.getString(R.string.copied)) }

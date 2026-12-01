@@ -21,6 +21,7 @@ import com.elegantgx.deepseek.data.history.FIXED_TEXT_RESOLVER
 import com.elegantgx.deepseek.data.history.FileZipSource
 import com.elegantgx.deepseek.data.history.ResolveText
 import com.elegantgx.deepseek.data.history.ImportProgress
+import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.net.ApiClient
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.net.LocalTargetResolver
@@ -516,6 +517,19 @@ class ChatRuntime @Inject constructor(
      * 与 TTS 一样在数据层收口——界面只负责录音与把文字填进草稿。
      */
     suspend fun transcribe(audio: ByteArray): String = requireApi().transcribe(audio)
+
+    /**
+     * 读一条附件原件给界面显示（消息里的图片缩略图/大图）。
+     *
+     * 本地那份优先——它就是当初上传的字节；导入的历史附件本地没有，再问服务端要
+     * （`GET /api/v1/files/{serverId}`）。读不到返回 null，界面按「读取失败」处理，
+     * 不把网络/协议细节抛进组合阶段。
+     */
+    suspend fun attachmentBytes(attachment: Attachment): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching { localFiles.load(attachment.id) }.getOrNull()?.let { return@withContext it }
+        val serverId = attachment.serverId?.takeIf { it.isNotBlank() } ?: return@withContext null
+        runCatching { requireApi().downloadFile(serverId) }.getOrNull()
+    }
 
     /** 把服务端设置同时投影到发送路径（[settingsFlow]）与界面（[_info]）。 */
     private fun applySettings(snapshot: SettingsSnapshot) {

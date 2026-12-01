@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Block
+import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.model.ReplyStatus
 import com.elegantgx.deepseek.data.model.Versions
@@ -118,6 +119,10 @@ internal fun ChatMessageList(
      * null 是来源条的完整总览。
      */
     onOpenSources: (String, Int?) -> Unit,
+    /** 读图片附件原件（本地优先、没有就问服务端）；缩略图与全屏大图共用。 */
+    loadImageBytes: suspend (Attachment) -> ByteArray?,
+    /** 点图片缩略图：打开全屏大图。 */
+    onOpenImage: (Attachment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 末尾放一个 1dp 锚点：滚到它就等于滚到底，不用自己算内容高度。
@@ -263,6 +268,8 @@ internal fun ChatMessageList(
                 when (message) {
                     is Message.User -> UserMessageRow(
                         message = message,
+                        loadImageBytes = loadImageBytes,
+                        onOpenImage = onOpenImage,
                         onLongPress = onLongPress,
                     )
                     is Message.Assistant -> AssistantMessageRow(
@@ -318,7 +325,15 @@ internal fun ChatMessageList(
  * 附件缩略图还要下载与解码，属于功能之外的开销，视觉阶段再决定画不画。
  */
 @Composable
-private fun UserMessageRow(message: Message.User, onLongPress: (String) -> Unit) {
+private fun UserMessageRow(
+    message: Message.User,
+    loadImageBytes: suspend (Attachment) -> ByteArray?,
+    onOpenImage: (Attachment) -> Unit,
+    onLongPress: (String) -> Unit,
+) {
+    // 图片排在气泡上方（官方 App 是图在前、文字在后），文件卡片排在气泡下方；
+    // 混合发送时顺序固定成这样，不按服务端数组里谁先谁后跳来跳去。
+    val (images, files) = splitAttachmentFiles(message.files)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -329,6 +344,14 @@ private fun UserMessageRow(message: Message.User, onLongPress: (String) -> Unit)
             },
         horizontalAlignment = Alignment.End,
     ) {
+        if (images.isNotEmpty()) {
+            UserImageAttachments(
+                files = images,
+                loadBytes = loadImageBytes,
+                onOpenImage = onOpenImage,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
         if (message.content.isNotBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -341,8 +364,9 @@ private fun UserMessageRow(message: Message.User, onLongPress: (String) -> Unit)
                 )
             }
         }
-        // 附件只列文件名与大小；缩略图属于 3a-2，见 `AttachmentRows.kt`。
-        UserAttachmentList(files = message.files)
+        if (files.isNotEmpty()) {
+            UserFileAttachments(files = files, modifier = Modifier.padding(top = 6.dp))
+        }
     }
 }
 

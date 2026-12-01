@@ -1,21 +1,29 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.state.DraftAttachment
 import com.elegantgx.deepseek.data.state.DraftUpload
-import com.elegantgx.deepseek.ui.i18n.tr
 import kotlin.math.roundToLong
 
 /**
@@ -28,17 +36,83 @@ import kotlin.math.roundToLong
  * 组件只用 Material3 原生：尺寸与间距也不写死，交给默认排版。
  */
 
-/** 用户消息里的附件：一行「附件：文件名」加大小；图片同样只列名字，不画缩略图（缩略图属于 3a-2）。 */
+/**
+ * 一条用户消息的附件分成两组：图片画缩略图（排在气泡上方），其余画文件卡片（排在气泡下方）。
+ *
+ * 顺序保持消息里的原顺序。纯函数，JVM 单测覆盖（见 `AttachmentFormatTest`）。
+ */
+internal fun splitAttachmentFiles(files: List<Attachment>): Pair<List<Attachment>, List<Attachment>> =
+    files.filter { it.isImage } to files.filterNot { it.isImage }
+
+/**
+ * 用户消息里的图片：缩略图排在气泡上方（官方 App 的形态是图在前、文字气泡在后）。
+ *
+ * 点一张开全屏大图；缩略图是 96dp 原生方块，比例/间距/圆角细节留 3a-2 按稿子再做。
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun UserAttachmentList(files: List<Attachment>, modifier: Modifier = Modifier) {
+internal fun UserImageAttachments(
+    files: List<Attachment>,
+    loadBytes: suspend (Attachment) -> ByteArray?,
+    onOpenImage: (Attachment) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     if (files.isEmpty()) {
         return
     }
-    Column(modifier = modifier) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         files.forEach { file ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = tr(R.string.android_attachment_prefix, "name" to file.name))
-                Text(text = " ${formatFileSize(file.size)}")
+            AttachmentThumbnail(
+                attachment = file,
+                loadBytes = loadBytes,
+                onOpen = { onOpenImage(file) },
+            )
+        }
+    }
+}
+
+/**
+ * 用户消息里的非图片附件：文件卡片（名字 + 大小），**不可点击**。
+ *
+ * 服务端没有「预览/下载到本地」这个动作，点开只能是假交互；等真有动作（比如用系统查看器
+ * 打开下载的原件）再接点击，现在只保证信息不丢。
+ */
+@Composable
+internal fun UserFileAttachments(files: List<Attachment>, modifier: Modifier = Modifier) {
+    if (files.isEmpty()) {
+        return
+    }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        files.forEach { file ->
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 240.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = file.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = formatFileSize(file.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
