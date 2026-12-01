@@ -97,6 +97,30 @@ internal sealed interface AttachmentImageState {
  * 读原件 → 按目标长边采样解码。网络/解码失败一律归 [AttachmentImageState.Failed]，
  * 界面只贴一句「读取附件失败」；缩略图失败不影响消息其余部分。
  */
+/**
+ * 解码一张图并按目标长边采样，结果进 LruCache。
+ *
+ * [cacheKey] 由调用方给：已发送附件用「id@目标长边」，草稿用「draft:id@目标长边」——
+ * 草稿的字节只在内存里（还没上传），不能和已发送附件的缓存混用同一个键。
+ */
+private fun decodeAttachmentBitmap(bytes: ByteArray, targetEdgePx: Int, cacheKey: String): AttachmentImageState {
+    AttachmentImageCache.get(cacheKey)?.let { return AttachmentImageState.Ready(it.asImageBitmap()) }
+
+    // 先只读尺寸，再按采样档解码：图片再大，峰值内存也只有一次「目标尺寸级」的位图。
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+        return AttachmentImageState.Failed
+    }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = displayImageSampleSize(bounds.outWidth, bounds.outHeight, targetEdgePx)
+    }
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        ?: return AttachmentImageState.Failed
+    AttachmentImageCache.put(cacheKey, bitmap)
+    return AttachmentImageState.Ready(bitmap.asImageBitmap())
+}
+
 private suspend fun loadAttachmentImage(
     attachment: Attachment,
     targetEdgePx: Int,
@@ -107,20 +131,26 @@ private suspend fun loadAttachmentImage(
 
     val bytes = runCatching { loadBytes(attachment) }.getOrNull()
         ?: return@withContext AttachmentImageState.Failed
+    decodeAttachmentBitmap(bytes, targetEdgePx, key)
+}
 
-    // 先只读尺寸，再按采样档解码：图片再大，峰值内存也只有一次「目标尺寸级」的位图。
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-        return@withContext AttachmentImageState.Failed
+/**
+ * 待发附件的图片预览：字节就在内存里（用户刚选的），不需要走网络/本地原件那条路；
+ * 仍按缩略图目标尺寸采样解码，键里带 `draft:` 前缀。
+ */
+@Composable
+internal fun rememberDraftImage(
+    attachmentId: String,
+    bytes: ByteArray,
+    targetEdgePx: Int = THUMBNAIL_EDGE_PX,
+): State<AttachmentImageState> = produceState<AttachmentImageState>(
+    initialValue = AttachmentImageState.Loading,
+    attachmentId,
+    targetEdgePx,
+) {
+    value = withContext(Dispatchers.IO) {
+        decodeAttachmentBitmap(bytes, targetEdgePx, "draft:$attachmentId@$targetEdgePx")
     }
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = displayImageSampleSize(bounds.outWidth, bounds.outHeight, targetEdgePx)
-    }
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        ?: return@withContext AttachmentImageState.Failed
-    AttachmentImageCache.put(key, bitmap)
-    AttachmentImageState.Ready(bitmap.asImageBitmap())
 }
 
 @Composable

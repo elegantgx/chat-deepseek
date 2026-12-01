@@ -1,23 +1,37 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.R
@@ -119,16 +133,18 @@ internal fun UserFileAttachments(files: List<Attachment>, modifier: Modifier = M
 }
 
 /**
- * 输入卡里的待发附件：一行文件名 + 上传状态，失败可重试时多一个「重试」，每行都能「移除」。
+ * 输入卡上方的待发附件：形态与已发送消息里的附件一致（图片缩略图、文件卡片），
+ * 每一条右上角多一个「×」取消上传/移除。
  *
- * 状态直接照 `DraftUpload` 的三态分：
- * - 上传中：16dp 的原生进度圈 + 「上传中…」，这时草稿不能发送；
- * - 已就绪：显示文件大小（能发就能看到是多大）；
- * - 失败：只有 `retryable` 才给「重试」——不可重试的再传一次也会失败，摆个按钮是假控件。
- * 重试与移除是两个独立按钮，不挂整行点击：想删掉一个失败文件时不能顺手又触发一次上传。
+ * 状态照 `DraftUpload` 的三态：
+ * - 上传中：图片盖半透明底 + 进度圈，文件卡里写「上传中…」；这时草稿不能发送；
+ * - 已就绪：不再额外提示（能发就说明传完了）；
+ * - 失败：可重试的给「重试」入口（图片点覆盖层、文件卡里的小按钮），不可重试只写失败文案。
+ * 「×」与「重试」分开：想删掉一个失败文件时不能顺手又触发一次上传。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DraftAttachmentList(
+internal fun DraftAttachmentPreviews(
     attachments: List<DraftAttachment>,
     onRetry: (String) -> Unit,
     onRemove: (String) -> Unit,
@@ -137,41 +153,187 @@ internal fun DraftAttachmentList(
     if (attachments.isEmpty()) {
         return
     }
-    Column(modifier = modifier) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         attachments.forEach { attachment ->
-            val upload = attachment.upload
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // 文件名与状态给一个权重撑开，两个按钮留在右侧；长文件名靠 weight 挤压，不挤按钮。
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = attachment.file.name)
-                    DraftUploadStatus(upload = upload, bytes = attachment.file.size)
-                }
-                val failed = upload as? DraftUpload.Failed
-                // 不可重试的失败不给按钮，见上面「假控件」的说明。
-                if (failed?.retryable == true) {
-                    TextButton(onClick = { onRetry(attachment.id) }) {
-                        Text(text = stringResource(R.string.retry))
-                    }
-                }
-                TextButton(onClick = { onRemove(attachment.id) }) {
-                    Text(text = stringResource(R.string.android_remove))
-                }
+            if (attachment.file.isImage) {
+                DraftImagePreview(attachment = attachment, onRetry = onRetry, onRemove = onRemove)
+            } else {
+                DraftFilePreview(attachment = attachment, onRetry = onRetry, onRemove = onRemove)
             }
         }
     }
 }
 
-/** 待发附件的状态行：上传中转圈 + 文案、就绪给大小、失败给文案。 */
+/** 待发图片：缩略图 + 上传态覆盖 + 右上角 ×。 */
 @Composable
-private fun DraftUploadStatus(upload: DraftUpload, bytes: Long) {
-    when (upload) {
-        DraftUpload.Uploading -> Row(verticalAlignment = Alignment.CenterVertically) {
-            // 16dp 是原生进度圈的常用内联尺寸；不另调线宽与颜色，保持 Material3 默认。
-            CircularProgressIndicator(modifier = Modifier.size(16.dp))
-            Text(text = stringResource(R.string.android_uploading))
+private fun DraftImagePreview(
+    attachment: DraftAttachment,
+    onRetry: (String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    val state by rememberDraftImage(attachment.id, attachment.file.bytes)
+    Box(modifier = Modifier.size(96.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (val current = state) {
+                AttachmentImageState.Loading -> CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                AttachmentImageState.Failed -> Text(
+                    text = stringResource(R.string.android_attachment_read_failed),
+                    style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                is AttachmentImageState.Ready -> Image(
+                    bitmap = current.bitmap,
+                    contentDescription = attachment.file.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
-        is DraftUpload.Done -> Text(text = formatFileSize(bytes))
-        is DraftUpload.Failed -> Text(text = stringResource(R.string.upload_file_status_failed))
+        // 上传态盖一层：上传中转圈；失败时点覆盖层重试（只有可重试才给点击）。
+        when (val upload = attachment.upload) {
+            DraftUpload.Uploading -> UploadScrim {
+                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp))
+            }
+            is DraftUpload.Failed -> UploadScrim(
+                onClick = if (upload.retryable) {
+                    { onRetry(attachment.id) }
+                } else {
+                    null
+                },
+            ) {
+                if (upload.retryable) {
+                    Text(text = stringResource(R.string.retry), color = Color.White)
+                } else {
+                    Text(
+                        text = stringResource(R.string.upload_file_status_failed),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            is DraftUpload.Done -> Unit
+        }
+        RemoveBadge(
+            onClick = { onRemove(attachment.id) },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(2.dp),
+        )
+    }
+}
+
+/** 待发文件：与消息里同款的文件卡片（名字 + 大小/上传态），右侧 ×。 */
+@Composable
+private fun DraftFilePreview(
+    attachment: DraftAttachment,
+    onRetry: (String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.widthIn(max = 200.dp)) {
+                Text(
+                    text = attachment.file.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                when (val upload = attachment.upload) {
+                    DraftUpload.Uploading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 14dp 是卡片内联状态的常用尺寸；保持 Material3 默认样式。
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp))
+                        Text(
+                            text = stringResource(R.string.android_uploading),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    is DraftUpload.Done -> Text(
+                        text = formatFileSize(attachment.file.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    is DraftUpload.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.upload_file_status_failed),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        // 不可重试的失败不给按钮：再传一次也会失败，摆个按钮是假控件。
+                        if (upload.retryable) {
+                            TextButton(
+                                onClick = { onRetry(attachment.id) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text(text = stringResource(R.string.retry))
+                            }
+                        }
+                    }
+                }
+            }
+            RemoveBadge(onClick = { onRemove(attachment.id) })
+        }
+    }
+}
+
+/** 图片上的上传态覆盖层：半透明底 + 居中内容；给了 [onClick] 才可点（重试用）。 */
+@Composable
+private fun UploadScrim(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(MaterialTheme.shapes.medium)
+            .background(Color.Black.copy(alpha = 0.4f))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+/** 图片右上角的「×」：半透明黑底白图标，保证在任何图片上都看得见。 */
+@Composable
+private fun RemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(
+                onClickLabel = stringResource(R.string.android_remove),
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_close_circle),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(14.dp),
+        )
     }
 }
 

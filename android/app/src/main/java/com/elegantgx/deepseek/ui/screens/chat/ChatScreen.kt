@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -36,7 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -932,25 +934,54 @@ private fun ChatInputBar(
             .imePadding()
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        if (draft.attachments.isNotEmpty()) {
-            DraftAttachmentList(
-                attachments = draft.attachments,
-                onRetry = onRetryAttachment,
-                onRemove = onRemoveAttachment,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
         val focusRequester = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
+        val inputShape = MaterialTheme.shapes.extraSmall
         Box(modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = onTextChange,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                placeholder = { Text(stringResource(R.string.android_input_placeholder)) },
-                maxLines = 6,
-            )
+            // 输入框 = 一个带边框的容器：待发附件在**边框内部、文字上方**（形态与消息气泡里的附件
+            // 一致，右上角多一个 × 取消），下面是文本输入。换掉 OutlinedTextField 是因为 M3 的
+            // 装饰槽不支持「文字上方塞一排附件」；边框/圆角/字号仍取 Material3 的默认值。
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(inputShape)
+                    .border(width = 1.dp, color = MaterialTheme.colorScheme.outline, shape = inputShape)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                if (draft.attachments.isNotEmpty()) {
+                    DraftAttachmentPreviews(
+                        attachments = draft.attachments,
+                        onRetry = onRetryAttachment,
+                        onRemove = onRemoveAttachment,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                    )
+                }
+                BasicTextField(
+                    value = text,
+                    onValueChange = onTextChange,
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    maxLines = 6,
+                    decorationBox = { innerTextField ->
+                        Box {
+                            if (text.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.android_input_placeholder),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+            }
             // 输入为空时盖一层透明手势层：点一下聚焦、按住说话。有文字时让位给输入框本身
             // （长按是系统选词），所以这一层只在「空输入且没有待发附件」时存在。
             if (voiceEnabled && text.isEmpty() && draft.attachments.isEmpty()) {
