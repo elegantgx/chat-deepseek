@@ -17,6 +17,18 @@ import kotlin.math.roundToInt
  * 仍可以直接用 JVM 单测覆盖（见 `ChatTextTest`）。
  */
 
+/**
+ * 流式排版的正文字数上限：超过就退回纯文本。
+ *
+ * 流式档位是「文字连续追加 + 每 250ms 格式化前缀」；前缀特别长时，单次重排就可能
+ * 超过一帧预算。这里退回纯文本只是**流式中**的保护，定稿后仍会完整排版。
+ */
+internal const val STREAMING_MARKDOWN_MAX_CHARS = 20_000
+
+/** 流式时是否值得按 Markdown 排版；非流式一律完整排版。 */
+internal fun streamingMarkdownEnabled(streaming: Boolean, textLength: Int): Boolean =
+    !streaming || textLength <= STREAMING_MARKDOWN_MAX_CHARS
+
 /** 思考块的标题：进行中 / 有耗时 / 历史数据没记时间，三种情况都不许留白。 */
 internal fun thinkingLabel(block: Block.Thinking): String {
     // 历史导入的数据可能只有 `elapsedSeconds`，没有事件时间。

@@ -9,7 +9,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.sp
 import com.elegantgx.deepseek.render.math.LocalMathFailureReporter
 import com.elegantgx.deepseek.render.math.LocalMathRenderContext
 import com.elegantgx.deepseek.render.math.MathBlockView
@@ -25,12 +28,30 @@ import com.halilibo.richtext.ui.Heading
 import com.halilibo.richtext.ui.HorizontalRule
 import com.halilibo.richtext.ui.ListType
 import com.halilibo.richtext.ui.RichTextScope
+import com.halilibo.richtext.ui.RichTextStyle
 import com.halilibo.richtext.ui.Table
 import com.halilibo.richtext.ui.material3.RichText
 import com.halilibo.richtext.ui.string.RichTextString
 import com.halilibo.richtext.ui.string.Text as RichTextStringText
 import com.halilibo.richtext.ui.string.richTextString
 import com.halilibo.richtext.ui.string.withFormat
+
+/**
+ * HaliLib 的默认标题样式：HaliLib 只给 fontSize/fontWeight，没有 lineHeight。
+ * 它会和当前正文样式合并，正文的 24sp 行高留下，标题换行后行与行会叠在一起。
+ * 这里按 HaliLib 的级别字号补一对合适的行高；字号也跟着写死，避免依赖库的默认表。
+ */
+internal val HeadingStyle: (Int, TextStyle) -> TextStyle = { level, base ->
+    val (size, line) = when (level) {
+        0 -> 36.sp to 46.sp
+        1 -> 26.sp to 34.sp
+        2 -> 22.sp to 30.sp
+        3 -> 20.sp to 28.sp
+        4 -> 18.sp to 26.sp
+        else -> 16.sp to 24.sp
+    }
+    base.copy(fontSize = size, lineHeight = line, fontWeight = FontWeight.Bold)
+}
 
 /**
  * 正文 Markdown 的 Compose 渲染入口。
@@ -48,6 +69,14 @@ import com.halilibo.richtext.ui.string.withFormat
  * 组合期一次性算出 [MathRenderContext]（字号/主题色/可用宽度）并通过 CompositionLocal 下传，
  * 块与行内的公式渲染、以及「太宽」判定都用它；`maxWidthPx` 取的是**这一列**的可用宽度，
  * 所以引用、列表里的缩进会被算进去。
+ *
+ * [streaming] 是流式排版档位：结构（段落/标题/列表/引用/表格）照常排，**代码块不高亮、
+ * 公式只显示源码、Mermaid 按代码块显示**。这三样每 250ms 全量重做一次代价太高
+ * （Prism4j 重新分词、JLaTeXMath 重新出位图、离屏 WebView 重新出图），而且半截公式/半截图
+ * 每次都会生成新的缓存键。定稿后由调用方把这一档关掉，再完整渲染一次。
+ *
+ * [plainTail] 是「上一拍格式化之后新到的文字」：它按纯文本接在最后一个块后面，不参与解析。
+ * 这样文字可以按流连续出现，格式化只在拍点发生；详见 [appendPlainTail]。
  */
 @Composable
 fun MarkdownText(
@@ -55,12 +84,20 @@ fun MarkdownText(
     sources: List<CitationSource> = emptyList(),
     modifier: Modifier = Modifier,
     onMathFailure: ((MathFailure, String) -> Unit)? = null,
+    streaming: Boolean = false,
+    plainTail: String = "",
 ) {
-    if (markdown.isBlank()) {
+    if (markdown.isBlank() && plainTail.isEmpty()) {
         return
     }
-    val blocks = remember(markdown, sources) { MarkdownParser.parse(markdown, sources) }
-    if (blocks.isEmpty()) {
+    // 解析与流式档位无关：同一份文本只解析一次，定稿时只是换渲染分支，不重新解析。
+    val blocks = remember(markdown, sources) {
+        if (markdown.isBlank()) emptyList() else MarkdownParser.parse(markdown, sources)
+    }
+    val withTail = remember(blocks, markdown, plainTail) {
+        if (plainTail.isEmpty()) blocks else blocks.appendPlainTail(markdown, plainTail)
+    }
+    if (withTail.isEmpty()) {
         return
     }
     val bodyStyle = MaterialTheme.typography.bodyLarge
@@ -69,6 +106,9 @@ fun MarkdownText(
     // 再乘一个观感系数，见 MathRenderer.FONT_SCALE。
     val textSizePx = with(density) { bodyStyle.fontSize.toPx() } * MathRenderer.FONT_SCALE
     val colorArgb = MaterialTheme.colorScheme.onSurface.toArgb()
+    // 标题行高必须自己给：HaliLib 默认只设字号/字重，lineHeight 会沿用正文的 24sp，
+    // 36sp 的 h1 一旦换行，两行就会叠在一起（2026-12-01 真机截图定位）。
+    val richTextStyle = remember { RichTextStyle.Default.copy(headingStyle = HeadingStyle) }
     BoxWithConstraints(modifier) {
         val maxWidthPx = if (constraints.maxWidth == Constraints.Infinity) 0 else constraints.maxWidth
         val mathContext = remember(textSizePx, colorArgb, maxWidthPx) {
@@ -80,8 +120,8 @@ fun MarkdownText(
         ) {
             // HaliLib 的 RichText 取 LocalTextStyle；正文按 bodyLarge 排版，与纯文本阶段的行高一致。
             ProvideTextStyle(bodyStyle) {
-                RichText {
-                    blocks.forEach { RenderBlock(it) }
+                RichText(style = richTextStyle) {
+                    withTail.forEach { RenderBlock(it, streaming) }
                 }
             }
         }
@@ -89,55 +129,91 @@ fun MarkdownText(
 }
 
 @Composable
-private fun RichTextScope.RenderBlock(block: MdBlock) {
+private fun RichTextScope.RenderBlock(block: MdBlock, streaming: Boolean) {
     when (block) {
-        is MdBlock.Paragraph -> RenderedInlineText(block.inlines)
+        is MdBlock.Paragraph -> RenderedInlineText(block.inlines, streaming)
         // Markdown 的 h1–h6 对应 HaliLib 的 0–5 级。
         is MdBlock.Heading -> Heading(level = (block.level - 1).coerceAtLeast(0)) {
-            RenderedInlineText(block.inlines)
+            RenderedInlineText(block.inlines, streaming)
         }
         // 代码块自带背景、语言角标与复制按钮，不复用 HaliLib 的 CodeBlock（它只收纯文本）。
         // mermaid 围栏改走离屏 WebView 出图；语言名判定与 Web 一致（忽略大小写）。
-        is MdBlock.CodeBlock -> if (block.language?.equals("mermaid", ignoreCase = true) == true) {
-            MermaidBlockView(code = block.code)
-        } else {
-            CodeBlockView(code = block.code, language = block.language)
+        // 流式档位三样都退化为普通代码块/源码，定稿再走完整管线。
+        is MdBlock.CodeBlock -> {
+            // 围栏没写语言、或被列表/引用缩进成 IndentedCodeBlock 时，靠首行关键字兜底；
+            // 否则用户看到的是永远不出图的代码块（2026-12-01 真机反馈）。
+            val mermaid = block.language?.equals("mermaid", ignoreCase = true) == true ||
+                (block.language == null && looksLikeMermaid(block.code))
+            when {
+                streaming -> CodeBlockView(
+                    code = block.code,
+                    language = block.language,
+                    highlight = false,
+                )
+                mermaid -> MermaidBlockView(code = block.code)
+                else -> CodeBlockView(code = block.code, language = block.language)
+            }
         }
-        is MdBlock.Math -> MathBlockView(block)
+        is MdBlock.Math -> if (streaming) {
+            // 半截 tex 排版没有意义，还会给每个中间态生成一张位图；先让人看清源码。
+            RichTextStringText(richTextString { append(block.source) })
+        } else {
+            MathBlockView(block)
+        }
         is MdBlock.BlockQuote -> BlockQuote {
-            block.blocks.forEach { RenderBlock(it) }
+            block.blocks.forEach { RenderBlock(it, streaming) }
         }
         is MdBlock.ListBlock -> FormattedList(
             listType = if (block.ordered) ListType.Ordered else ListType.Unordered,
             items = block.items,
             startIndex = (block.start - 1).coerceAtLeast(0),
         ) { item ->
-            item.task?.let { checked ->
-                // Web 的任务列表把勾选框画成正文里的字形，这里同样不额外造控件。
-                RichTextStringText(richTextString { append(if (checked) "☑  " else "□  ") })
-            }
-            item.blocks.forEach { RenderBlock(it) }
+            // Web 的任务列表把勾选框画成正文里的字形。它必须**接在第一段的行内内容里**：
+            // 单独发一个 RichTextStringText 会被 FormattedList 当成另一个块，勾选框和正文
+            // 就会分成两行（2026-12-01 真机反馈）。
+            val marker = item.task?.let { checked -> if (checked) "☑  " else "□  " }
+            val blocks = if (marker == null) item.blocks else item.withTaskMarker(marker)
+            blocks.forEach { RenderBlock(it, streaming) }
         }
-        is MdBlock.Table -> RenderTable(block)
+        is MdBlock.Table -> RenderTable(block, streaming)
         MdBlock.ThematicBreak -> HorizontalRule()
         is MdBlock.Literal -> RichTextStringText(richTextString { append(block.text) })
     }
 }
 
-@Composable
-private fun RichTextScope.RenderedInlineText(inlines: List<MdInline>) {
-    RichTextStringText(inlines.toRichTextString())
+/**
+ * 把任务列表的勾选框接进第一段，而不是作为独立的文本块。
+ *
+ * 任务项通常只有一个段落；没有段落（极少见，比如第一块就是代码块）时才单独补一个
+ * 只含勾选框的段落——宁可多一行，也不能把勾选状态丢掉。
+ */
+internal fun MdBlock.ListItem.withTaskMarker(marker: String): List<MdBlock> {
+    val firstParagraph = blocks.indexOfFirst { it is MdBlock.Paragraph }
+    if (firstParagraph < 0) {
+        return listOf(MdBlock.Paragraph(listOf(MdInline.Text(marker)))) + blocks
+    }
+    val paragraph = blocks[firstParagraph] as MdBlock.Paragraph
+    return blocks.toMutableList().apply {
+        this[firstParagraph] = paragraph.copy(
+            inlines = listOf(MdInline.Text(marker)) + paragraph.inlines,
+        )
+    }
 }
 
 @Composable
-private fun RichTextScope.RenderTable(table: MdBlock.Table) {
+private fun RichTextScope.RenderedInlineText(inlines: List<MdInline>, streaming: Boolean) {
+    RichTextStringText(inlines.toRichTextString(streaming))
+}
+
+@Composable
+private fun RichTextScope.RenderTable(table: MdBlock.Table, streaming: Boolean) {
     Table(
         headerRow = if (table.header.isEmpty()) {
             null
         } else {
             {
                 table.header.forEach { inlines ->
-                    cell { RenderedInlineText(inlines) }
+                    cell { RenderedInlineText(inlines, streaming) }
                 }
             }
         },
@@ -145,7 +221,7 @@ private fun RichTextScope.RenderTable(table: MdBlock.Table) {
             table.rows.forEach { cells ->
                 row {
                     cells.forEach { inlines ->
-                        cell { RenderedInlineText(inlines) }
+                        cell { RenderedInlineText(inlines, streaming) }
                     }
                 }
             }
@@ -162,15 +238,18 @@ private fun RichTextScope.RenderTable(table: MdBlock.Table) {
  * 再在构建时按节点查表。
  */
 @Composable
-private fun List<MdInline>.toRichTextString(): RichTextString {
+private fun List<MdInline>.toRichTextString(streaming: Boolean): RichTextString {
     val mathVisuals = LinkedHashMap<MdInline.Math, MathInlineVisual>()
-    for (node in mathNodesInOrder()) {
-        // 相同源码的节点（数据类相等）共用一个 InlineContent，少渲染一份位图。
-        if (!mathVisuals.containsKey(node)) {
-            mathVisuals[node] = rememberMathInlineVisual(node)
+    // 流式中不渲染公式位图：半截 tex 每个 tick 都会产生新缓存键，而且排版结果马上作废。
+    if (!streaming) {
+        for (node in mathNodesInOrder()) {
+            // 相同源码的节点（数据类相等）共用一个 InlineContent，少渲染一份位图。
+            if (!mathVisuals.containsKey(node)) {
+                mathVisuals[node] = rememberMathInlineVisual(node)
+            }
         }
     }
-    return richTextString { appendInlines(this@toRichTextString, mathVisuals) }
+    return richTextString { appendInlines(this@toRichTextString, mathVisuals, streaming) }
 }
 
 /** 深度优先收集所有数学节点（含粗体/斜体/链接里嵌套的）。 */
@@ -192,32 +271,38 @@ private fun List<MdInline>.mathNodesInOrder(): List<MdInline.Math> = buildList {
 private fun RichTextString.Builder.appendInlines(
     inlines: List<MdInline>,
     mathVisuals: Map<MdInline.Math, MathInlineVisual>,
+    streaming: Boolean,
 ) {
     inlines.forEach { inline ->
         when (inline) {
             is MdInline.Text -> append(inline.text)
             is MdInline.Bold -> withFormat(RichTextString.Format.Bold) {
-                appendInlines(inline.children, mathVisuals)
+                appendInlines(inline.children, mathVisuals, streaming)
             }
             is MdInline.Italic -> withFormat(RichTextString.Format.Italic) {
-                appendInlines(inline.children, mathVisuals)
+                appendInlines(inline.children, mathVisuals, streaming)
             }
             is MdInline.CodeSpan -> withFormat(RichTextString.Format.Code) { append(inline.text) }
             // 链接交给 Compose 的 LinkAnnotation；Compose 默认用系统浏览器/mailto 打开。
             is MdInline.Link -> withFormat(RichTextString.Format.Link(inline.url)) {
-                appendInlines(inline.children, mathVisuals)
+                appendInlines(inline.children, mathVisuals, streaming)
             }
             is MdInline.Citation -> withFormat(RichTextString.Format.Superscript) {
                 append(inline.number.toString())
             }
-            is MdInline.Math -> when (val visual = mathVisuals[inline]) {
-                is MathInlineVisual.Bitmap -> appendInlineContent(
-                    alternateText = inline.tex.ifBlank { inline.source },
-                    content = visual.content,
-                )
-                is MathInlineVisual.Source -> append(visual.text)
-                // 理论走不到：同一次组合里收集与查找用的是同一棵树。兜底仍然显示源码而不是空白。
-                null -> append(inline.tex.ifBlank { inline.source })
+            is MdInline.Math -> if (streaming) {
+                // 流式中只显示源码（含定界符），定稿后换成位图。
+                append(inline.source)
+            } else {
+                when (val visual = mathVisuals[inline]) {
+                    is MathInlineVisual.Bitmap -> appendInlineContent(
+                        alternateText = inline.tex.ifBlank { inline.source },
+                        content = visual.content,
+                    )
+                    is MathInlineVisual.Source -> append(visual.text)
+                    // 理论走不到：同一次组合里收集与查找用的是同一棵树。兜底仍然显示源码而不是空白。
+                    null -> append(inline.tex.ifBlank { inline.source })
+                }
             }
         }
     }

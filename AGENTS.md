@@ -7,7 +7,7 @@
 
 - `chat-deepseek`：**Go 自托管服务端 + React Web 客户端**，服务端保存账户、会话、附件、设置和 API Key；浏览器不再保存聊天或 Key，也不用 localStorage/IndexedDB。
 - 能力：账户登录、多会话与消息分支、流式回复、深度思考、联网搜索、附件、Markdown/代码高亮/KaTeX/Mermaid、中英双语、明暗主题、移动端、语音、历史导入导出。
-- 技术栈：React 18.3、TypeScript 7（strict）、rspack 2、zustand、fflate、katex、prismjs、mermaid；Go 1.27+、SQLite（`modernc.org/sqlite`）、Argon2id、AES-GCM。
+- 技术栈：React 18.3、TypeScript 7（strict）、rspack 2、zustand、fflate、katex、prismjs、mermaid；Go 1.27+、SQLite（`modernc.org/sqlite`）、Argon2id、AES-GCM；Android 用 Kotlin 2.0.21 + Compose（Material3）、Hilt/KSP、OkHttp。
 - 运行：Node 22.12+、pnpm、Go 1.27+；前端 dev 8090，Go dev 8091。GNU/Linux 为主要目标，Windows/macOS 也发布。
 - 版本 `0.1.5-official0.1.4`，MIT。
 - 部署：便携二进制（`go:embed` 内嵌 Web UI）+ 同级 `data/`，普通用户运行；只通过 HTTP 访问，`file://` 不再支持。
@@ -35,6 +35,7 @@ src/                     React 前端
   i18n/                  zh.ts（key 源头）、en.ts、index.ts
   utils/ assets/         工具、favicon、DM Sans 字体与许可证
 desktop/                 Electron 桌面端（主进程 + 渲染层，经 `ipc` 管服务）
+android/                 原生 Kotlin + Compose 客户端（本机 ipc + `/api/v1`）
 cmd/chat-deepseek/       CLI 入口
 internal/                config/database/account/auth/secret/settings/chat/filestore/backup/service/deepseek/server/webui/cli
 docs/                    架构、桌面端、运维细节（见 §8）
@@ -142,22 +143,27 @@ go test ./... && go vet ./...
   8s `callTimeout` 封顶 DNS，45 的「重连」用已存凭据恢复会话而不是只探活，
   19/45 补了 `ProbeFailed` 出口（探活失败清忙碌态，不再无限转圈），2026-12-01 修并真机确认
   （根因是 Tailscale MagicDNS 解析不稳定，Chrome 的 DNS 策略更宽容所以网页能开）），
-  388 条 JVM 单测（含「表外的事件一律原样返回」「每一屏都至少有一个出口」
+  408 条 JVM 单测（含「表外的事件一律原样返回」「每一屏都至少有一个出口」
   「挂上忙碌就必须有命令解下来」「登录命令带走当前屏的服务器」「栈里不会混两台服务器」
   「换服务器后返回不落回上一台」与执行器整链 fake 测试；本机入口「先服务、后登录」
   也有专项：服务停着落 09、服务在跑但会话不可用才落 46）；
   界面已按**默认 UI**接上（Material3，无自绘）：一屏一个 Composable，控件一一对 §8.1 的出口表、
   读真数据，没有只为调试而存在的按钮；45 个路由里 38 个有界面（01–06、08–14、16、18–36、37、44–47；
   其中 11/37 已换成**聊天正文**——真消息列表、草稿、发送/停止、跟随滚动，Markdown 排版已接
-  （流式中仍只画纯文本），来源卡未接，2026-12-01 真机走通），其余 7 屏（38–43、许可）
+  （流式中文字连续追加、250ms 格式化前缀，见下文），来源卡未接，2026-12-01 真机走通骨架），其余 7 屏（38–43、许可）
   由 `TodoScreen` 占位，接着逐屏换成自绘 UI（换皮不动事件与数据）。
   **正文渲染第 2 步已真机走通（2026-12-01）**：`render/` 用 commonmark 0.24 解析、
   自写 AST 遍历出纯模型，HaliLib `1.0.0-alpha03` 提供 RichTextString/列表/表格/代码块原语
   （alpha03 是 Kotlin 2.0.21 编的；alpha04 起改用 Kotlin 2.3，接不进本项目）。
   行为对齐表（删除线、引用式链接、原始 HTML、链接白名单、CJK 粗体、codeIndented 替代）与
-  引用角标编号都有 JVM 单测；流式中仍按决定只画纯文本、定稿后整篇排一次。
-  真机实测 Markdown、链接/`mailto:`、
-  引用角标与「流式纯文本 → 定稿排版」均正常；**已知缺口**：边想边搜时思考被工具块分隔，
+  引用角标编号都有 JVM 单测。
+  **流式呈现已接（2026-12-01，待真机验收）**：文字每个增量按纯文本追加，接在最后一个块后面
+  （不断段）；每 250ms 把前缀全量重解析、轻量档排版（段落/标题/列表/引用/表格正常排，
+  代码块不高亮、公式显示源码、Mermaid 按代码块）。流式中不插引用角标，定稿一次插好。
+  不做增量 parser；正文超过 20k 字符时流式退回纯文本。
+  **2026-12-01 渲染修正（待真机验收）**：标题行高（HaliLib 默认无 lineHeight，h1 换行叠行）、
+  任务列表勾选框并入第一段、Mermaid 强制 `<text>` 标签/无语言围栏兜底/失败重试与日志。
+  真机实测过 Markdown、链接/`mailto:`、引用角标与定稿排版；**已知缺口**：边想边搜时思考被工具块分隔，
   现在不画工具步骤，视觉上像断开的思考（随 42/视觉阶段一起做）。
   **正文渲染第 3 步（代码高亮）已真机走通（2026-12-01）**：`render/CodeHighlight.kt`
   用 Prism4j `app.nekogram:prism4j:2.1.1` 分词（31 种语法 + 别名，未知语言按纯文本；
@@ -168,7 +174,8 @@ go test ./... && go vet ./...
   （语义对照 Web 的 micromark-llm-math；34 条解析单测 + 9 条失败分类单测）、行内位图嵌 HaliLib 文本流
   并做基线对齐、块级居中、失败枚举 + 源码降级；
   Mermaid 用 assets 里的 `mermaid.min.js`（11.10.1，MIT）+ 离屏 WebView（SVG→canvas→PNG 经 JS 桥回传），
-  内存 24MB/磁盘 64MB 缓存、尺寸占位与失败降级（41 条纯逻辑单测）；**流式呈现（§11 第 6 步）未做**。
+  内存 24MB/磁盘 64MB 缓存、尺寸占位与失败降级（41 条管线单测 + 3 条识别单测）。
+  **流式呈现已接（连续纯文本 + 250ms 前缀格式化，见上），淡入/保底高度/平滑滚动/防抖仍未做。**
   **20–26 本机管理已接真 ipc**（2026-11-30）：入口、账户列表/创建、备份列表、主机参数、
   非 Owner 权限提示已在真机走通；24 的恢复成功路径已走通，失败分支仍待验收。
   ipc 管理面登录态在 Android 上跨进程保留（2026-12-01 修：退出不再删 `sessions/ipc.json`，
@@ -194,15 +201,15 @@ go test ./... && go vet ./...
   **远程 HTTPS 也已实测**：tailnet 域名证书（系统信任）、HTTP/2、登录/设置/写 Key/流式/会话全通，
   非回环明文被网络安全策略拦掉（清单见产品文档 §7）。
   已定但**未实现**：上传前图片缩放、「删除会话时清理不再引用的附件」、
-  流式呈现（淡入/保底高度/平滑滚动/防抖）
+  流式呈现的淡入/保底高度/平滑滚动/防抖
   （正文已按 Markdown 排版、代码块已高亮、公式与 Mermaid 已出图，但整条消息仍不做位图）。
-  **下一步是流式呈现（§11 第 6 步）或 37 的视觉与无稿状态**
-  （流式中、思考展开、错误/重试等先补稿），顺序与决定见 `docs/android-render.md`。
+  **下一步是 37 的视觉与无稿状态**（流式中、思考展开、错误/重试等先补稿），
+  顺序与决定见 `docs/android-render.md`。
   切到远程时停掉本机 `serve` 已由 `Effect.CloseLocal` 接上（停 serve → 关 ipc → 关连接），2026-12-01 真机复验通过。
   状态层照搬 `src/` 语义，不改 `src/`，保上游可合并。
   静态界面示意 47 张（`docs/android/mockups/`），聊天这一组（37–43）已定稿：
   有消息主界面、长按菜单、文本选中、按住说话（录音/上滑取消）、来源卡、站内浏览。
-  流式过程中的样子仍未出稿。
+  流式过程中的样子仍未出稿（行为已接「连续纯文本 + 250ms 格式化前缀」，稿子未出）。
 - 打包：`electron-builder.yml` 出 Linux/macOS 便携 zip（`chat-deepseek-<ver>-linux-amd64.zip`、
   `...-macos-arm64.zip`）和 Windows 只含单文件 NSIS setup 的 zip（`...-windows-amd64.zip`）；
   Go 二进制（也是 CLI）随包放在 `resources/bin/`；Linux 另发纯服务端 `...-linux-server-amd64.zip`。
@@ -214,7 +221,7 @@ go test ./... && go vet ./...
 - `docs/ipc.md`：本地控制面契约（信封、错误码、方法表、事件、与 `/api/v1` 的分工）。
 - `docs/android-product.md`：Android 产品形态（服务器与账号模型、通道分工、认证与首次使用、
   服务生命周期、界面结构、工程形态、明确不做、待定项）。
-- `docs/android-render.md`：Android 聊天渲染（分档、七条决定、流式协议、数学与 Mermaid 管线、
+- `docs/android-render.md`：Android 聊天渲染（分档、七条决定、流式呈现、数学与 Mermaid 管线、
   与 `src/` 的行为对齐表、风险）。
 - `docs/desktop-visual.md`：桌面端视觉规范（层次、判据、尺寸、日志区）与核对方法。
 - `docs/operations.md`：门禁命令、手动冒烟与验收清单、发布流水线、版本规则、环境限制、历史决策。

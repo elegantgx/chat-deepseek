@@ -117,4 +117,13 @@ class ChatTextTest {
         )
         assertEquals(3, contentLength(reply))
     }
+
+    @Test
+    fun `流式正文超过上限时退回纯文本`() {
+        // 非流式（定稿/历史会话）一律完整排版，不受上限影响。
+        assertEquals(true, streamingMarkdownEnabled(streaming = false, textLength = 100_000))
+        // 上限本身仍排版；超过一个字符就退回纯文本。
+        assertEquals(true, streamingMarkdownEnabled(streaming = true, textLength = STREAMING_MARKDOWN_MAX_CHARS))
+        assertEquals(false, streamingMarkdownEnabled(streaming = true, textLength = STREAMING_MARKDOWN_MAX_CHARS + 1))
+    }
 }

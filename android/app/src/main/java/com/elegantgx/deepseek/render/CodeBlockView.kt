@@ -46,12 +46,21 @@ internal fun CodeBlockView(
     code: String,
     language: String?,
     modifier: Modifier = Modifier,
+    /**
+     * 流式排版期间关掉高亮。
+     *
+     * 流式每 250ms 会把**整段**代码重新分词；代码越长，总工作量按 O(n²) 增长，
+     * 而这一档只需要让人看清结构。外壳（背景、角标、复制）保留，定稿后再上色。
+     */
+    highlight: Boolean = true,
 ) {
     val dark = LocalDarkTheme.current
     val palette = if (dark) DarkPalette else LightPalette
     val fallback = MaterialTheme.colorScheme.onSurface
     // 分词在组合里做一次即可：定稿后内容不再变，翻上翻下只是重组。
-    val tokens = remember(code, language) { CodeHighlighter.highlight(code, language) }
+    val tokens = remember(code, language, highlight) {
+        if (highlight) CodeHighlighter.highlight(code, language) else null
+    }
     val body = remember(code, tokens, palette, fallback) {
         buildCodeBody(code, tokens, palette, fallback)
     }

@@ -9,7 +9,9 @@ import android.graphics.Bitmap
  * 栅格化方式或升级 mermaid 版本都必须加一，否则旧 PNG 会继续命中，用户看到的还是旧渲染。
  */
 internal object MermaidInfo {
-    const val RENDERER_VERSION = "mermaid-11.10.1-png-1"
+    // v2：generator 强制 htmlLabels=false，避免 WebView 光栅化 foreignObject 时丢标签；
+    // 旧 PNG 缓存必须失效。
+    const val RENDERER_VERSION = "mermaid-11.10.1-png-2"
 
     const val ASSET_URL = "file:///android_asset/mermaid/index.html"
     const val ASSET_DIRECTORY = "file:///android_asset/mermaid/"
@@ -93,6 +95,11 @@ internal class BoundedKeySet(private val maxEntries: Int) {
     fun contains(key: String): Boolean = keys.contains(key)
 
     @Synchronized
+    fun remove(key: String) {
+        keys.remove(key)
+    }
+
+    @Synchronized
     fun clear() {
         keys.clear()
     }
@@ -109,6 +116,8 @@ internal object MermaidFailureStore {
     fun markFailed(cacheKey: String) = failed.add(cacheKey)
 
     fun isFailed(cacheKey: String): Boolean = failed.contains(cacheKey)
+
+    fun clear(cacheKey: String) = failed.remove(cacheKey)
 
     fun clear() = failed.clear()
 }

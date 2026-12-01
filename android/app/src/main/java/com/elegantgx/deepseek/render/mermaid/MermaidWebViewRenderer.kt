@@ -154,7 +154,12 @@ internal class MermaidWebViewRenderer(val context: Context) {
         val result = withTimeout(MermaidInfo.PAGE_LOAD_TIMEOUT_MS) {
             suspendCancellableCoroutine { continuation ->
                 view.evaluateJavascript(
-                    "typeof window.dshMermaid === 'object'" +
+                    // 页面自己的桥函数之外还要确认 mermaid 全局真的起来了：mermaid.min.js
+                    // 体积大、对 WebView 版本有要求，加载失败时页面仍然会定义 dshMermaid，
+                    // 只检查桥函数会把「资源没加载」误判成「页面就绪」，之后每张图都报 js_error。
+                    "typeof window.mermaid === 'object'" +
+                        " && typeof window.mermaid.render === 'function'" +
+                        " && typeof window.dshMermaid === 'object'" +
                         " && typeof window.dshMermaid.prepare === 'function'" +
                         " && typeof window.dshMermaid.rasterize === 'function'",
                 ) { value ->
@@ -263,9 +268,15 @@ internal class MermaidWebViewRenderer(val context: Context) {
     private inner class MermaidWebViewClient : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url?.toString().orEmpty()
-            // 只放行自家 assets（页面与 mermaid.min.js）。Mermaid 源码来自模型，属不可信输入：
-            // 页面里的任何其它请求（http/https/data 之外的 file 等）都返回空响应，彻底断网。
-            if (url.startsWith(MermaidInfo.ASSET_DIRECTORY)) return null
+            // 只放行自家 assets 与页面内联的 data/blob 资源（rasterize 把 SVG 塞进
+            // `new Image().src = data:image/svg+xml...`；部分 WebView 会把它也送进这里）。
+            // 其它请求（http/https、任意 file 等）一律空响应，彻底断网。
+            if (url.startsWith(MermaidInfo.ASSET_DIRECTORY) ||
+                url.startsWith("data:") ||
+                url.startsWith("blob:")
+            ) {
+                return null
+            }
             Log.w(TAG, "blocked mermaid resource request: $url")
             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }

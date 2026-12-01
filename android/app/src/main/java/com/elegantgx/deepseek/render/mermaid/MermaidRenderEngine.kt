@@ -1,6 +1,7 @@
 package com.elegantgx.deepseek.render.mermaid
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +69,15 @@ internal object MermaidRenderEngine {
                 unavailable?.let {
                     return@withLock MermaidRenderOutcome.Failure(it, "mermaid webview unavailable")
                 }
-                val outcome = ensureRenderer(context).render(request)
+                val outcome = try {
+                    ensureRenderer(context).render(request)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    // WebView 构造失败（系统 WebView 被禁用/缺失）会在这里抛出；必须变成
+                    // 一次失败结果，而不是让 Deferred 异常结束、把调用方永远卡在 Loading。
+                    MermaidRenderOutcome.Failure(MermaidFailure.WebViewUnavailable, error.message)
+                }
                 when (outcome) {
                     is MermaidRenderOutcome.Success -> {
                         MermaidImageCache.put(request.cacheKey, outcome.bitmap)
@@ -81,9 +90,9 @@ internal object MermaidRenderEngine {
                     }
 
                     is MermaidRenderOutcome.Failure -> {
-                        if (outcome.failure == MermaidFailure.PageLoad ||
-                            outcome.failure == MermaidFailure.WebViewUnavailable
-                        ) {
+                        // 只有「WebView 真的不可用」才锁死整条管线；页面加载超时/单张图失败
+                        // 都可能是瞬时的，不能让一张坏图把后面所有图一起判死。
+                        if (outcome.failure == MermaidFailure.WebViewUnavailable) {
                             unavailable = outcome.failure
                         }
                     }

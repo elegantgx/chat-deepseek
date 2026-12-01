@@ -155,6 +155,12 @@
           securityLevel: 'strict',
           suppressErrorRendering: true,
           theme: theme === 'dark' ? 'dark' : 'default',
+          // 两个 htmlLabels 都要关：strict 模式默认仍用 <foreignObject> 装 HTML 标签，
+          // 而 Android WebView 把 SVG 塞进 <img> 再光栅化时，foreignObject 里的 HTML
+          // 可能画不出来（整张图空白/失败）。关掉后标签变成 <text>/<tspan>，
+          // 光栅化稳定，CJK 也走系统字体。flowchart 的边标签受第二项控制。
+          htmlLabels: false,
+          flowchart: { htmlLabels: false },
         })
         // 每次都用新 id：mermaid 会把 id 写进 svg 的 DOM id，重名会让 d3 选错节点。
         var renderId = 'dsh-mermaid-' + (renderSeq++)

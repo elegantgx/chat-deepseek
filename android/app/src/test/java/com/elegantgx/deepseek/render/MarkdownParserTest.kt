@@ -209,4 +209,43 @@ class MarkdownParserTest {
         assertNull(MarkdownParser.sanitizeLink(""))
         assertNull(MarkdownParser.sanitizeLink("https://"))
     }
+
+    @Test
+    fun `任务列表的勾选框接在第一段行内`() {
+        val list = parse("- [x] 已完成\n- [ ] 未完成")[0] as MdBlock.ListBlock
+        val checked = list.items[0].withTaskMarker("☑  ")
+        assertEquals(1, checked.size)
+        val paragraph = checked[0] as MdBlock.Paragraph
+        assertEquals(
+            listOf(MdInline.Text("☑  "), MdInline.Text("已完成")),
+            paragraph.inlines,
+        )
+
+        val unchecked = list.items[1].withTaskMarker("□  ")
+        assertEquals(
+            MdInline.Text("□  "),
+            (unchecked[0] as MdBlock.Paragraph).inlines.first(),
+        )
+    }
+
+    @Test
+    fun `流式中的半截标记不会抛异常`() {
+        // 流式每 250ms 把当前累积文本整段重解析，这一拍拿到半截语法是常态：
+        // 未闭合的强调、围栏、公式、表格、链接、HTML 都必须能出一份模型，下一拍再自愈。
+        val fragments = listOf(
+            "**标题",
+            "## 标题",
+            "```kotlin\nfun main() {",
+            "| 列 A | 列 B |",
+            "\$x^2 +",
+            "\\[a+b",
+            "~~删除",
+            "[链接](htt",
+            "<div",
+        )
+        fragments.forEach { fragment ->
+            // 只要求不抛异常；具体结构由下一拍（完整文本）的用例负责。
+            MarkdownParser.parse(fragment)
+        }
+    }
 }

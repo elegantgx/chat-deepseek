@@ -9,6 +9,7 @@
 - **Go 服务端**（`internal/`）保存账户、会话、附件、设置、API Key，并代理 DeepSeek 的 SSE / ASR / TTS。
 - **CLI**（`cmd/chat-deepseek` + `internal/cli`）是唯一管理入口：`setup`、`serve`、`backup`、`user ...`、`login`、`info`、`config set`、`service`。
 - **桌面端**（`desktop/`，Electron）是本地图形外壳：主进程管窗口、单实例与请求转发，渲染层经本机 `ipc` 控制服务，浏览器仍只走 `/api/v1`。
+- **Android**（`android/`，Kotlin + Compose）是原生移动客户端：业务数据一律走 `/api/v1`；本机服务由 Android 自己的 `ipc` 控制（启停/账户/备份/主机参数），不复用 Web UI，也不把聊天数据放进 ipc。
 - 依赖方向：页面/组件 → services → `api/client`；Go 侧 cmd 装配依赖，`internal/*` 不写全局状态。
 
 ## 2. 数据模型
@@ -102,7 +103,7 @@
 - 目录：`chat-deepseek` + `data/{config.json, chat.db, master.key, files/<user_id>/, backups/}`；数据目录 0700，数据库与密钥 0600。
 - 组：`Owner` / `Admin` / `User`，默认 `User`，附加组取并集；最后一名 Owner 不能被移除/禁用/删除；Admin 只能管理 User，不能授组；Owner 拥有全部能力；Web 无用户管理页，CLI 是唯一入口；无公开注册、无邮件/TOTP。
 - 设置与 Key：所有用户设置存服务端；API Key 用 AES-256-GCM 加密，`master.key` 单独保管，不返回前端、不写日志。
-- 非目标：公开注册、TOTP、邮件找回、Web 管理页、自定义组、离线/双向同步/CRDT、PWA、Android 原生、多实例/集群、E2E 加密。
+- 非目标（Web v1 服务端）：公开注册、TOTP、邮件找回、Web 管理页、自定义组、离线/双向同步/CRDT、PWA、多实例/集群、E2E 加密。**Android 原生客户端是独立交付物**，不在 Web v1 范围内，见 `docs/android-product.md`。
 - 实施顺序（已完成）：module/CLI → SQLite/账户 → 认证 → 设置/加密/聊天/文件/SSE → 前端适配 → 备份/迁移/测试/文档。
 - 未完成：前端自动化测试（是否需要框架先与用户确认）。
 
@@ -162,3 +163,22 @@
 - 服务端包不写全局状态，CLI 负责装配依赖；新增 Go 代码尽量放 `internal/`，与上游 TS 分开，方便合并。
 - 数据库 schema 当前 v5（`files.purpose`、`users.avatar`、`auth_sessions.scope`；移除 `deleted_at`、`generation_leases`）；迁移写在 `internal/database`。
 - 数据目录 0700，数据库与 `master.key` 0600。
+
+## 10. 当前实现进度（2026-12-01 快照）
+
+> 这一节是进度快照，不是长期契约；细节以 `AGENTS.md`、`docs/android-product.md`、
+> `docs/android-render.md` 为准。改状态时三处一起改，避免一处说「未做」另一处已验收。
+
+| 层 | 状态 | 边界 |
+| --- | --- | --- |
+| Go 服务端 | v1 完成 | 账户/组、登录与 CSRF、设置与 Key 加密、会话版本锁、附件、SSE/ASR/TTS 代理、备份/服务、内嵌 Web UI；`go test ./...`、`go vet ./...` 通过 |
+| Web 前端 | v1 完成 | 功能齐全；按决定没有自动化测试，靠手动冒烟 |
+| 桌面端 | 可用 | Electron + ipc 控制面、四个页面、视觉定稿；只有 Linux 本机打包验证过，macOS/Windows 未验证 |
+| Android 连接/数据 | 完成 | 本机 Go 二进制 + Android 自己的 ipc + `/api/v1`；双登录态、冷启动回上次那台、会话/消息/分支/附件/历史导入导出/设置/状态层均已按 `src/` 语义移植；408 条 JVM 单测 |
+| Android 渲染 | 主体完成 | Markdown、代码高亮、数学（JLaTeXMath）、Mermaid（离屏 WebView）已接；流式改为「文字连续追加纯文本 + 250ms 格式化前缀」，标题行高/任务列表/Mermaid 标签与识别已修，**待真机验收** |
+| Android 界面 | 38/45 路由 | 11/37 聊天正文、连接流程、20–26 本机管理、27–36 设置已接真数据；38–43（长按/选中/按住说话/来源卡/站内浏览）与许可仍是 `TodoScreen`；视觉是默认 Material3，不是设计稿 |
+| Android 发布 | 未开始 | debug 签名、`versionCode=1`、无 Android CI、无升级迁移策略（P1.5 之前的旧档案不兼容）；正式分发前必须补 |
+
+当前瓶颈不在数据/协议，也不在渲染管线，而在**聊天主界面的产品化**：37 的视觉、附件入口、
+思考/搜索开关、消息动作与 38–43 交互。下一步建议按 `docs/android-product.md` §8.3/§11
+先把 37 做成产品形态（含流式呈现的淡入/保底高度/平滑滚动/防抖），再逐屏做 38–43。
