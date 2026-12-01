@@ -264,8 +264,8 @@ body {
 .tool-btn {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -280,14 +280,34 @@ body {
 .send-btn {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  margin-left: 6px;
+  width: 28px;
+  height: 28px;
+  /* 两个按钮缩小后 6px 的间距显得挤，拉到 14px；这是 composer 里唯一会变化的间距。 */
+  margin-left: 14px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: var(--brand);
   color: #ffffff;
+}
+
+/* 两个按钮一起缩小后，按钮里的图形按比例收一档；size 属性写在 HTML 里，这里覆盖。 */
+.send-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 「+」的外径要贴着 28px 的发送圆：Lucide 圆环只占 viewBox 的 22/24。 */
+.tool-btn.is-add svg {
+  width: 30px;
+  height: 30px;
+}
+
+/* 「+」比正文的线条再虚一档：它是入口提示，不该和正文抢视觉重量
+   （0.90 的不透明度 + 1.6 描边：0.82/1.5 太虚、1.0/2.0 太实，取中间）。 */
+.tool-btn.is-add {
+  color: var(--text);
+  opacity: 0.9;
 }
 
 .send-btn.is-disabled {
@@ -3196,3 +3216,41 @@ body {
   font-size: 11px;
   line-height: 15px;
 }
+
+/* ---------- 聊天 · 附件入口（点输入卡回形针后在输入卡下方展开的三个入口） ---------- */
+
+/* 参考官方 App 的做法：不是底部抽屉，而是输入卡正下方一排三块等宽瓷砖。
+   打开时不加遮罩、不抢焦点，聊天内容仍然可读；收起就是点回形针或点任意一处输入。 */
+.attach-tray {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* 每块瓷砖是「图标在上、文字在下」的等宽方块：三块平铺正好占满输入卡宽度，
+   手指落点比一行文字条目大，误触少。 */
+.attach-tile {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 76px;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: var(--fill);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.attach-tile svg {
+  display: block;
+  flex: 0 0 auto;
+  color: var(--text);
+}
+
+/* 按下反馈留给真机（Compose 的 ripple）；稿子只表达静止态，所以不做 :active 样式。 */
