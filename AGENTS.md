@@ -139,7 +139,7 @@ go test ./... && go vet ./...
   只跳过管理面、不挡聊天）。冷启动按 `lastUsedAt` **回到上次那台**（不看 cookie；登出只清
   当前那台），无凭据落 46/16、有凭据被拒才贴「登录已过期」。
   连接执行器（`data/runtime/`，`ChatRuntime` 实现 `ConnectionPort`：冷启动恢复、本机/远程连接、
-  起停 serve、硬重置、设置快照、`client.log` 诊断；远程会话恢复对网络错误重试 2 次并带
+  起停 serve、硬重置、设置快照；远程会话恢复对网络错误重试 2 次并带
   8s `callTimeout` 封顶 DNS，45 的「重连」用已存凭据恢复会话而不是只探活，
   19/45 补了 `ProbeFailed` 出口（探活失败清忙碌态，不再无限转圈），2026-12-01 修并真机确认
   （根因是 Tailscale MagicDNS 解析不稳定，Chrome 的 DNS 策略更宽容所以网页能开）），

@@ -28,8 +28,8 @@ import javax.inject.Singleton
 /**
  * Go 后端的数据目录（`files/data`）。
  *
- * 不是 `filesDir` 本身：同一层还放手写的诊断文件（`client.log`、`diagnostics.txt`），
- * 混在一起会被 Go 侧当成自己的东西。
+ * 不是 `filesDir` 本身：`files/` 下还放附件原件与导入暂存，混在一起会被 Go 侧
+ * 当成自己的东西。
  */
 @Qualifier
 annotation class DataDir
@@ -45,15 +45,6 @@ annotation class AttachmentsDir
 /** 历史导入的暂存目录：导入失败/取消只清这里，正式原件不受影响。 */
 @Qualifier
 annotation class StagingDir
-
-/**
- * 手写的诊断日志（`files/client.log`）。
- *
- * 这台真机上的 logcat 不一定能读（定制系统），所以连接/登录这类「失败了但界面只显示一句话」的
- * 事必须落文件，`adb run-as … cat` 能事后查。
- */
-@Qualifier
-annotation class ClientLog
 
 /**
  * 进程级单例的提供者，兼放数据层的接线。
@@ -94,12 +85,6 @@ object AppModule {
     @StagingDir
     fun stagingLocalFiles(@ApplicationContext context: Context): LocalFiles =
         DirLocalFiles(File(context.filesDir, "files/history-staging"))
-
-    @Provides
-    @Singleton
-    @ClientLog
-    fun clientLogFile(@ApplicationContext context: Context): File =
-        File(context.filesDir, "client.log")
 
     /**
      * 凭据加密。密钥在 Android Keystore 里，不可导出；换机或清 Keystore 后旧密文解不开，

@@ -8,17 +8,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// 临时的真机联调开关：只有显式传入 -PverifyApiKey=... 才会把 Key 编进 BuildConfig。
-// 不传就是空串，自检会跳过数据面那一段；仓库里不留任何 Key。
-val verifyApiKey = providers.gradleProperty("verifyApiKey").getOrElse("")
-
-// 远程 HTTPS 联调：-PverifyRemoteOrigin=https://<host>。同样只进 debug 变体，
-// 参数里不写账号密码——登录用的凭据由调用方决定，代码里不硬编码。
-val verifyRemoteOrigin = providers.gradleProperty("verifyRemoteOrigin").getOrElse("")
-// 远程登录用的**测试账号**（不是 owner）：留空就只验 TLS，不碰登录与 Key。
-val verifyRemoteUser = providers.gradleProperty("verifyRemoteUser").getOrElse("")
-val verifyRemotePass = providers.gradleProperty("verifyRemotePass").getOrElse("")
-
 // ---------------------------------------------------------------------------
 // Web 端 i18n → Android 字符串资源
 //
@@ -78,13 +67,6 @@ android {
         release {
             isMinifyEnabled = false
         }
-        getByName("debug") {
-            // 自检用的 Key 只进 debug 变体；release 连这个字段都不存在，也就无从泄漏。
-            buildConfigField("String", "VERIFY_API_KEY", "\"$verifyApiKey\"")
-            buildConfigField("String", "VERIFY_REMOTE_ORIGIN", "\"$verifyRemoteOrigin\"")
-            buildConfigField("String", "VERIFY_REMOTE_USER", "\"$verifyRemoteUser\"")
-            buildConfigField("String", "VERIFY_REMOTE_PASS", "\"$verifyRemotePass\"")
-        }
     }
 
     compileOptions {
@@ -94,6 +76,15 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    testOptions {
+        unitTests {
+            // 纯 JVM 单测里没有 Android 框架；Log 这类调用返回默认值即可。
+            // 否则异常兜底路径里的一句 Log.w 会在测试里抛「not mocked」，
+            // 把「命令失败必须有下文」这条不变量本身打断。
+            isReturnDefaultValues = true
+        }
     }
 
     packaging {
@@ -121,8 +112,8 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.hilt.navigation.compose)
 
-    // 界面基类与 lifecycleScope：debug 诊断页仍用 Views + lifecycleScope，所以 activity-ktx 还得留着。
-    implementation(libs.androidx.activity.ktx)
+    // 界面基类（ComponentActivity）来自 activity-compose；它的 lifecycleScope 等扩展
+    // 也随 activity-ktx 传递进来，不需要单独声明。
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
 
@@ -130,7 +121,7 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
 
-    // 数据面（HTTP /api/v1）与协议解析。目前由 debug 自检真实使用，data/ 层落地后接管。
+    // 数据面（HTTP /api/v1）与协议解析：会话、流式、附件、设置都走这里。
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
 

@@ -1,6 +1,6 @@
 package com.elegantgx.deepseek.data.connection
 
-import com.elegantgx.deepseek.data.text.logText
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,8 +14,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
-import com.elegantgx.deepseek.di.ClientLog
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -34,8 +32,6 @@ import javax.inject.Singleton
 @Singleton
 class ConnectionController @Inject constructor(
     private val port: ConnectionPort,
-    /** 同一份 `client.log`；命令超时/抛异常必须留痕，否则真机上只看到「卡住」。 */
-    @ClientLog private val logFile: File,
 ) {
 
     private val _state = MutableStateFlow(UiState())
@@ -62,10 +58,6 @@ class ConnectionController @Inject constructor(
             gate.withLock {
                 if (booted) return@withLock
                 booted = true
-                // 一次进程只有一段日志：太长就整段丢掉重来，绝不在中途清空——
-                // 排查时最怕的正是「后半段没了」。
-                runCatching { if (logFile.length() > LOG_LIMIT) logFile.writeText("") }
-                log("──── 进程启动 ────")
                 dispatch(UiEvent.Boot)
             }
         }
@@ -74,12 +66,10 @@ class ConnectionController @Inject constructor(
     /**
      * 界面发来的一个动作。立即返回，真正的推进在后台串行进行。
      *
-     * 上一步还没走完时这里要**留一行**：界面上的按钮已经按出涟漪了，但事件还在门口排队。
-     * 不记的话，真机上就只剩「点了没反应」，看不出是排队还是被忽略。
+     * 上一步还没走完时事件在门口排队；命令的回报也走同一把锁，状态永远一步一步推进。
      */
     fun send(event: UiEvent): Job {
         return scope.launch {
-            if (gate.isLocked) log("排队 ${describe(event)}（上一步还没走完）")
             gate.withLock { dispatch(event) }
         }
     }
@@ -95,13 +85,8 @@ class ConnectionController @Inject constructor(
         val after = transition(before, event)
         if (after != before) {
             _state.value = after
-            log("${before.route.label()} --${describe(event)}--> ${after.route.label()}")
-        } else {
-            // 表外的事件就是显式的「不管」：记下来，免得以后看日志时以为事件没送到。
-            log("${before.route.label()} 忽略 ${describe(event)}")
         }
         for (effect in effects(before, event)) {
-            log("命令 ${describe(effect)}（在 ${before.route.label()}）")
             val report = run(effect)
             if (report != null) {
                 dispatch(report)
@@ -121,12 +106,12 @@ class ConnectionController @Inject constructor(
     private suspend fun run(effect: Effect): UiEvent? = try {
         withTimeout(EFFECT_TIMEOUT_MS) { execute(effect) }
     } catch (e: TimeoutCancellationException) {
-        log("✗ ${describe(effect)} 超时（${EFFECT_TIMEOUT_MS}ms）")
+        Log.w(TAG, "${effect.javaClass.simpleName} 超时（${EFFECT_TIMEOUT_MS}ms）")
         failureOf(effect)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        log("✗ ${describe(effect)} 抛异常：${e.javaClass.simpleName}: ${e.message}")
+        Log.w(TAG, "${effect.javaClass.simpleName} 抛异常", e)
         failureOf(effect)
     }
 
@@ -179,34 +164,6 @@ class ConnectionController @Inject constructor(
         Effect.CloseLocal, Effect.CloseSession, Effect.Logout -> null
     }
 
-    /**
-     * 日志里的事件名。**密码永远不进来**：`SubmitAccount` / `SubmitLogin` 的 `toString()`
-     * 会把明文密码写进文件，而这份文件是要被 `adb pull` 出去看的。
-     */
-    private fun describe(event: UiEvent): String = when (event) {
-        is UiEvent.SubmitAccount -> "提交账户（user=${event.username}）"
-        is UiEvent.SubmitLogin -> "提交登录（user=${event.username}）"
-        is UiEvent.SubmitOrigin -> "提交地址（${event.origin}）"
-        is UiEvent.InputRejected -> "输入被拒（${event.message.logText()}）"
-        else -> event.toString().removePrefix("UiEvent.")
-    }
-
-    /**
-     * 日志里的命令名。`Effect.CreateOwner` / `Effect.Login` 带着明文密码，
-     * **绝不能**用 `toString()` 落盘——这份文件是要被 `adb pull` 出去贴给人看的。
-     */
-    private fun describe(effect: Effect): String = when (effect) {
-        is Effect.CreateOwner -> "CreateOwner(user=${effect.username})"
-        is Effect.Login -> "Login(server=${effect.server.log()}, user=${effect.username})"
-        is Effect.Probe -> "Probe(${effect.origin})"
-        is Effect.ReconnectRemote -> "ReconnectRemote(${effect.origin})"
-        else -> effect.toString().removePrefix("Effect.")
-    }
-
-    private fun log(line: String) {
-        runCatching { logFile.appendText("[controller] $line\n") }
-    }
-
     private fun ServeEntry.toEvent(): UiEvent = when (this) {
         ServeEntry.Started -> UiEvent.ServeStarted
         ServeEntry.Failed -> UiEvent.ServeFailed
@@ -233,13 +190,12 @@ class ConnectionController @Inject constructor(
     }
 
     private companion object {
+        const val TAG = "ConnectionController"
+
         /**
          * 单条命令的上限。比 ipc 单次 RPC 的 30s 再宽一点：一条命令可能包含
          * 「起 ipc → 起 serve → 登录 → 拉列表」几步，但绝不接受「无限等」。
          */
         const val EFFECT_TIMEOUT_MS = 120_000L
-
-        /** 单次进程的日志上限；只在新进程启动时判一次（见 [boot]）。 */
-        const val LOG_LIMIT = 256 * 1024L
     }
 }

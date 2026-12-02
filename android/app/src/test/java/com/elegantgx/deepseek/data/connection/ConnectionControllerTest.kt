@@ -1,7 +1,6 @@
 package com.elegantgx.deepseek.data.connection
 
 import kotlinx.coroutines.runBlocking
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -23,9 +22,8 @@ class ConnectionControllerTest {
         const val REMOTE = "https://chat.example.com"
     }
 
-    /** 控制器要写 client.log；测试里给一个临时文件，不碰真机目录。 */
     private fun controller(port: ConnectionPort): ConnectionController =
-        ConnectionController(port, File.createTempFile("client", ".log").apply { deleteOnExit() })
+        ConnectionController(port)
 
     @Test
     fun 冷启动没有档案时停在启动屏且不碰_ipc() = runBlocking {
@@ -493,7 +491,10 @@ private class FakePort(
     }
 
     override suspend fun login(server: Server, username: String, password: String): LoginOutcome {
-        calls += "login:${server.log()}"
+        calls += "login:" + when (server) {
+            Server.Local -> "本机"
+            is Server.Remote -> server.origin
+        }
         return loginOutcome
     }
 

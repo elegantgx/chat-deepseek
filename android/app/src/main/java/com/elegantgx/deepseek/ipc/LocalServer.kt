@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.ipc
 
+import android.util.Log
 import com.elegantgx.deepseek.di.DataDir
 import com.elegantgx.deepseek.di.NativeBinary
 import org.json.JSONObject
@@ -24,21 +25,13 @@ class LocalServer @Inject constructor(
     @NativeBinary private val binary: File,
 ) : Closeable {
 
-    /** ipc 的 stderr 与事件行；由界面决定怎么显示，这里不做缓冲。 */
-    @Volatile
-    var onNotice: ((String) -> Unit)? = null
-
-    /** 每拉起一个 ipc 进程时回调一次。用于验证「一个 App 进程只该有一个 ipc」。 */
-    @Volatile
-    var onSpawn: (() -> Unit)? = null
-
     private var client: IpcClient? = null
 
     /**
      * 看当前有没有活着的 ipc，**不拉起新的**。
      *
      * 「离开本机」这类收尾动作要用它：手边没有 ipc 就说明本来也没什么可停的，
-     * 为了关一个不存在的东西先把进程拉起来，既慢又会在诊断日志里留下假象。
+     * 为了关一个不存在的东西先把进程拉起来，既慢又会在 logcat 里留下假象。
      */
     @Synchronized
     fun peek(): IpcClient? = client
@@ -54,20 +47,9 @@ class LocalServer @Inject constructor(
         val cached = client
         if (cached != null && !cached.isBroken) return cached
         if (cached != null) {
-            onNotice?.invoke("ipc 失联，换一个新的")
+            Log.w(TAG, "ipc 失联，换一个新的")
             runCatching { cached.close() }
         }
-        return connect().also { client = it }
-    }
-
-    /**
-     * 丢弃现有 ipc（SIGKILL，模拟进程被杀）并换一个新的。
-     *
-     * 只能用于诊断与验证：正常路径不该重启 ipc，硬杀会跳过会话文件的吊销与清理。
-     */
-    @Synchronized
-    fun restart(): IpcClient {
-        client?.let { runCatching { it.kill() } }
         return connect().also { client = it }
     }
 
@@ -79,8 +61,7 @@ class LocalServer @Inject constructor(
     }
 
     private fun connect(): IpcClient {
-        onSpawn?.invoke()
-        val fresh = IpcClient(binary, dataDir) { line -> onNotice?.invoke(line) }
+        val fresh = IpcClient(binary, dataDir)
         // 监听地址必须在 serve 启动之前钉成 `127.0.0.1:0`：固定 8090 会和「同时装着上一版」
         // 或者别的程序抢端口，只有内核分配才安全。真实端口从 `service.start` 的回报里取、
         // 不落盘（见 `docs/android-product.md` §6）。
@@ -101,11 +82,12 @@ class LocalServer @Inject constructor(
     fun pinEphemeralListen(ipc: IpcClient? = peek()) {
         val target = ipc ?: return
         runCatching { rpcResult(target.call("config.set", JSONObject().put("listen", EPHEMERAL_LISTEN))) }
-            .onSuccess { onNotice?.invoke("listen 钉为 $EPHEMERAL_LISTEN（端口由内核分配）") }
-            .onFailure { error -> onNotice?.invoke("钉 listen 失败：${error.message}") }
+            .onSuccess { Log.i(TAG, "listen 钉为 $EPHEMERAL_LISTEN（端口由内核分配）") }
+            .onFailure { error -> Log.w(TAG, "钉 listen 失败：${error.message}", error) }
     }
 
     private companion object {
+        const val TAG = "LocalServer"
         const val EPHEMERAL_LISTEN = "127.0.0.1:0"
     }
 }

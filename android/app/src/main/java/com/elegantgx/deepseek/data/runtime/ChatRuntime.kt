@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.data.runtime
 
+import android.util.Log
 import com.elegantgx.deepseek.data.admin.AdminResult
 import com.elegantgx.deepseek.data.admin.LocalAdmin
 import com.elegantgx.deepseek.R
@@ -35,7 +36,6 @@ import com.elegantgx.deepseek.data.reply.GenerationSettings
 import com.elegantgx.deepseek.data.reply.ReplySource
 import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.data.text.UiTextException
-import com.elegantgx.deepseek.data.text.logText
 import com.elegantgx.deepseek.data.text.requireUi
 import com.elegantgx.deepseek.data.settings.Preferences
 import com.elegantgx.deepseek.data.settings.SettingsRepository
@@ -43,7 +43,6 @@ import com.elegantgx.deepseek.data.settings.SettingsSnapshot
 import com.elegantgx.deepseek.data.state.ChatState
 import com.elegantgx.deepseek.data.state.ChatStore
 import com.elegantgx.deepseek.di.AttachmentsDir
-import com.elegantgx.deepseek.di.ClientLog
 import com.elegantgx.deepseek.di.StagingDir
 import com.elegantgx.deepseek.ipc.IpcError
 import com.elegantgx.deepseek.ipc.LocalServer
@@ -99,8 +98,6 @@ class ChatRuntime @Inject constructor(
     private val resolver: LocalTargetResolver,
     @AttachmentsDir private val localFiles: LocalFiles,
     @StagingDir private val stagingFiles: LocalFiles,
-    /** 诊断日志落盘位置；写失败不影响任何流程（排查手段不该成为失败原因）。 */
-    @ClientLog private val logFile: File,
     private val admin: LocalAdmin,
 ) : ConnectionPort {
 
@@ -151,26 +148,17 @@ class ChatRuntime @Inject constructor(
     // ---- ConnectionPort：执行器本体 ----
 
     override suspend fun boot(): BootOutcome = withContext(Dispatchers.IO) {
-        // 启动只打一份「磁盘上有什么」，排查「登录态没了」时第一眼要能分清
-        // 「档案本被清空」和「有账号但凭据失效」——否则两种都长成「让我重新登录」。
         val book = profiles.load()
-        log("boot：恢复登录态（档案 ${book.profiles.size} 个）")
         // 选的是「上次用过的那台」，**不看它还有没有 cookie**：登出只清当前服务器的凭据，
         // 这台仍然是用户最后在用的；下一台哪怕还有凭据也不能顶上来（否则冷启动会悄悄换服务器）。
         val candidate = pickLastUsed(book)
         if (candidate == null) {
             return@withContext if (book.profiles.isEmpty()) {
-                log("boot：档案本是空的")
                 BootOutcome.NoProfile
             } else {
-                log("boot：有档案，但没有账号")
                 BootOutcome.NoCredential
             }
         }
-        log(
-            "boot：候选 ${candidate.profile.kind} ${candidate.profile.id}/${candidate.account.id}" +
-                "（凭据有效=${candidate.account.hasLiveCredential()}）",
-        )
         // 兜底：不管是哪条分支抛出来的（以前远程 openStore 抛 IOException 会一路冒到
         // 执行器的 `Effect.Boot` 兜底，被画成 05「本机启动失败」），按候选的服务器类型
         // 翻成对应的事实，至少不会把远程失败说成本机失败。
@@ -182,7 +170,7 @@ class ChatRuntime @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            log("✗ 冷启动异常（${candidate.profile.kind}）：${explain(e)}")
+            Log.w(TAG, "冷启动异常（${candidate.profile.kind}）：${explain(e)}", e)
             when (candidate.profile.kind) {
                 ServerProfile.Kind.LOCAL -> BootOutcome.IpcFailed
                 ServerProfile.Kind.REMOTE -> BootOutcome.NetworkFailed(
@@ -207,7 +195,7 @@ class ChatRuntime @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            log("✗ ipc：${explain(e)}")
+            Log.w(TAG, "ipc：${explain(e)}", e)
             return@withContext null
         }
         if (!facts.initialized || !facts.serveRunning) {
@@ -231,19 +219,16 @@ class ChatRuntime @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            log("✗ 恢复本机会话：${explain(e)}")
+            Log.w(TAG, "恢复本机会话：${explain(e)}", e)
             false
         }
         facts.copy(sessionReady = ready)
     }
 
     override suspend fun closeLocal() = withContext(Dispatchers.IO) {
-        val hadIpc = local.peek() != null
-        val stopped = stopServeQuietly()
+        stopServeQuietly()
         runCatching { local.close() }
         closeCurrent()
-        // 「离开本机时服务真的停了」是产品文档 §8.1 的不变量之一，静默就等于没验过。
-        log("closeLocal：serve 已停=$stopped，ipc=$hadIpc")
         Unit
     }
 
@@ -258,7 +243,7 @@ class ChatRuntime @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            log("✗ 初始化：${explain(e)}")
+            Log.w(TAG, "初始化：${explain(e)}", e)
             false
         }
     }
@@ -269,7 +254,6 @@ class ChatRuntime @Inject constructor(
                 val name = username.trim()
                 requireUi(name.isNotEmpty(), UiText.res(R.string.android_username_empty))
                 requireUi(password.isNotEmpty(), UiText.res(R.string.android_password_empty))
-                log("createOwner：user=$name")
                 closeCurrent()
                 val ipc = local.client()
                 rpcResult(
@@ -310,7 +294,6 @@ class ChatRuntime @Inject constructor(
      * 由界面落 09。不能让 24 显示「运行中」而服务其实已经倒了。
      */
     suspend fun restoreBackupAndRestart(file: String): RestoreOutcome = withContext(Dispatchers.IO) {
-        log("restore：$file")
         val ipc = runCatching { local.client() }.getOrNull()
         try {
             // 先停服务再恢复；不在这里 closeCurrent，失败且服务没停时旧 store 还能用。
@@ -319,7 +302,6 @@ class ChatRuntime @Inject constructor(
                 is AdminResult.Failed -> {
                     val running = ipc?.let { serviceRunning(it) } ?: false
                     if (!running) closeCurrent()
-                    log("✗ 恢复备份：${restored.message}（serve 在跑=$running）")
                     RestoreOutcome.Failed(restored.message, running)
                 }
                 is AdminResult.Ok -> {
@@ -341,7 +323,7 @@ class ChatRuntime @Inject constructor(
             // 界面直接调这个方法，异常不能漏出去打死协程（表现为闪退）。
             val running = ipc?.let { runCatching { serviceRunning(it) }.getOrDefault(false) } ?: false
             if (!running) closeCurrent()
-            log("✗ 恢复备份异常：${explain(e)}（serve 在跑=$running）")
+            Log.w(TAG, "恢复备份异常（serve 在跑=$running）：${explain(e)}", e)
             RestoreOutcome.Failed(UiText.raw(explain(e)), running)
         }
     }
@@ -352,7 +334,7 @@ class ChatRuntime @Inject constructor(
             if (serviceRunning(ipc)) rpcResult(ipc.call("service.stop"))
             true
         }.getOrElse {
-            log("✗ service.stop：${explain(it)}")
+            Log.w(TAG, "service.stop：${explain(it)}", it)
             false
         }
         // 端口随进程消失，继续拿着旧 store 只会发到死人身上。
@@ -362,15 +344,13 @@ class ChatRuntime @Inject constructor(
 
     override suspend fun probe(origin: String): ProbeOutcome = withContext(Dispatchers.IO) {
         val canonical = runCatching { normalizeOrigin(origin) }.getOrElse {
-            log("✗ 探测地址：${explain(it)}")
+            Log.w(TAG, "探测地址：${explain(it)}", it)
             return@withContext ProbeOutcome.Failed
         }
-        val started = System.nanoTime()
         val ok = runCatching { sessions.probe(ServerTarget.Remote(canonical)) }.getOrElse {
-            log("✗ 探测 $canonical 失败（${elapsedMs(started)}ms）：${explain(it)}")
+            Log.w(TAG, "探测 $canonical 失败：${explain(it)}", it)
             return@withContext ProbeOutcome.Failed
         }
-        log("探测 $canonical：${if (ok) "通" else "不通"}（${elapsedMs(started)}ms）")
         if (ok) ProbeOutcome.Ok else ProbeOutcome.Failed
     }
 
@@ -401,7 +381,6 @@ class ChatRuntime @Inject constructor(
 
     override suspend fun logout() = withContext(Dispatchers.IO) {
         val current = _info.value
-        log("logout：profile=${current.profileId} account=${current.accountId}")
         closeCurrent()
         stopServeQuietly()
         // Android 上 ipc 退出不再删会话文件（登录态跟着数据目录走），
@@ -452,7 +431,6 @@ class ChatRuntime @Inject constructor(
         if (info.profileId != null && info.accountId != null) {
             rememberAccount(info.profileId, info.accountId, name)
         }
-        log("账号：用户名已改为 $name")
         name
     }
 
@@ -460,7 +438,6 @@ class ChatRuntime @Inject constructor(
     suspend fun changePassword(currentPassword: String, newPassword: String) =
         withContext(Dispatchers.IO) {
             requireApi().changePassword(currentPassword, newPassword)
-            log("账号：密码已修改")
         }
 
     /**
@@ -557,7 +534,7 @@ class ChatRuntime @Inject constructor(
 
     private suspend fun bootLocal(candidate: Candidate): BootOutcome {
         val facts = runCatching { ipcFacts() }.getOrElse {
-            log("✗ ipc：${explain(it)}")
+            Log.w(TAG, "ipc：${explain(it)}", it)
             return BootOutcome.IpcFailed
         }
         if (!facts.initialized) {
@@ -598,7 +575,7 @@ class ChatRuntime @Inject constructor(
             runCatching {
                 val ipc = local.client()
                 if (serviceRunning(ipc)) rpcResult(ipc.call("service.stop"))
-            }.onFailure { log("✗ 重启前停服务：${explain(it)}") }
+            }.onFailure { Log.w(TAG, "重启前停服务：${explain(it)}", it) }
             closeCurrent()
         }
         val target = startServeAndResolve() ?: return ServeEntry.Failed
@@ -643,7 +620,7 @@ class ChatRuntime @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                log("✗ 首次登录：${explain(e)}")
+                Log.w(TAG, "首次登录：${explain(e)}", e)
                 // 密码被改过之类：留着让用户回 46 重来，别反复撞同一个 401。
                 pendingOwner = null
                 ServeEntry.NeedLogin
@@ -665,7 +642,6 @@ class ChatRuntime @Inject constructor(
      * 直接变成「没有登录」——旧 cookie 还在磁盘上，但当前会话已经被关掉了。
      */
     private suspend fun loginLocal(name: String, password: String): Boolean {
-        log("login：本机 user=$name")
         val ipc = local.client()
         val who = rpcResult(ipc.call("auth.whoami"))
         // 空库没有可丢的会话：先建 Owner（与 06 同一条路），否则下面的 HTTP 登录没有账户可登。
@@ -674,7 +650,6 @@ class ChatRuntime @Inject constructor(
         }
         val target = resolver.resolve()
         if (target == null) {
-            log("✗ 本机登录：serve 没在运行")
             return false
         }
         // 1) 先验证数据面。密码错 / 网络不通都在这里抛出，**旧连接还完整地活着**。
@@ -683,7 +658,6 @@ class ChatRuntime @Inject constructor(
         // 2) 数据面确认之后才动管理面。
         try {
             rpcResult(ipc.call("auth.login", JSONObject().put("username", name).put("password", password)))
-            log("login：本机 ipc 管理面已登录")
         } catch (e: IpcError) {
             // 普通 `User` 不能登录管理面（docs/ipc.md §4.13）：聊天照样能用，
             // 别因为「当不了管理员」把人挡在 46。
@@ -691,8 +665,7 @@ class ChatRuntime @Inject constructor(
             // 但也不能把上一个账号的管理面会话留在后台（它会以 Owner 身份继续有效 12h）。
             // 切到普通 User 时显式吊销，管理面跟着当前数据面账号走。
             runCatching { rpcResult(ipc.call("auth.logout")) }
-                .onFailure { log("✗ 切换用户：吊销旧管理面失败 ${explain(it)}") }
-            log("login：本机 ipc 管理面跳过（该账户不是 Admin/Owner）")
+                .onFailure { Log.w(TAG, "切换用户：吊销旧管理面失败 ${explain(it)}", it) }
         }
         // 3) 两边都定了，才换连接（openStore 开头会关掉旧连接）。
         seed(
@@ -741,7 +714,7 @@ class ChatRuntime @Inject constructor(
         val target = ServerTarget.Remote(origin)
         val label = UiText.raw(URI(origin).authority ?: origin)
         try {
-            val session = restoreRemoteSession(target, profileId, accountId, reason)
+            val session = restoreRemoteSession(target, profileId, accountId)
             when {
                 session == null -> if (hadCredential) {
                     BootOutcome.AuthExpired(server)
@@ -755,11 +728,11 @@ class ChatRuntime @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
-            log("✗ 远程${reason}：${explain(e)}")
+            Log.w(TAG, "远程${reason}：${explain(e)}", e)
             if (e.isUnauthorized) BootOutcome.AuthExpired(server) else BootOutcome.NetworkFailed(server)
         } catch (e: Throwable) {
             // openStore 里的 IO/解析异常以前会冒到执行器兜底、被画成 05「本机启动失败」。
-            log("✗ 远程${reason}异常：${explain(e)}")
+            Log.w(TAG, "远程${reason}异常：${explain(e)}", e)
             BootOutcome.NetworkFailed(server)
         }
     }
@@ -775,24 +748,16 @@ class ChatRuntime @Inject constructor(
         target: ServerTarget,
         profileId: String,
         accountId: String,
-        reason: String,
     ): Session? {
         var last: Throwable? = null
         repeat(REMOTE_RESTORE_ATTEMPTS) { attempt ->
-            val started = System.nanoTime()
             try {
-                val session = sessions.restore(target, profileId, accountId)
-                log("远程${reason}会话恢复：成功（第 ${attempt + 1} 次，${elapsedMs(started)}ms）")
-                return session
+                return sessions.restore(target, profileId, accountId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
                 if (e.isUnauthorized) throw e
                 last = e
-                log(
-                    "… 远程${reason}会话恢复失败（第 ${attempt + 1} 次，" +
-                        "${elapsedMs(started)}ms）：${explain(e)}",
-                )
                 if (attempt < REMOTE_RESTORE_ATTEMPTS - 1) {
                     delay(REMOTE_RESTORE_RETRY_DELAY_MS * (attempt + 1))
                 }
@@ -809,7 +774,7 @@ class ChatRuntime @Inject constructor(
      */
     override suspend fun reconnectRemote(origin: String): BootOutcome = withContext(Dispatchers.IO) {
         val canonical = runCatching { normalizeOrigin(origin) }.getOrElse {
-            log("✗ 重连地址：${explain(it)}")
+            Log.w(TAG, "重连地址：${explain(it)}", it)
             return@withContext BootOutcome.NetworkFailed(Server.Remote(origin))
         }
         val server = Server.Remote(canonical)
@@ -834,7 +799,6 @@ class ChatRuntime @Inject constructor(
         val host = URI(canonical).authority ?: throw UiTextException(
             UiText.res(R.string.android_origin_no_host, "url" to canonical),
         )
-        log("login：远程 $canonical user=$name")
         val target = ServerTarget.Remote(canonical)
         val profileId = "remote:$host"
         // 先验证、再落档案：输错密码不该在档案里留下一条空账号，也不该关掉当前连接
@@ -861,7 +825,7 @@ class ChatRuntime @Inject constructor(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        log("✗ ${explain(e)}")
+        Log.w(TAG, explain(e), e)
         when {
             e is ApiException && e.isUnauthorized -> LoginOutcome.BadCredential
             // 本机登录先走 ipc：密码不对时 ipc 报 `unauthenticated`，别把它当成
@@ -903,25 +867,19 @@ class ChatRuntime @Inject constructor(
         runCatching {
             val ipc = local.client()
             if (!serviceRunning(ipc)) rpcResult(ipc.call("service.start"))
-        }.onFailure { log("✗ service.start：${explain(it)}") }
+        }.onFailure { Log.w(TAG, "service.start：${explain(it)}", it) }
         // 真实地址只问这一个地方（端口每次启动都变），别在别处再读一次 status。
         return resolver.resolve()
     }
 
     /**
      * 停服务但只动已经在跑的 ipc：没有 ipc 就没有 serve，不必为关它去拉一个进程起来。
-     * 返回「这次是不是真的停了一个在跑的服务」，好让日志能对着看。
      */
-    private suspend fun stopServeQuietly(): Boolean {
-        val ipc = local.peek() ?: return false
-        return runCatching {
-            if (serviceRunning(ipc)) {
-                rpcResult(ipc.call("service.stop"))
-                true
-            } else {
-                false
-            }
-        }.getOrElse { false }
+    private suspend fun stopServeQuietly() {
+        val ipc = local.peek() ?: return
+        runCatching {
+            if (serviceRunning(ipc)) rpcResult(ipc.call("service.stop"))
+        }
     }
 
     /** 09/10/02 都按「上次用的本机账号」恢复；没有再让 46 登录。 */
@@ -969,7 +927,7 @@ class ChatRuntime @Inject constructor(
         profileId: String,
         accountId: String,
     ): Session? = runCatching { sessions.restore(target, profileId, accountId) }.getOrElse {
-        log("✗ 恢复登录态：${explain(it)}")
+        Log.w(TAG, "恢复登录态：${explain(it)}", it)
         null
     }
 
@@ -1015,13 +973,9 @@ class ChatRuntime @Inject constructor(
             // 列表拉不回来就当没连上：留着一个没有列表的 store 只会让界面显示「0 条会话」，
             // 看起来像账号被清空（实际是网络/权限问题）。
             closeCurrent()
-            log("✗ 会话列表读不出来：${serverLabel.logText()} ${target.baseUrl}")
+            Log.w(TAG, "会话列表读不出来：${target.baseUrl}")
             return false
         }
-        log(
-            "openStore：${serverLabel.logText()} ${target.baseUrl} user=${session.user.username} " +
-                "会话=${store.state.value.sessions.size}",
-        )
         // 服务端给的用户名才是真相（Owner 可能被改名）；顺手记下「上次用的是这个账号」。
         rememberAccount(profileId, accountId, session.user.username)
         _store.value = store
@@ -1146,19 +1100,6 @@ class ChatRuntime @Inject constructor(
         else -> "zh-CN"
     }
 
-    /**
-     * 追加一行诊断日志。
-     *
-     * **这里不清空**：清空只在 [com.elegantgx.deepseek.data.connection.ConnectionController.boot]
-     * 判一次。日志写到一半被抹掉，看起来就是「后半段没打印」——排查时最坏的一种假象。
-     */
-    private fun log(line: String) {
-        runCatching { logFile.appendText("[runtime] $line\n") }
-    }
-
-    /** 诊断日志里的耗时：DNS 挂住与「秒失败」是两种完全不同的原因，日志里必须能分开。 */
-    private fun elapsedMs(startedNanos: Long): Long = (System.nanoTime() - startedNanos) / 1_000_000
-
     private fun explain(e: Throwable): String = when (e) {
         is IpcError -> "${e.code}: ${e.detail}"
         is ApiException ->
@@ -1174,6 +1115,8 @@ class ChatRuntime @Inject constructor(
     }
 
     private companion object RemoteRestore {
+        const val TAG = "ChatRuntime"
+
         /**
          * 冷启动/重连时网络错误最多试几次。恢复走带 `callTimeout(8s)` 的客户端，
          * 两次封顶约 16s：真挂了也能按预期落 45，而不是无限期转圈。

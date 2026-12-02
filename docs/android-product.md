@@ -93,7 +93,7 @@ ServerProfile 1 ── n Account ── 1 Credential
 
 ## 7. 本机与远程链路已实测（2026-11-30）
 
-真机（荣耀 Magic8，arm64）上用内置自检（debug 变体，验完即删）跑通两条路：
+真机（荣耀 Magic8，arm64）上用当时的 debug 自检（2026-12-02 已随脚手架移除）跑通两条路：
 「APK 内的 Go 后端 ↔ Kotlin 壳」与「Kotlin 壳 ↔ 远程 HTTPS 服务端」。
 以下均为实测结论，不是设计推断：
 
@@ -357,7 +357,7 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
      探活失败时忙碌态（`Connecting`）永远挂着，界面就一直转圈（这才是「缓慢」的真正来源）。
   现在：会话恢复对网络错误重试 2 次（恢复/探活走带 8s `callTimeout` 的客户端，DNS 也封顶），
   45 的「重连」改成「用已存凭据恢复会话」（成功直接 11，不需要域名/密码），
-  19/45 补上 `ProbeFailed` 出口（清忙碌态 + 贴字可再点）；每次恢复/探活的耗时与异常写进 `client.log`。
+  19/45 补上 `ProbeFailed` 出口（清忙碌态 + 贴字可再点）；每次恢复/探活的耗时与异常进 logcat。
   真机复验：Tailscale DNS 抖动时不再卡死；重连能就地恢复，不用重输地址/密码。
 
 **连接层已闭环**：`Route` 45 个、`UiEvent` 94 个、`Effect` 12 个、纯函数 `transition` 与命令表
@@ -590,7 +590,7 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
   （Hilt 2.52 的注解处理器明确拒绝裸 `Activity`，实测报错），Compose 由 `setContent` 挂载，单 Activity。
 - **进程级单例**，全在 `di/AppModule.kt`：`LocalServer`（ipc 持有者）、
   `ConnectionController`（界面状态机的执行器：收事件 → 查表 → 发命令 → 回灌结果）、
-  `ChatRuntime`（当前连接 + 状态层 + 设置快照 + `client.log`，实现 `ConnectionPort`）。
+  `ChatRuntime`（当前连接 + 状态层 + 设置快照，实现 `ConnectionPort`）。
   **ipc 的每次 RPC 都有 30s 上限**：超时即判定「进程失联」，标记后换一个新 ipc。
   上限不是性能优化，是正确性——`call` 是串行阻塞读，一次不回话就会把后续所有调用一起卡死，
   真机上的表现是「整屏没有按钮、点什么都没反应、服务也没停」。同理，执行器的每条命令
@@ -657,15 +657,11 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
 - **签名与 CI 延后**：v1 用 debug 签名本地出包；正式 keystore 与 GitHub Actions 等要分发时再做。
 - **测试不过度**：JVM 单测跑纯逻辑（解析、WAV、序列化兼容），界面靠真机手测；
   仅 arm64，不做 instrumented test。渲染 golden 语料**延后**，理由见渲染文档。
-- **真机自检是开发期脚手架，不是长期测试设施**：它验证的是「壳 ↔ 后端」这条链路本身，
-  链路稳定、聊天界面成型后应随某个提交**整体移除**——删 `app/src/debug/` 与 debug 的
-  `buildConfigField` 即可，`main` 里没有任何引用（这是当初坚持放在 debug 源集的唯一理由：
-  让删除是「删一个目录」，而不是「改主代码」）。
-  使用期间一直装 debug 包即可；`VERIFY_API_KEY` 只在 debug 的 `buildConfigField` 里，
-  正式包不含自检代码与测试凭据。
-  自检**假定数据目录为空**（它自己 `auth.setup` 一个 `owner`，数据面还要用同一密码走 HTTP 登录），
-  目录里已有别的账户时会在 L2 直接失败——先 `adb shell pm clear com.elegantgx.deepseek` 再跑。
-- **日志与隐私**：不引入任何统计或崩溃上报 SDK；异常只进 logcat；App 只连用户指定的服务器与回环地址。
+- **真机自检已于 2026-12-02 整体移除**：它是开发期脚手架（验证「壳 ↔ 后端」链路本身），
+  链路稳定、聊天界面成型后按计划删掉了 `app/src/debug/` 与 debug 的 `buildConfigField`，
+  `main` 不依赖它。测试改由 JVM 单测 + 真机手测覆盖（见 §7/§12.1）。
+- **日志只进 logcat，不落文件**：不引入任何统计或崩溃上报 SDK；意料之外的异常用 `Log.w` 留一条，
+  用户可见的错误仍走 `UiText`；App 只连用户指定的服务器与回环地址。
 - 包名 `com.elegantgx.deepseek`；minSdk 26，targetSdk 35，仅 `arm64-v8a`；锁竖屏。
 
 ## 10. 明确不做
@@ -777,6 +773,8 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
 
 ### 12.4 工程/文档
 
+- [x] 移除 debug 真机自检脚手架（`app/src/debug/`、debug 的 `VERIFY_*` 字段、只在调试页用的
+  `activity-ktx` 声明）与 `client.log`/`diagnostics.txt` 诊断落盘（2026-12-02）；异常只进 logcat。
 - [ ] 生成的 `values*/strings_web.xml` 已随本次提交；若后续想改成 `build/generated` 资源目录，先改 `tools/gen-android-strings.mjs` 与 `app/build.gradle.kts` 的 sourceSets。
 - [ ] Android 构建依赖 Node 22.12+（`genAndroidStrings` 在 `preBuild`）；README/运维文档若面向纯 Android 构建需补一句。
 - [ ] 数据层白名单（日志/内部断言/协议/模型提示）若继续收口，先定义“哪些诊断允许透出给用户”，不要直接改 `UiText` 语义。

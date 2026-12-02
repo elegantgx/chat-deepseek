@@ -21,15 +21,6 @@ sealed interface Server {
     data class Remote(val origin: String) : Server
 }
 
-/**
- * 日志与临时脚手架用的短名。地址是用户自己填的、本来就写在屏幕上，不是秘密；
- * 密码不在此列——`describe(effect)` 只打用户名。
- */
-fun Server.log(): String = when (this) {
-    Server.Local -> "本机"
-    is Server.Remote -> origin
-}
-
 /** 界面要显示的地址：本机与「还没选」都不显示，返回 null。 */
 fun Server?.displayOrigin(): String? = (this as? Server.Remote)?.origin
 

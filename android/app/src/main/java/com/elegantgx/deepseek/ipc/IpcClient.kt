@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.ipc
 
+import android.util.Log
 import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.Closeable
@@ -11,14 +12,13 @@ import java.util.concurrent.TimeUnit
 /**
  * 内置 Go 后端的 ipc 控制面客户端（stdio + NDJSON，见 docs/ipc.md）。
  *
- * ipc 会并发处理请求，也可能随时推送没有 id 的事件，所以不匹配的行不能丢弃，
- * 统一交给 [onNotice] 显示。请求本身串行发送：ipc 的写方法不保证先后顺序，
- * 客户端必须「等一个响应再发下一个」。
+ * ipc 会并发处理请求，也可能随时推送没有 id 的事件。客户端只认与自己 id 相同的响应；
+ * 其余行（事件、迟到的响应）与 stderr 都进 logcat，不落文件。
+ * 请求本身串行发送：ipc 的写方法不保证先后顺序，客户端必须「等一个响应再发下一个」。
  */
 class IpcClient(
     binary: File,
     dataDir: File,
-    private val onNotice: (String) -> Unit,
 ) : Closeable {
 
     private val process = ProcessBuilder(
@@ -61,7 +61,8 @@ class IpcClient(
         }
         Thread {
             runCatching {
-                process.errorStream.bufferedReader(Charsets.UTF_8).forEachLine { onNotice("stderr: $it") }
+                process.errorStream.bufferedReader(Charsets.UTF_8)
+                    .forEachLine { Log.w(TAG, "ipc stderr: $it") }
             }
         }.apply {
             isDaemon = true
@@ -70,7 +71,7 @@ class IpcClient(
     }
 
     /**
-     * 发一个请求并返回原始响应行；事件与其它响应转给 [onNotice]。
+     * 发一个请求并返回原始响应行；没有 id 的事件行只进 logcat，不参与应答匹配。
      *
      * 超时上限是**必须**的（见 [lines] 的注释）。超时后标记 [isBroken]，
      * 让 [LocalServer] 下次取客户端时换掉这个进程——一个不回话的 ipc 留着只会继续吞请求。
@@ -111,7 +112,7 @@ class IpcClient(
             if (JSONObject(text).optInt("id", Int.MIN_VALUE) == id) {
                 return text
             }
-            onNotice(text)
+            Log.d(TAG, "ipc event: $text")
         }
     }
 
@@ -126,23 +127,12 @@ class IpcClient(
         }
     }
 
-    /**
-     * 模拟「App 进程被杀」：不发关闭信号，直接 SIGKILL。
-     *
-     * 优雅退出会吊销并删除会话文件（见 docs/ipc.md 的会话生命周期），而真机上
-     * App 被系统杀掉时 ipc 收不到关闭信号，会话文件会留在数据目录里供下次启动复用。
-     * 验证「登录态能否跨进程复用」必须走这条路径，用 [close] 验出来的结论是反的。
-     */
-    fun kill() {
-        process.destroyForcibly()
-        runCatching { process.waitFor(3, TimeUnit.SECONDS) }
-        runCatching { input.close() }
-    }
-
     private fun exitDescription(): String =
         if (process.isAlive) "运行中" else process.exitValue().toString()
 
     private companion object {
+        const val TAG = "IpcClient"
+
         /**
          * 单个 RPC 的上限。取值要盖住最慢的正常操作（`service.stop` 是 SIGTERM 等 5s + 强杀等 3s），
          * 又不能让界面等太久——宁可报错换进程，也不要让用户看着一屏没有按钮的界面。
@@ -167,7 +157,7 @@ class IpcError(
 
 /**
  * 取响应的 `result` 字段；错误信封直接抛出，避免把错误当成数据继续往下走。
- * 放在 ipc 包里，main 与 debug 源集共用一份，省得两处各写一个半对不的解析。
+ * 放在 ipc 包里，ipc 的调用方共用一份，省得各处各写一个半对不的解析。
  */
 internal fun rpcResult(line: String): JSONObject {
     val response = JSONObject(line)
