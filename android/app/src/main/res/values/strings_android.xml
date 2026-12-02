@@ -265,6 +265,9 @@
     <string name="android_role_user_detail" formatted="false">"Chat only"</string>
     <string name="android_saved" formatted="false">"Saved"</string>
     <string name="android_scroll_to_bottom" formatted="false">"Scroll to bottom"</string>
+    <string name="android_days_ago" formatted="false">"{days} days ago"</string>
+    <string name="android_search_chats" formatted="false">"Search chats…"</string>
+    <string name="android_feature_unavailable" formatted="false">"Not available in this version"</string>
     <string name="android_select_text" formatted="false">"Select text"</string>
     <string name="android_serve_failed_storage" formatted="false">"The service did not start. Check storage space and try again."</string>
     <string name="android_server" formatted="false">"Server"</string>

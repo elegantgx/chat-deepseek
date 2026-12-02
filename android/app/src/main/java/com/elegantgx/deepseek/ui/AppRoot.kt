@@ -23,7 +23,6 @@ import com.elegantgx.deepseek.ui.screens.DataApiKeyScreen
 import com.elegantgx.deepseek.ui.screens.DataDeleteConfirmScreen
 import com.elegantgx.deepseek.ui.screens.DataImportConfirmScreen
 import com.elegantgx.deepseek.ui.screens.DataManageScreen
-import com.elegantgx.deepseek.ui.screens.DrawerScreen
 import com.elegantgx.deepseek.ui.screens.FontSizeScreen
 import com.elegantgx.deepseek.ui.screens.HealthzOkScreen
 import com.elegantgx.deepseek.ui.screens.HealthzScreen
@@ -38,6 +37,7 @@ import com.elegantgx.deepseek.ui.screens.RemoteFailedScreen
 import com.elegantgx.deepseek.ui.screens.RemoteLoginScreen
 import com.elegantgx.deepseek.ui.screens.RemoteOfflineScreen
 import com.elegantgx.deepseek.ui.screens.ServerAccountsAddScreen
+import com.elegantgx.deepseek.ui.screens.chat.ChatWithDrawer
 import com.elegantgx.deepseek.ui.screens.ServerAccountsScreen
 import com.elegantgx.deepseek.ui.screens.ServerBackupsScreen
 import com.elegantgx.deepseek.ui.screens.ServerFailedScreen
@@ -111,17 +111,18 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
         // 38/39/42 是盖在 37 上的浮层（浮卡 / 选中态 / 来源抽屉）；40/41 的录音浮层也一样。
         // 40/41 必须和 37 共用同一个 Composable：换屏会换组合，按住中的手势会被销毁，
         // 松手事件就收不到了（手势挂在输入卡里，浮层只是它的另一种画法）。
-        is Route.ChatWelcome, is Route.ChatMain, is Route.ChatMenu, is Route.ChatSelect,
-        is Route.SourceCard, is Route.ChatHold, is Route.ChatHoldCancel,
-        -> ChatScreen(runtime = runtime, ui = ui, onEvent = send)
-        is Route.ChatDrawer -> DrawerScreen(
+        // 11/37/12 共用一个宿主：抽屉进度跟手，页面连续推拉；12 不再单独换一棵界面。
+        is Route.ChatWelcome, is Route.ChatMain, is Route.ChatDrawer -> ChatWithDrawer(
+            runtime = runtime,
             ui = ui,
             chat = chat,
             info = info,
-            runtime = runtime,
             onEvent = send,
             onOpenSession = { id -> runtime.store.value?.selectSession(id) },
         )
+        is Route.ChatMenu, is Route.ChatSelect,
+        is Route.SourceCard, is Route.ChatHold, is Route.ChatHoldCancel,
+        -> ChatScreen(runtime = runtime, ui = ui, onEvent = send)
         is Route.Settings -> SettingsScreen(ui = ui, info = info, onEvent = send)
 
         // ---------- 20–26 本机管理 ----------

@@ -1,10 +1,15 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,18 +18,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -41,12 +45,27 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.elegantgx.deepseek.ui.components.DsIcon
+import com.elegantgx.deepseek.ui.components.DsIconButton
+import com.elegantgx.deepseek.ui.components.DsSmallOutlineButton
+import com.elegantgx.deepseek.ui.components.DsSourceBar
+import com.elegantgx.deepseek.ui.components.DsText
+import com.elegantgx.deepseek.ui.components.DsWaitDots
+import com.elegantgx.deepseek.ui.theme.DsDimens
+import com.elegantgx.deepseek.ui.theme.DsShapes
+import com.elegantgx.deepseek.ui.theme.DsType
+import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlinx.coroutines.delay
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Block
@@ -81,12 +100,11 @@ private const val TOUCH_GRACE_MS = 600L
 private val REVEAL_OVERSHOOT_DP = 24.dp
 
 /**
- * 37 的消息流，**Material3 原生默认 UI**（3a-1）：只用 `Text`/`TextButton`/`Surface` 这些
- * 组件自己的默认样式，不模仿设计稿的布局、颜色与图标。
+ * 37 的消息流，视觉按 `docs/android-visual.md`：气泡 22/16/6/22、正文 16/26、
+ * 思考条 34、来源条 30、操作行 28，全部从 `ui/theme` 的 token 取。
  *
- * 这一层只做「能读、能点」：思考折叠、复制/朗读/重新生成/续写、分支翻页、附件行。
- * 气泡形状、品牌色、自绘图标、限行窗口都属于 3a-2 的视觉；先把功能钉住，视觉单独一轮换，
- * 否则功能一改视觉就要返工一次。
+ * 这一层只做「能读、能点」：思考折叠、复制/朗读/重新生成/续写、分支翻页、附件行；
+ * 数据动作仍通过回调交给 [ChatScreen]，视觉改动不碰状态机。
  *
  * 数据动作都通过回调交给 [ChatScreen]（它持有 `ChatStore`），所以这里没有一条假数据，
  * 也没有按下去不发生的按钮。
@@ -261,8 +279,13 @@ internal fun ChatMessageList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(
+                start = DsDimens.chatHorizontal,
+                end = DsDimens.chatHorizontal,
+                top = 8.dp,
+                bottom = DsDimens.chatBottom,
+            ),
+            verticalArrangement = Arrangement.spacedBy(DsDimens.messageGap),
         ) {
             items(rows, key = { it.id }) { message ->
                 when (message) {
@@ -298,20 +321,28 @@ internal fun ChatMessageList(
             item(key = "__bottom__") { Spacer(Modifier.height(BOTTOM_ANCHOR_HEIGHT)) }
         }
         if (showJumpToBottom) {
-            SmallFloatingActionButton(
-                onClick = {
-                    // 这是一次手动跳转：只把跟随状态重新武装（下次换消息时贴底），
-                    // 不恢复流式内容跟随；跳完如果回答继续长，按钮会再次出现。
-                    policy.onUserScrollEnd(distanceToBottomPx = 0)
-                    listState.requestScrollToItem(latestAnchorIndex)
-                },
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(16.dp),
+                    .padding(end = 16.dp, bottom = 16.dp)
+                    .size(DsDimens.scrollBottom)
+                    .shadow(4.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(dsColors.bg)
+                    .border(1.dp, dsColors.border, CircleShape)
+                    .clickable {
+                        // 这是一次手动跳转：只把跟随状态重新武装（下次换消息时贴底），
+                        // 不恢复流式内容跟随；跳完如果回答继续长，按钮会再次出现。
+                        policy.onUserScrollEnd(distanceToBottomPx = 0)
+                        listState.requestScrollToItem(latestAnchorIndex)
+                    },
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_arrow_down),
+                DsIcon(
+                    icon = R.drawable.ds_chevron_down,
                     contentDescription = stringResource(R.string.android_scroll_to_bottom),
+                    size = 16.dp,
+                    tint = dsColors.text2,
                 )
             }
         }
@@ -333,35 +364,46 @@ private fun UserMessageRow(
 ) {
     // 附件（图片 + 文件卡）全部排在气泡上方一行（官方 App 是附件在前、文字在后），
     // 顺序保持消息里的原顺序；气泡在下面。见 `docs/android/mockups/screens/chat-main-files.html`。
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            // 稿子的用户气泡右缘比正文多探出 8dp，与输入卡的 16dp 内边线对齐。
+            .offset(x = 8.dp)
             // 长按打开 38 菜单：用 pointerInput 而不是给整行加 clickable，
             // 免得用户消息也长出点击涟漪——这里只有「长按」一个手势。
             .pointerInput(message.id) {
                 detectTapGestures(onLongPress = { onLongPress(message.id) })
             },
-        horizontalAlignment = Alignment.End,
+        contentAlignment = Alignment.TopEnd,
     ) {
-        if (message.files.isNotEmpty()) {
-            UserAttachmentRow(
-                files = message.files,
-                loadBytes = loadImageBytes,
-                onOpenImage = onOpenImage,
-                // 附件行与气泡之间留 8dp（稿件 `.msg-user.is-stack` 的 gap）。
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-        }
-        if (message.content.isNotBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = MaterialTheme.shapes.medium,
-            ) {
-                Text(
-                    text = message.content,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyLarge,
+        val bubbleMaxWidth = maxWidth - DsDimens.bubbleMaxInset
+        Column(horizontalAlignment = Alignment.End) {
+            if (message.files.isNotEmpty()) {
+                UserAttachmentRow(
+                    files = message.files,
+                    loadBytes = loadImageBytes,
+                    onOpenImage = onOpenImage,
+                    // 附件行与气泡之间留 8dp（稿件 `.msg-user.is-stack` 的 gap）。
+                    modifier = Modifier.padding(bottom = DsDimens.attachmentGap),
                 )
+            }
+            if (message.content.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = bubbleMaxWidth)
+                        .clip(DsShapes.bubble)
+                        .background(dsColors.bubble)
+                        .padding(
+                            horizontal = DsDimens.bubblePadH,
+                            vertical = DsDimens.bubblePadV,
+                        ),
+                ) {
+                    DsText(
+                        text = message.content,
+                        style = DsType.bubble,
+                        color = dsColors.text,
+                    )
+                }
             }
         }
     }
@@ -406,7 +448,6 @@ private fun AssistantMessageRow(
             .pointerInput(message.id) {
                 detectTapGestures(onLongPress = { onLongPress(message.id) })
             },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (thinkingBlocks(message).isNotEmpty()) {
             ThinkingArea(
@@ -422,18 +463,20 @@ private fun AssistantMessageRow(
             onOpenSources = { index -> onOpenSources(message.id, index) },
         )
         if (waitingForFirstToken(message)) {
-            // 3a-1 只给一个可读状态，不做三个点的动画（动画属于视觉层）。
-            Text(text = stringResource(R.string.android_replying))
+            DsWaitDots(modifier = Modifier.padding(top = 8.dp))
         }
         // 失败与停止都只贴一行字，不改下面的操作行。
         if (message.isFailed) {
-            Text(
+            ReplyNotice(
                 text = message.error?.message?.takeIf { it.isNotBlank() }
                     ?: stringResource(R.string.android_reply_failed),
-                color = MaterialTheme.colorScheme.error,
+                error = true,
             )
         } else if (message.status == ReplyStatus.STOPPED) {
-            Text(text = stringResource(R.string.android_generation_stopped))
+            ReplyNotice(
+                text = stringResource(R.string.android_generation_stopped),
+                error = false,
+            )
         }
         if (!streaming && !message.isPending) {
             // 来源条在正文下面、操作行上面（稿子里就是这一层）：点开才是 42 来源卡。
@@ -454,6 +497,31 @@ private fun AssistantMessageRow(
     }
 }
 
+/** 回复末尾的一行提示：失败红色带警告图标，停止弱化灰。 */
+@Composable
+private fun ReplyNotice(text: String, error: Boolean) {
+    Row(
+        modifier = Modifier.padding(top = 10.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (error) {
+            DsIcon(
+                icon = R.drawable.ds_warn,
+                contentDescription = null,
+                size = 14.dp,
+                tint = dsColors.danger,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        DsText(
+            text = text,
+            style = DsType.thinking,
+            color = if (error) dsColors.danger else dsColors.text3,
+        )
+    }
+}
+
 /**
  * 37 的来源条：`N 个网页`，点开 42 来源卡。
  *
@@ -471,15 +539,17 @@ private fun SourceBar(message: Message.Assistant, onOpenSources: (String) -> Uni
     if (count == 0) {
         return
     }
-    TextButton(onClick = { onOpenSources(message.id) }) {
-        // 单复数在英文里不同：1 条用 message_search_summary，其余带 count。
-        val label = if (count == 1) {
-            tr(R.string.message_search_summary)
-        } else {
-            tr(R.string.message_search_summaries, "count" to count)
-        }
-        Text(text = label)
+    // 单复数在英文里不同：1 条用 message_search_summary，其余带 count。
+    val label = if (count == 1) {
+        tr(R.string.message_search_summary)
+    } else {
+        tr(R.string.message_search_summaries, "count" to count)
     }
+    DsSourceBar(
+        label = label,
+        onClick = { onOpenSources(message.id) },
+        modifier = Modifier.padding(top = 16.dp),
+    )
 }
 
 /**
@@ -497,33 +567,51 @@ private fun ThinkingArea(
 ) {
     val title = thinkingTitle(reply, now) ?: return
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = title.text())
-            TextButton(onClick = onToggle) {
-                Text(text = if (expanded) tr(R.string.android_collapse) else tr(R.string.android_expand))
-            }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(DsDimens.thinkingRow)
+                // 思考标题是一行浅色文字，按下时不该冒出一条灰底状态层（116）；
+                // 点击/展开照旧，只把 M3 的水波纹与按压层关掉。
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onToggle,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            DsIcon(
+                icon = R.drawable.ds_think,
+                contentDescription = null,
+                size = DsDimens.thinkingIcon,
+                tint = dsColors.text3,
+            )
+            DsText(
+                text = title.text(),
+                modifier = Modifier.weight(1f, fill = false),
+                style = DsType.thinking,
+                color = dsColors.text3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            DsIcon(
+                icon = R.drawable.ds_chevron_right,
+                contentDescription = null,
+                size = 14.dp,
+                tint = dsColors.text3,
+                modifier = Modifier.rotate(if (expanded) 90f else 0f),
+            )
         }
         if (expanded) {
             // 按原始块顺序显示：思考 → 搜索 → 思考。只把思考正文拼起来的话，中间的搜索步骤
             // 整段消失，边想边搜看起来就像思考断成了两截（2026-12-01 真机发现的缺口）。
             val steps = remember(reply.raw) { replySteps(reply) }
-            val contentStyle = MaterialTheme.typography.bodySmall
-            val contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val contentColor = dsColors.text3
             val thinking = isThinkingInProgress(reply)
             if (thinking) {
-                // 思考进行中：只给 5 行高的窗口，内容在窗口内部滚，自动跟到最新一行。
-                val density = LocalDensity.current
-                val windowHeight = with(density) {
-                    val line = if (contentStyle.lineHeight.isSp) {
-                        contentStyle.lineHeight.toDp()
-                    } else {
-                        // 样式没给 lineHeight 时的保守兜底；正常 Material3 bodySmall 是 16sp。
-                        contentStyle.fontSize.toDp() * 1.4f
-                    }
-                    line * THINKING_WINDOW_LINES.toFloat()
-                }
+                // 思考进行中：固定 5 行窗口，内容贴底、自动跟到最新；用户摸过就停。
                 val scrollState = rememberScrollState()
-                // 用户摸过思考窗口后，本轮不再自动跟到最新；下一轮/新消息重新开始。
                 var autoScroll by remember(reply.id) { mutableStateOf(true) }
                 LaunchedEffect(scrollState, autoScroll) {
                     if (!autoScroll) return@LaunchedEffect
@@ -531,50 +619,63 @@ private fun ThinkingArea(
                         if (max > 0) scrollState.scrollTo(max)
                     }
                 }
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = windowHeight)
-                        .verticalScroll(scrollState)
-                        .pointerInput(reply.id) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                autoScroll = false
-                            }
-                        },
+                        .padding(start = 22.dp, bottom = 10.dp),
                 ) {
-                    // 窗口内段间距为 0，5 行才是整行数（分隔线/半截字问题）。
-                    steps.forEach { step ->
-                        when (step) {
-                            is ReplyStep.Thinking -> Text(
-                                text = step.text,
-                                style = contentStyle,
-                                color = contentColor,
-                            )
-                            is ReplyStep.Tool -> Text(
-                                text = step.label.text(),
-                                style = contentStyle,
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(DsDimens.thinkingWindow)
+                            .verticalScroll(scrollState)
+                            .pointerInput(reply.id) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    autoScroll = false
+                                }
+                            },
+                    ) {
+                        // 窗口内段间距为 0，5 行才是整行数（分隔线/半截字问题）。
+                        steps.forEach { step ->
+                            DsText(
+                                text = when (step) {
+                                    is ReplyStep.Thinking -> step.text
+                                    is ReplyStep.Tool -> step.label.text()
+                                },
+                                style = DsType.thinking,
                                 color = contentColor,
                             )
                         }
                     }
+                    // 顶边 10dp 渐隐：上面还有内容，但不遮字。
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxWidth()
+                            .height(DsDimens.thinkingFade)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(dsColors.bg, dsColors.bg.copy(alpha = 0f)),
+                                ),
+                            ),
+                    )
                 }
             } else {
                 // 思考结束后默认收起；用户手动展开时给全文，不再回到限行窗口。
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.padding(start = 22.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     steps.forEach { step ->
-                        when (step) {
-                            is ReplyStep.Thinking -> Text(
-                                text = step.text,
-                                style = contentStyle,
-                                color = contentColor,
-                            )
-                            is ReplyStep.Tool -> Text(
-                                text = step.label.text(),
-                                style = contentStyle,
-                                color = contentColor,
-                            )
-                        }
+                        DsText(
+                            text = when (step) {
+                                is ReplyStep.Thinking -> step.text
+                                is ReplyStep.Tool -> step.label.text()
+                            },
+                            style = DsType.thinking,
+                            color = contentColor,
+                        )
                     }
                 }
             }
@@ -582,12 +683,6 @@ private fun ThinkingArea(
     }
 }
 
-/**
- * 定稿后的操作行：复制、朗读、重新生成、继续生成。
- *
- * 按钮只在功能可用时出现、忙碌时禁用，不画「按下去没反应」的占位：
- * 复制/朗读要真有正文，继续生成要 `canContinueReply`（续写语义由数据层判）。
- */
 @Composable
 private fun ReplyActions(
     message: Message.Assistant,
@@ -600,22 +695,49 @@ private fun ReplyActions(
     onRegenerate: (String) -> Unit,
     onContinue: (String) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (hasText) {
-            TextButton(onClick = { onCopy(text) }) {
-                Text(text = stringResource(R.string.copy))
+    Column(modifier = Modifier.padding(top = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasText) {
+                DsIconButton(
+                    onClick = { onCopy(text) },
+                    icon = R.drawable.ds_copy,
+                    contentDescription = stringResource(R.string.copy),
+                    buttonSize = DsDimens.actionButton,
+                    iconSize = DsDimens.actionIcon,
+                    tint = dsColors.text3,
+                )
+                Spacer(Modifier.width(DsDimens.actionGap))
+                DsIconButton(
+                    onClick = { onSpeak(message) },
+                    icon = R.drawable.ds_speak,
+                    contentDescription = stringResource(
+                        if (speaking) R.string.tts_stop else R.string.tts_play,
+                    ),
+                    buttonSize = DsDimens.actionButton,
+                    iconSize = DsDimens.actionIcon,
+                    tint = if (speaking) dsColors.brand else dsColors.text3,
+                )
             }
-            TextButton(onClick = { onSpeak(message) }) {
-                Text(text = if (speaking) tr(R.string.tts_stop) else tr(R.string.tts_play))
-            }
-        }
-        TextButton(onClick = { onRegenerate(message.id) }, enabled = !busy) {
-            Text(text = stringResource(R.string.regenerate))
+            Spacer(Modifier.weight(1f))
+            DsIconButton(
+                onClick = { onRegenerate(message.id) },
+                icon = R.drawable.ds_refresh,
+                contentDescription = stringResource(R.string.regenerate),
+                enabled = !busy,
+                buttonSize = DsDimens.actionButton,
+                iconSize = DsDimens.actionIcon,
+                tint = dsColors.text3,
+            )
         }
         if (canContinueReply(message) && !busy) {
-            TextButton(onClick = { onContinue(message.id) }) {
-                Text(text = stringResource(R.string.continue_generating))
-            }
+            DsSmallOutlineButton(
+                text = stringResource(R.string.continue_generating),
+                onClick = { onContinue(message.id) },
+                modifier = Modifier.padding(top = 10.dp),
+            )
         }
     }
 }
@@ -629,20 +751,36 @@ private fun BranchSwitcher(
 ) {
     val label = branchLabel(versions)
     if (versions != null && label != null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
+        Row(
+            modifier = Modifier.padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            DsIconButton(
                 onClick = { versions.ids.getOrNull(versions.index - 1)?.let(onSelectVersion) },
+                icon = R.drawable.ds_chevron_right,
+                contentDescription = stringResource(R.string.android_previous),
                 enabled = !busy && versions.index > 0,
-            ) {
-                Text(text = stringResource(R.string.android_previous))
-            }
-            Text(text = label)
-            TextButton(
+                modifier = Modifier.rotate(180f),
+                buttonSize = DsDimens.branchButtonW,
+                iconSize = DsDimens.branchIcon,
+                tint = dsColors.text3,
+            )
+            DsText(
+                text = label,
+                style = DsType.thinking.copy(fontWeight = FontWeight.Medium),
+                color = dsColors.text3,
+                maxLines = 1,
+            )
+            DsIconButton(
                 onClick = { versions.ids.getOrNull(versions.index + 1)?.let(onSelectVersion) },
+                icon = R.drawable.ds_chevron_right,
+                contentDescription = stringResource(R.string.android_next),
                 enabled = !busy && versions.index < versions.ids.size - 1,
-            ) {
-                Text(text = stringResource(R.string.android_next))
-            }
+                buttonSize = DsDimens.branchButtonW,
+                iconSize = DsDimens.branchIcon,
+                tint = dsColors.text3,
+            )
         }
     }
 }
@@ -714,7 +852,7 @@ private fun AssistantBody(
                 !streamingMarkdownEnabled(streaming = true, textLength = streamText.length)
             ) {
                 if (streamText.isNotEmpty()) {
-                    Text(text = streamText, style = MaterialTheme.typography.bodyLarge)
+                    DsText(text = streamText, style = DsType.body)
                 }
             } else {
                 Column {
@@ -731,7 +869,7 @@ private fun AssistantBody(
                         )
                     }
                     if (tail.isNotEmpty()) {
-                        Text(text = tail, style = MaterialTheme.typography.bodyLarge)
+                        DsText(text = tail, style = DsType.body)
                     }
                 }
             }
@@ -755,7 +893,7 @@ private fun AssistantBody(
                             }
                         } else if (block.text.isNotEmpty()) {
                             // 模板块没有进文本组；和以前一样按纯文本画。
-                            Text(text = block.text, style = MaterialTheme.typography.bodyLarge)
+                            DsText(text = block.text, style = DsType.body)
                         }
                     }
                     // 搜索/工具块属于来源卡（42/43），这一轮不画；思考块由 ThinkingArea 统一画。

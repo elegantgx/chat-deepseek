@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elegantgx.deepseek.ui.LocalDarkTheme
+import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlinx.coroutines.delay
 
 /**
@@ -58,7 +58,7 @@ internal fun CodeBlockView(
 ) {
     val dark = LocalDarkTheme.current
     val palette = if (dark) DarkPalette else LightPalette
-    val fallback = MaterialTheme.colorScheme.onSurface
+    val fallback = dsColors.text
     // 分词在组合里做一次即可：定稿后内容不再变，翻上翻下只是重组。
     val tokens = remember(code, language, highlight) {
         if (highlight) CodeHighlighter.highlight(code, language) else null
@@ -83,7 +83,7 @@ internal fun CodeBlockView(
                 text = language.orEmpty(),
                 modifier = Modifier.padding(start = 8.dp),
                 style = BannerStyle,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = dsColors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -122,7 +122,7 @@ private fun CopyButton(code: String) {
             }
             .padding(horizontal = 10.dp, vertical = 4.dp),
         style = BannerStyle,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = dsColors.text3,
     )
 }
 

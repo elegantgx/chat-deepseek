@@ -6,46 +6,41 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,9 +53,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -69,19 +67,18 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elegantgx.deepseek.R
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import com.elegantgx.deepseek.data.connection.Route
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
@@ -98,24 +95,46 @@ import com.elegantgx.deepseek.data.state.Draft
 import com.elegantgx.deepseek.render.CitationSource
 import com.elegantgx.deepseek.render.ReplyMarkdown
 import com.elegantgx.deepseek.render.sourcesFor
+import com.elegantgx.deepseek.ui.LocalDarkTheme
+import com.elegantgx.deepseek.ui.components.DsAddButton
+import com.elegantgx.deepseek.ui.components.DsAttachmentTile
+import com.elegantgx.deepseek.ui.components.DsChipToggle
+import com.elegantgx.deepseek.ui.components.DsIcon
+import com.elegantgx.deepseek.ui.components.DsIconButton
+import com.elegantgx.deepseek.ui.components.DsSendButton
+import com.elegantgx.deepseek.ui.components.DsSmallOutlineButton
+import com.elegantgx.deepseek.ui.components.DsSpinner
+import com.elegantgx.deepseek.ui.components.DsSheet
+import com.elegantgx.deepseek.ui.components.DsSheetHeader
+import com.elegantgx.deepseek.ui.components.DsText
+import com.elegantgx.deepseek.ui.components.DsTopBar
 import com.elegantgx.deepseek.ui.i18n.resolve
 import com.elegantgx.deepseek.ui.i18n.text
 import com.elegantgx.deepseek.ui.i18n.tr
 import com.elegantgx.deepseek.ui.screens.isSessionExpired
+import com.elegantgx.deepseek.ui.theme.DsDimens
+import com.elegantgx.deepseek.ui.theme.DsGradients
+import com.elegantgx.deepseek.ui.theme.DsShapes
+import com.elegantgx.deepseek.ui.theme.DsType
+import com.elegantgx.deepseek.ui.theme.dsColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 11（新对话）与 37（有消息）的聊天正文，外加盖在它上面的 38 长按菜单、39 选中态、42 来源卡。
  *
- * 这三屏在稿子里都是「37 上的一层」：38 是浮卡、39 是选中态、42 是底部抽屉。
- * 3a-1 用 Material3 的默认浮层表达（`ModalBottomSheet` / `AlertDialog`），不画稿子的外形；
- * 但层里的每一项都接到真动作或真数据，关掉就回 37，不新增只用于调试的控件。
+ * 这几屏在稿子里都是「37 上的一层」：38 是右下浮卡、39/42 是底部抽屉。
+ * 视觉按 `docs/android-visual.md` 与 `docs/android/mockups/`：顶栏 66、气泡形状、
+ * 输入卡、来源条、抽屉外形都从 `ui/theme` 的 token 取；层里的每一项仍接到真动作或真数据，
+ * 不新增只用于调试的控件。
  *
  * 40/41 按住说话也画在这一屏上：录音状态（松开取消 / 上滑取消）用整屏浮层表达，
  * 但手势监听必须留在输入卡里——屏一换，正在进行的按下手势就会被组合销毁，
  * 松手就再也收不到了。所以 40/41 的路由由本 Composable 一并处理，跟 38/39/42 同一处。
  * 43 是独立的整页（`BrowseScreen`）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     runtime: ChatRuntime,
@@ -228,7 +247,6 @@ fun ChatScreen(
     }
     // 录音状态是界面层的：40/41 只是它的两种画法，退出这两屏不该把录音丢掉。
     var voicePhase by remember { mutableStateOf(VoicePhase.IDLE) }
-    var voiceSeconds by remember { mutableIntStateOf(0) }
     // 任意触摸都停掉发送后的自动滚动；只递增计数，不消费事件。
     var userTouchSignal by remember { mutableIntStateOf(0) }
 
@@ -324,19 +342,6 @@ fun ChatScreen(
         }
     }
 
-    // 录音秒数：只用于 40/41 浮层上的读秒；拍照/读数都在界面层，录音器不掺和界面。
-    LaunchedEffect(voicePhase) {
-        if (voicePhase != VoicePhase.RECORDING) {
-            voiceSeconds = 0
-            return@LaunchedEffect
-        }
-        val startedAt = System.currentTimeMillis()
-        while (true) {
-            voiceSeconds = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
-            delay(500)
-        }
-    }
-
     // 浮层的目标消息：会话缓存里可能刚好没有（被淘汰/还没读回来），这时候浮层给一句话而不是空着。
     val overlayMessage = when (val route = ui.route) {
         is Route.ChatMenu -> route.messageId
@@ -347,31 +352,28 @@ fun ChatScreen(
         session?.visibleMessages?.firstOrNull { it.id == id }
     }
 
-    // 右滑打开会话抽屉（12）：横向拖动累计超过 72dp 就换屏。
-    // 3a-1 不做跟手动画，也不从屏幕左缘判定——左缘要留给系统返回手势。
-    val drawerSwipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
-    Scaffold(
-        modifier = Modifier
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     userTouchSignal++
                 }
             },
+        containerColor = dsColors.bg,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                navigationIcon = {
-                    TextButton(onClick = { onEvent(UiEvent.OpenDrawer) }) {
-                        Text(stringResource(R.string.android_menu))
-                    }
-                },
+            DsTopBar(
+                title = title,
+                modifier = Modifier.windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
+                ),
+                onMenu = { onEvent(UiEvent.OpenDrawer) },
+                menuContentDescription = stringResource(R.string.android_menu),
                 actions = {
                     // 静音/自动朗诵：切开关本身不改当前这条；从「开」切到「静音」时立即停声。
-                    IconButton(
+                    DsIconButton(
                         onClick = {
                             val next = !autoRead
                             autoRead = next
@@ -380,27 +382,34 @@ fun ChatScreen(
                                 readAloud.stop()
                             }
                         },
-                    ) {
-                        Icon(
-                            painter = painterResource(
-                                if (autoRead) R.drawable.ic_volume_up else R.drawable.ic_volume_off,
-                            ),
-                            contentDescription = stringResource(
-                                if (autoRead) R.string.android_mute else R.string.android_auto_read,
-                            ),
-                        )
-                    }
-                    TextButton(
+                        icon = if (autoRead) R.drawable.ds_volume_2 else R.drawable.ds_mute,
+                        contentDescription = stringResource(
+                            if (autoRead) R.string.android_mute else R.string.android_auto_read,
+                        ),
+                        iconSize = 24.dp,
+                    )
+                    DsIconButton(
                         onClick = {
                             readAloud.stop()
                             store?.newChat()
                             onEvent(UiEvent.NewChat)
                         },
-                    ) { Text(stringResource(R.string.untitled_chat)) }
+                        icon = R.drawable.ds_newchat,
+                        contentDescription = stringResource(R.string.new_chat),
+                        iconSize = 22.dp,
+                    )
                 },
             )
         },
         bottomBar = {
+            val holding = ui.route is Route.ChatHold || ui.route is Route.ChatHoldCancel
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .alpha(if (holding) 0f else 1f),
+            ) {
             ChatInputBar(
                 text = draft.text,
                 draft = draft,
@@ -426,6 +435,8 @@ fun ChatScreen(
                 onRetryAttachment = { id -> store?.retryDraftAttachment(activeId, id) },
                 onRemoveAttachment = { id -> store?.removeDraftAttachment(activeId, id) },
                 voiceEnabled = store != null && !chat.importingHistory,
+                // 稿子的 AI 提示只在已经有一轮对话后出现；空态 11 不显示。
+                showAiFooter = session?.visibleMessages?.isNotEmpty() == true,
                 onVoiceStart = ::startVoice,
                 onVoiceSlideCancel = {
                     if (voicePhase == VoicePhase.RECORDING) onEvent(UiEvent.SlideToCancel)
@@ -453,44 +464,30 @@ fun ChatScreen(
                     }
                 },
             )
+            }
         },
     ) { inset ->
-        Column(modifier = Modifier.fillMaxSize().padding(inset)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(dsColors.bg)
+                .padding(inset),
+        ) {
             if (activeId != null && activeId in chat.sessionSaveErrors) {
                 SaveErrorBanner(onRetry = { store?.retrySaveSessions() })
             }
             if (chat.importingHistory) {
-                Text(
+                DsText(
                     text = stringResource(R.string.android_importing_history_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    style = DsType.caption,
+                    color = dsColors.danger,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    // 右滑打开会话抽屉：只挂在消息区，输入框的文本选择、顶栏点击都不受影响。
-                    // 3a-1 不做跟手动画，也不从屏幕左缘判定——左缘要留给系统返回手势。
-                    .pointerInput(drawerSwipeThresholdPx) {
-                        var travelled = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { travelled = 0f },
-                            onDragCancel = { travelled = 0f },
-                            onDragEnd = {
-                                if (travelled >= drawerSwipeThresholdPx) {
-                                    onEvent(UiEvent.OpenDrawer)
-                                }
-                                travelled = 0f
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                travelled += dragAmount
-                                // 消费掉横向位移，避免同一次拖动被下层再解释一遍。
-                                change.consume()
-                            },
-                        )
-                    },
+                    .weight(1f),
             ) {
                 when {
                     store == null -> CenteredHint(stringResource(R.string.android_connecting))
@@ -524,7 +521,7 @@ fun ChatScreen(
 
     // ---------- 38 长按菜单 ----------
     if (ui.route is Route.ChatMenu) {
-        MessageMenuSheet(
+        MessageMenuCard(
             message = overlayMessage,
             onAction = { action ->
                 val target = overlayMessage
@@ -593,20 +590,36 @@ fun ChatScreen(
     // 40/41 是「录音中 / 已进入取消区」两种画法，都盖在聊天上；手势监听在输入卡里，
     // 所以换屏只换浮层，不会把正在进行的手势一起销毁。
     if (ui.route is Route.ChatHold || ui.route is Route.ChatHoldCancel) {
-        VoiceHoldOverlay(
-            cancelling = ui.route is Route.ChatHoldCancel,
-            seconds = voiceSeconds,
-        )
+        VoiceHoldOverlay(cancelling = ui.route is Route.ChatHoldCancel)
     }
 
     // 已经松手、正在等 ASR：路由已退回 37，用一个不可关闭的对话框说明「在处理」。
     if (voicePhase == VoicePhase.TRANSCRIBING) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.android_transcribing_title)) },
-            text = { Text(stringResource(R.string.android_transcribing_body)) },
-            confirmButton = {},
-        )
+        Dialog(onDismissRequest = {}) {
+            Column(
+                modifier = Modifier
+                    .width(DsDimens.modalWidth)
+                    .clip(DsShapes.modal)
+                    .background(dsColors.card)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                DsText(
+                    text = stringResource(R.string.android_transcribing_title),
+                    style = DsType.pageTitle,
+                    color = dsColors.text,
+                    textAlign = TextAlign.Center,
+                )
+                DsText(
+                    text = stringResource(R.string.android_transcribing_body),
+                    modifier = Modifier.padding(top = 8.dp),
+                    style = DsType.caption,
+                    color = dsColors.text3,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
     }
 }
 
@@ -621,37 +634,89 @@ private fun menuCopyText(message: Message): String = when (message) {
 }
 
 /**
- * 38 长按菜单（浮卡）。3a-1 用底部抽屉表达，稿子里的浮卡外形属于 3a-2。
+ * 38 长按菜单：稿子的浮卡，锚在右下（右缘 16、底边 244），不压输入卡与底部操作行。
  *
- * 动作可用性照 `messageActions` 的判据：没有正文就只留「重新生成」。
+ * 没有遮罩：正文保持原亮度，点空白处或系统返回关闭。四个 52dp 行由数据层
+ * `messageActions` 决定，不摆按下去没反应的项。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MessageMenuSheet(
+private fun MessageMenuCard(
     message: Message?,
     onAction: (MessageAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 单独的透明层负责「点外面关闭」；不能挂在父 Box 上，否则卡片里的点击也会被它收走。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { onDismiss() }
+                },
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 244.dp)
+                .width(DsDimens.menuWidth)
+                .shadow(8.dp, DsShapes.menu)
+                .clip(DsShapes.menu)
+                .background(dsColors.card),
+        ) {
             if (message == null) {
-                Text(stringResource(R.string.android_message_not_loaded))
+                DsText(
+                    text = stringResource(R.string.android_message_not_loaded),
+                    modifier = Modifier.padding(16.dp),
+                    style = DsType.menu,
+                    color = dsColors.text,
+                )
             } else {
                 val actions = messageActions(message)
                 if (actions.isEmpty()) {
-                    Text(stringResource(R.string.android_no_message_actions))
+                    DsText(
+                        text = stringResource(R.string.android_no_message_actions),
+                        modifier = Modifier.padding(16.dp),
+                        style = DsType.menu,
+                        color = dsColors.text3,
+                    )
                 }
-                actions.forEach { action ->
-                    TextButton(onClick = { onAction(action) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(action.label().text(), modifier = Modifier.fillMaxWidth())
+                actions.forEachIndexed { index, action ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(DsDimens.menuItem)
+                            .clickable { onAction(action) }
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        DsIcon(
+                            icon = when (action) {
+                                MessageAction.COPY -> R.drawable.ds_menu_copy
+                                MessageAction.SELECT_TEXT -> R.drawable.ds_menu_select
+                                MessageAction.REGENERATE -> R.drawable.ds_menu_regen
+                                MessageAction.SPEAK -> R.drawable.ds_menu_speak
+                            },
+                            contentDescription = null,
+                            size = 20.dp,
+                            tint = dsColors.text,
+                        )
+                        DsText(
+                            text = action.label().text(),
+                            style = DsType.menu,
+                            color = dsColors.text,
+                            maxLines = 1,
+                        )
+                    }
+                    if (index != actions.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(dsColors.borderSoft),
+                        )
                     }
                 }
-            }
-            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.close), modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -660,59 +725,40 @@ private fun MessageMenuSheet(
 /**
  * 39 文本选中：与稿件一致，从底部升起抽屉（占屏约 64%），标题居中 + 右上 ✕；
  * 抽屉里是这条回复的**纯文本**，可滚动、可整段选中复制（系统选区手柄 + 系统浮条）。
- *
- * 不再给「复制整条」按钮：复制走系统选区浮条，与稿件的交互一致。
- * 局部字符级选区不在 v1 范围内（见产品文档 §11）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelectTextSheet(text: String?, onDismiss: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        dragHandle = null,
+    DsSheet(
+        onDismiss = onDismiss,
+        height = DsDimens.selectSheetHeight,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 稿件：占屏约 64%（比 42 来源卡高一点，给长回答留滚动空间）。
-                .fillMaxHeight(0.64f),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 24.dp, end = 8.dp, top = 12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.android_select_text),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_close),
-                        contentDescription = stringResource(R.string.close),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+        Column(modifier = Modifier.fillMaxSize()) {
+            DsSheetHeader(
+                title = stringResource(R.string.android_select_text),
+                onClose = onDismiss,
+                closeContentDescription = stringResource(R.string.close),
+            )
             if (text.isNullOrBlank()) {
-                Text(
+                DsText(
                     text = stringResource(R.string.android_message_not_loaded),
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                    style = DsType.caption,
+                    color = dsColors.text3,
                 )
             } else {
                 SelectionContainer(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = text,
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 24.dp, vertical = 8.dp),
-                    )
+                    ) {
+                        DsText(
+                            text = text,
+                            style = DsType.select,
+                            color = dsColors.text,
+                        )
+                    }
                 }
             }
         }
@@ -721,74 +767,141 @@ private fun SelectTextSheet(text: String?, onDismiss: () -> Unit) {
 
 /**
  * 42 来源卡（底部抽屉）：站点 / 日期 / 标题 / 摘要，序号与正文角标一致。
- *
  * 条目本身不设选中态（稿子明确要求）；点一条就在 App 内打开它（43）。
+ *
+ * 高度按内容走：只有一条来源时就只占一条的高度，不按稿子的 474dp 撑满留白；
+ * 列表长了才封顶到 [DsDimens.sourceSheetHeight] 并在抽屉里滚动。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SourceCardSheet(
     sources: List<CitationSource>,
     onOpen: (CitationSource) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(stringResource(R.string.search_result), style = MaterialTheme.typography.titleMedium)
-            if (sources.isEmpty()) {
-                Text(stringResource(R.string.android_no_sources))
-            }
-            sources.forEach { source ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${source.index}", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            text = source.siteName.ifBlank { source.url },
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        sourceDateLabel(source.publishedAt)?.let { date ->
-                            Text(text = date, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    TextButton(
-                        onClick = { onOpen(source) },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                    ) {
-                        Text(
-                            text = source.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    source.snippet?.let { snippet ->
-                        Text(
-                            text = snippet,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+    DsSheet(onDismiss = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            DsSheetHeader(
+                title = stringResource(R.string.search_result),
+                onClose = onDismiss,
+                closeContentDescription = stringResource(R.string.close),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = DsDimens.sourceSheetHeight - DsDimens.sheetHead)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                if (sources.isEmpty()) {
+                    DsText(
+                        text = stringResource(R.string.android_no_sources),
+                        style = DsType.caption,
+                        color = dsColors.text3,
+                    )
                 }
-            }
-            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.close), modifier = Modifier.fillMaxWidth())
+                sources.forEach { source ->
+                    SourceItem(source = source, onOpen = { onOpen(source) })
+                }
             }
         }
     }
+}
+
+/** 42 的一条来源：meta 行（站点/日期/序号）+ 两行标题 + 两行摘要。 */
+@Composable
+private fun SourceItem(source: CitationSource, onOpen: () -> Unit) {
+    val (logoColor, logoText) = sourceBrand(source.siteName)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.height(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(logoColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                DsText(
+                    text = logoText,
+                    style = DsType.cite.copy(fontSize = 10.sp, lineHeight = 10.sp),
+                    color = Color.White,
+                )
+            }
+            DsText(
+                text = source.siteName.ifBlank { source.url },
+                style = DsType.sourceName,
+                color = dsColors.text2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(10.dp)
+                    .background(dsColors.border),
+            )
+            sourceDateLabel(source.publishedAt)?.let { date ->
+                DsText(text = date, style = DsType.sourceDate, color = dsColors.text3)
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .height(20.dp)
+                    .widthIn(min = 20.dp)
+                    .clip(DsShapes.pill)
+                    .background(dsColors.fill2)
+                    .padding(horizontal = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                DsText(
+                    text = "${source.index}",
+                    style = DsType.badge,
+                    color = dsColors.text3,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        DsText(
+            text = source.title,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 7.dp)
+                .clickable(onClick = onOpen),
+            style = DsType.sourceTitle,
+            color = dsColors.text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        source.snippet?.takeIf { it.isNotBlank() }?.let { snippet ->
+            DsText(
+                text = snippet,
+                modifier = Modifier.padding(top = 4.dp),
+                style = DsType.sourceSnippet,
+                color = dsColors.text3,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** 稿子里的来源 logo：只给已知站点配品牌色与首字，未知站点退回品牌蓝 + 名称首字。 */
+private fun sourceBrand(site: String): Pair<Color, String> {
+    val name = site.trim()
+    val known = when {
+        name.contains("掘金") -> Color(0xFF1E80FF) to "J"
+        name.contains("CSDN") -> Color(0xFFFC5531) to "C"
+        name.contains("Android Developers") -> Color(0xFF34A853) to "A"
+        name.contains("知乎") -> Color(0xFF1772F6) to "知"
+        name.contains("少数派") -> Color(0xFFD71A1B) to "少"
+        name.contains("36氪") -> Color(0xFF1E80FF) to "3"
+        else -> Color(0xFF3964FE) to name.take(1).ifBlank { "?" }
+    }
+    return known
 }
 
 @Composable
@@ -848,14 +961,21 @@ private fun MessageListContent(
 private fun EmptyChat() {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
+            modifier = Modifier.padding(bottom = 40.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(stringResource(R.string.android_empty_chat_title), style = MaterialTheme.typography.headlineSmall)
-            Text(
-                text = stringResource(R.string.android_empty_chat_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            DsIcon(
+                icon = R.drawable.ds_whale,
+                contentDescription = null,
+                size = 46.dp,
+                tint = dsColors.brand,
+            )
+            DsText(
+                text = stringResource(R.string.android_empty_chat_title),
+                style = DsType.welcome,
+                color = dsColors.text,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -864,7 +984,7 @@ private fun EmptyChat() {
 @Composable
 private fun CenteredHint(text: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.bodyMedium)
+        DsText(text = text, style = DsType.caption, color = dsColors.text3)
     }
 }
 
@@ -874,22 +994,29 @@ private fun SessionPlaceholder(loadError: Boolean, onRetry: () -> Unit) {
         if (loadError) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
+                DsText(
                     text = stringResource(R.string.android_session_load_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    style = DsType.caption,
+                    color = dsColors.danger,
                 )
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+                DsSmallOutlineButton(
+                    text = stringResource(R.string.retry),
+                    onClick = onRetry,
+                )
             }
         } else {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                CircularProgressIndicator()
-                Text(stringResource(R.string.android_loading_sessions), style = MaterialTheme.typography.bodySmall)
+                DsSpinner(size = 20.dp, color = dsColors.brand)
+                DsText(
+                    text = stringResource(R.string.android_loading_sessions),
+                    style = DsType.caption,
+                    color = dsColors.text3,
+                )
             }
         }
     }
@@ -898,28 +1025,33 @@ private fun SessionPlaceholder(loadError: Boolean, onRetry: () -> Unit) {
 @Composable
 private fun SaveErrorBanner(onRetry: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
+        DsText(
             text = stringResource(R.string.android_session_save_failed),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
             modifier = Modifier.weight(1f),
+            style = DsType.caption,
+            color = dsColors.danger,
         )
-        TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+        DsSmallOutlineButton(
+            text = stringResource(R.string.retry),
+            onClick = onRetry,
+        )
     }
 }
 
 /**
- * 输入卡：文字 + 待发附件 + 两个开关 + 添加附件（一个 +）+ 发送/停止，全部用原生控件平铺。
+ * 输入卡：文字 + 待发附件 + 两个开关 + 添加附件（一个 +）+ 发送/停止。
  *
- * 右侧只有「+」和发送/停止：拍照/相册/文件都收进 + 里的同一张来源表（稿子要求），
- * 语音不再占独立按钮——输入为空时整块输入框盖一层手势层，**按住说话**（placeholder 里
- * 也写着），点一下则是正常聚焦输入。
+ * 视觉照稿子 `.composer`：24 圆角、1px 描边、待发附件在边框内部文字上方、功能行 12dp 内边距、
+ * 右侧只有 28dp 的「+」与发送/停止。语音不占按钮——输入为空时整块输入框盖一层手势层，
+ * **按住说话**，点一下是正常聚焦。
  *
- * 附件没传完时发送键是灰的，与 `Draft.prepare()` 同一判据；语音输入（40/41）的**手势**
- * 必须挂在输入卡这里而不是挂到 40/41 屏上：屏一换就换组合，按下中的手势会被销毁，松手收不到。
+ * 手势必须挂在输入卡这里而不是 40/41 屏上：屏一换就换组合，按下中的手势会被销毁。
  */
 @Composable
 private fun ChatInputBar(
@@ -942,6 +1074,7 @@ private fun ChatInputBar(
     onToggleThinking: () -> Unit,
     onToggleSearch: () -> Unit,
     voiceEnabled: Boolean,
+    showAiFooter: Boolean,
     onVoiceStart: () -> Unit,
     onVoiceSlideCancel: () -> Unit,
     onVoiceSlideBack: () -> Unit,
@@ -950,151 +1083,182 @@ private fun ChatInputBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-            .imePadding()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 6.dp),
     ) {
         val focusRequester = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
-        val inputShape = MaterialTheme.shapes.extraSmall
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // 输入框 = 一个带边框的容器：待发附件在**边框内部、文字上方**（形态与消息气泡里的附件
-            // 一致，右上角多一个 × 取消），下面是文本输入。换掉 OutlinedTextField 是因为 M3 的
-            // 装饰槽不支持「文字上方塞一排附件」；边框/圆角/字号仍取 Material3 的默认值。
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(inputShape)
-                    .border(width = 1.dp, color = MaterialTheme.colorScheme.outline, shape = inputShape)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                if (draft.attachments.isNotEmpty()) {
-                    DraftAttachmentPreviews(
-                        attachments = draft.attachments,
-                        onRetry = onRetryAttachment,
-                        onRemove = onRemoveAttachment,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp),
-                    )
-                }
+        val darkTheme = LocalDarkTheme.current
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    // 稿子 `.composer` 的 --shadow-composer：浅色下有一圈很淡的投影把输入卡托起来，
+                    // 深色下是 none。elevation 取小值，只求「卡片浮在正文上」这一层，不做厚重投影。
+                    if (darkTheme) {
+                        Modifier
+                    } else {
+                        Modifier.shadow(
+                            elevation = 6.dp,
+                            shape = DsShapes.composer,
+                            clip = false,
+                            ambientColor = Color.Black,
+                            spotColor = Color.Black,
+                        )
+                    },
+                )
+                .clip(DsShapes.composer)
+                .background(dsColors.bg)
+                .border(1.dp, dsColors.border, DsShapes.composer),
+        ) {
+            if (draft.attachments.isNotEmpty()) {
+                DraftAttachmentPreviews(
+                    attachments = draft.attachments,
+                    onRetry = onRetryAttachment,
+                    onRemove = onRemoveAttachment,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                )
+            }
+            Box(modifier = Modifier.fillMaxWidth()) {
                 BasicTextField(
                     value = text,
                     onValueChange = onTextChange,
                     enabled = enabled,
-                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .padding(start = 16.dp, end = 12.dp, top = 12.dp)
+                        .heightIn(min = 30.dp),
+                    textStyle = DsType.bubble.copy(color = dsColors.text),
+                    cursorBrush = SolidColor(dsColors.brand),
                     maxLines = 6,
                     decorationBox = { innerTextField ->
                         Box {
                             if (text.isEmpty()) {
-                                Text(
+                                DsText(
                                     text = stringResource(R.string.android_input_placeholder),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = DsType.bubble,
+                                    color = dsColors.caption,
                                 )
                             }
                             innerTextField()
                         }
                     },
                 )
+                // 输入为空时盖一层透明手势层：点一下聚焦、按住说话。有文字时让位给输入框本身
+                // （长按是系统选词），所以这一层只在「空输入且没有待发附件」时存在。
+                if (voiceEnabled && text.isEmpty() && draft.attachments.isEmpty()) {
+                    HoldToTalkGestureLayer(
+                        modifier = Modifier.matchParentSize(),
+                        onTap = {
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                        },
+                        onStart = onVoiceStart,
+                        onSlideCancel = onVoiceSlideCancel,
+                        onSlideBack = onVoiceSlideBack,
+                        onRelease = onVoiceRelease,
+                    )
+                }
             }
-            // 输入为空时盖一层透明手势层：点一下聚焦、按住说话。有文字时让位给输入框本身
-            // （长按是系统选词），所以这一层只在「空输入且没有待发附件」时存在。
-            if (voiceEnabled && text.isEmpty() && draft.attachments.isEmpty()) {
-                HoldToTalkGestureLayer(
-                    modifier = Modifier.matchParentSize(),
-                    onTap = {
-                        focusRequester.requestFocus()
-                        keyboard?.show()
-                    },
-                    onStart = onVoiceStart,
-                    onSlideCancel = onVoiceSlideCancel,
-                    onSlideBack = onVoiceSlideBack,
-                    onRelease = onVoiceRelease,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    // 开关先让位，右侧「+」和发送有固定尺寸，不会被字号偏大挤成竖条。
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(DsDimens.toggleGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DsChipToggle(
+                        label = stringResource(R.string.thinking_switch),
+                        icon = R.drawable.ds_think,
+                        on = thinking,
+                        enabled = enabled,
+                        onClick = onToggleThinking,
+                    )
+                    DsChipToggle(
+                        label = stringResource(R.string.search),
+                        icon = R.drawable.ds_globe,
+                        on = search,
+                        enabled = enabled,
+                        onClick = onToggleSearch,
+                    )
+                }
+                DsAddButton(
+                    open = attachOpen,
+                    enabled = enabled,
+                    contentDescription = stringResource(
+                        if (attachOpen) {
+                            R.string.android_cd_close_attachment_sources
+                        } else {
+                            R.string.android_cd_add_attachment
+                        },
+                    ),
+                    onClick = onToggleAttach,
                 )
-            }
-        }
-        // 开关与动作分两行：五个控件挤一行在 390dp 上会溢出（深度思考/智能搜索是中文字）。
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onToggleThinking, enabled = enabled) {
-                Text(
-                    tr(
-                        R.string.android_toggle_format,
-                        "label" to stringResource(R.string.thinking_switch),
-                        "state" to stringResource(if (thinking) R.string.android_on else R.string.android_off),
+                Spacer(Modifier.width(DsDimens.sendMargin))
+                DsSendButton(
+                    streaming = streaming,
+                    enabled = if (streaming) enabled else canSend,
+                    onSend = onSend,
+                    onStop = onStop,
+                    contentDescription = stringResource(
+                        if (streaming) R.string.android_stop else R.string.send,
                     ),
                 )
-            }
-            TextButton(onClick = onToggleSearch, enabled = enabled) {
-                Text(
-                    tr(
-                        R.string.android_toggle_format,
-                        "label" to stringResource(R.string.search),
-                        "state" to stringResource(if (search) R.string.android_on else R.string.android_off),
-                    ),
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Spacer(Modifier.weight(1f))
-            // 一个 + 代替原来的「语音 + 上传附件」两个按钮：点开就是下面那三块来源瓷砖，
-            // 展开期间它变成「×」，再点一下收起。
-            // 和发送按钮同高：图标撑到 40dp（Button 的默认高度），而不是 IconButton 默认的 24dp，
-            // 否则并排看会明显小一圈。
-            IconButton(onClick = onToggleAttach, enabled = enabled) {
-                Icon(
-                    painter = painterResource(
-                        if (attachOpen) R.drawable.ic_close_circle else R.drawable.ic_add_circle,
-                    ),
-                    contentDescription = if (attachOpen) {
-                        stringResource(R.string.android_cd_close_attachment_sources)
-                    } else {
-                        stringResource(R.string.android_cd_add_attachment)
-                    },
-                    // 图标 44dp 时，Lucide 圆环外径 = 44×22/24 ≈ 40dp，正好等于发送按钮的高度。
-                    modifier = Modifier.size(44.dp),
-                    // 「+」/「×」是入口提示，不该和正文抢视觉重量：正文色压到 90%（与稿子的 0.9 一致）。
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-                )
-            }
-            if (streaming) {
-                TextButton(onClick = onStop) { Text(stringResource(R.string.android_stop)) }
-            } else {
-                Button(onClick = onSend, enabled = canSend) { Text(stringResource(R.string.send)) }
             }
         }
         if (attachOpen) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                AttachmentSourceTile(stringResource(R.string.android_source_camera), Modifier.weight(1f)) {
-                    onPickSource(AttachmentSource.CAMERA)
-                }
-                AttachmentSourceTile(stringResource(R.string.android_source_gallery), Modifier.weight(1f)) {
-                    onPickSource(AttachmentSource.GALLERY)
-                }
-                AttachmentSourceTile(stringResource(R.string.android_source_files), Modifier.weight(1f)) {
-                    onPickSource(AttachmentSource.FILES)
-                }
+                DsAttachmentTile(
+                    label = stringResource(R.string.android_source_camera),
+                    icon = R.drawable.ds_camera,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onPickSource(AttachmentSource.CAMERA) },
+                )
+                DsAttachmentTile(
+                    label = stringResource(R.string.android_source_gallery),
+                    icon = R.drawable.ds_image,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onPickSource(AttachmentSource.GALLERY) },
+                )
+                DsAttachmentTile(
+                    label = stringResource(R.string.android_source_files),
+                    icon = R.drawable.ds_clip,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onPickSource(AttachmentSource.FILES) },
+                )
             }
         }
-        Text(
-            text = stringResource(R.string.android_ai_footer),
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        // 始终预留这块高度：第一轮消息到达后提示语只是「出现」，不会把输入卡往上顶。
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (showAiFooter) {
+                DsText(
+                    text = stringResource(R.string.android_ai_footer),
+                    modifier = Modifier.padding(top = 6.dp),
+                    style = DsType.micro,
+                    // 比输入框弱一档：提示语不该和正文/输入框抢视觉重量。
+                    color = dsColors.caption,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }
 
@@ -1183,60 +1347,60 @@ private fun HoldToTalkGestureLayer(
 }
 
 /**
- * 40/41 的整屏浮层：录音中（松开发送 / 上滑取消）与取消区（松开取消）两种文案。
+ * 40/41 的整屏浮层：录音中与取消区两套渐变/提示/波形，色标与稿子逐像素采样一致。
  *
- * 只做「看得出现在是什么状态」：渐变、波形刻度、白色/红色提示语都是 3a-2 的视觉。
+ * 只负责「看得出现在是什么状态」；真实音量波形还没接（见产品文档 §12.3），
+ * 这排刻度是稿子里的静态示意。
  */
 @Composable
-private fun VoiceHoldOverlay(cancelling: Boolean, seconds: Int) {
-    Box(
+private fun VoiceHoldOverlay(cancelling: Boolean) {
+    val dark = LocalDarkTheme.current
+    val colors = dsColors
+    val stops = when {
+        cancelling && dark -> DsGradients.cancelDark
+        cancelling -> DsGradients.cancelLight
+        dark -> DsGradients.holdDark
+        else -> DsGradients.holdLight
+    }
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.45f)),
-        contentAlignment = Alignment.Center,
+            .background(Brush.verticalGradient(colorStops = stops.toTypedArray())),
     ) {
-        Column(
+        val height = maxHeight
+        DsText(
+            text = if (cancelling) {
+                stringResource(R.string.android_release_to_cancel)
+            } else {
+                stringResource(R.string.android_release_to_send)
+            },
             modifier = Modifier
-                .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 28.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .align(Alignment.TopCenter)
+                .offset(y = height * (587f / 844f))
+                .fillMaxWidth(),
+            style = DsType.body.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp),
+            color = if (cancelling) colors.cancelHint else colors.holdHint,
+            textAlign = TextAlign.Center,
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = height * (684f / 844f) - 14.dp)
+                .height(28.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = if (cancelling) {
-                    stringResource(R.string.android_release_to_cancel)
-                } else {
-                    stringResource(R.string.android_release_to_send)
-                },
-                style = MaterialTheme.typography.titleMedium,
-                color = if (cancelling) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-            )
-            Text(tr(R.string.voice_input_timer, "seconds" to seconds), style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = if (cancelling) {
-                    stringResource(R.string.android_slide_back_to_continue)
-                } else {
-                    stringResource(R.string.android_slide_up_to_cancel)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            repeat(38) { index ->
+                // 稿子的刻度是固定高度；用确定性的起伏，避免每次重组随机跳动。
+                val bar = (6 + (index * 7) % 18).dp
+                Box(
+                    modifier = Modifier
+                        .width(2.5.dp)
+                        .height(bar)
+                        .clip(RoundedCornerShape(1.5.dp))
+                        .background(if (cancelling) colors.cancelWave else colors.holdWave),
+                )
+            }
         }
-    }
-}
-
-/**
- * 附件来源的一块瓷砖。3a-1 用 Material3 的默认按钮形态；3a-2 按稿子换成图标在上、
- * 文字在下的浅灰圆角方块（`chat-main-attach`）。
- */
-@Composable
-private fun AttachmentSourceTile(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = modifier) {
-        Text(text = label)
     }
 }

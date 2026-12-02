@@ -11,20 +11,23 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -37,23 +40,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.ui.components.DsIconButton
+import com.elegantgx.deepseek.ui.components.DsSmallOutlineButton
+import com.elegantgx.deepseek.ui.components.DsText
+import com.elegantgx.deepseek.ui.theme.DsType
+import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlinx.coroutines.launch
 
 /**
  * 43 站内浏览：App 顶栏 + 网页本身。
  *
- * **3a-1 的原生 UI**：只有「关闭 / 网页标题 / 用浏览器打开」三个控件，内容是一个
- * 原生 WebView，不套设计稿的配色与图标——视觉统一留到 3a-2。这一屏没有自己的状态层
- * 动作：打开哪个地址由路由决定，关闭就是 [onClose] 一条出口。
+ * 视觉按稿子的 56dp 网页顶栏：左 ✕、居中标题、右外部浏览器；内容是一个原生 WebView。
+ * 这一屏没有自己的状态层动作：打开哪个地址由路由决定，关闭就是 [onClose] 一条出口。
  *
  * 返回键不在这里接管：43 的出口是「返回 → 42 / 37」，由状态机的 `Back` 决定，
  * 页面里再挂一个 BackHandler 只会和状态机抢同一件事。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -69,34 +76,56 @@ fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
             ?: fallbackTitle
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                title = { Text(text = displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
-                },
-                actions = {
-                    // 非法地址连入口都不给：网页在本机开不了，塞给外部浏览器也只会得到同样的错误。
-                    if (safeUrl != null) {
-                        TextButton(
-                            onClick = {
-                                openInBrowser(context, safeUrl) { message ->
-                                    scope.launch { snackbar.showSnackbar(message) }
-                                }
-                            },
-                        ) { Text(stringResource(R.string.android_open_in_browser)) }
-                    }
-                },
-            )
-        },
-    ) { inset ->
-        Box(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(dsColors.bg),
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(inset),
+                .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsIconButton(
+                    onClick = onClose,
+                    icon = R.drawable.ds_close,
+                    contentDescription = stringResource(R.string.close),
+                    iconSize = 22.dp,
+                )
+                DsText(
+                    text = displayTitle,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                    style = DsType.topBar,
+                    color = dsColors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                // 非法地址连入口都不给：网页在本机开不了，塞给外部浏览器也只会得到同样的错误。
+                if (safeUrl != null) {
+                    DsIconButton(
+                        onClick = {
+                            openInBrowser(context, safeUrl) { message ->
+                                scope.launch { snackbar.showSnackbar(message) }
+                            }
+                        },
+                        icon = R.drawable.ds_external,
+                        contentDescription = stringResource(R.string.android_open_in_browser),
+                        iconSize = 22.dp,
+                    )
+                } else {
+                    Box(Modifier.size(44.dp))
+                }
+            }
             if (safeUrl == null) {
                 Column(
                     modifier = Modifier
@@ -105,7 +134,11 @@ fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(stringResource(R.string.android_invalid_url), style = MaterialTheme.typography.bodyLarge)
+                    DsText(
+                        text = stringResource(R.string.android_invalid_url),
+                        style = DsType.body,
+                        color = dsColors.text,
+                    )
                 }
             } else {
                 // 用 key 强制换地址时重建整棵子树：AndroidView 的 factory 只在节点创建时调用，
@@ -118,6 +151,10 @@ fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
                 }
             }
         }
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 }
 
@@ -174,15 +211,21 @@ private fun BrowsePage(safeUrl: String, onHint: (String) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.android_page_load_failed), style = MaterialTheme.typography.bodyLarge)
-                Button(
+                DsText(
+                    text = stringResource(R.string.android_page_load_failed),
+                    style = DsType.body,
+                    color = dsColors.text,
+                    textAlign = TextAlign.Center,
+                )
+                DsSmallOutlineButton(
+                    text = stringResource(R.string.retry),
                     onClick = {
                         failed = false
                         // reload 而不是重新 loadUrl：让 WebView 重发这次主文档请求，
                         // 不去覆盖网页重定向后自己走到的地址。
                         webView.reload()
                     },
-                ) { Text(stringResource(R.string.retry)) }
+                )
             }
         }
     }

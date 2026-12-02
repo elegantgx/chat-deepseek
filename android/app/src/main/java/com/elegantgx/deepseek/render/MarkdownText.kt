@@ -1,6 +1,5 @@
 package com.elegantgx.deepseek.render
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,6 +22,8 @@ import com.elegantgx.deepseek.render.math.MathRenderContext
 import com.elegantgx.deepseek.render.math.MathRenderer
 import com.elegantgx.deepseek.render.math.rememberMathInlineVisual
 import com.elegantgx.deepseek.render.mermaid.MermaidBlockView
+import com.elegantgx.deepseek.ui.theme.DsType
+import com.elegantgx.deepseek.ui.theme.dsColors
 import com.halilibo.richtext.ui.BlockQuote
 import com.halilibo.richtext.ui.FormattedList
 import com.halilibo.richtext.ui.Heading
@@ -135,12 +136,12 @@ private fun RichTextBody(
     /** 注入角标可点注解用的监听器；null 表示这批块保持纯文本角标（流式档也传 null）。 */
     citationListener: LinkInteractionListener?,
 ) {
-    val bodyStyle = MaterialTheme.typography.bodyLarge
+    val bodyStyle = DsType.body
     val density = LocalDensity.current
     // 公式字号跟着正文字号走（含服务端字号偏好乘进 LocalDensity 的 fontScale，sp→px 时会带上），
     // 再乘一个观感系数，见 MathRenderer.FONT_SCALE。
     val textSizePx = with(density) { bodyStyle.fontSize.toPx() } * MathRenderer.FONT_SCALE
-    val colorArgb = MaterialTheme.colorScheme.onSurface.toArgb()
+    val colorArgb = dsColors.text.toArgb()
     // 标题行高必须自己给：HaliLib 默认只设字号/字重，lineHeight 会沿用正文的 24sp，
     // 36sp 的 h1 一旦换行，两行就会叠在一起（2026-12-01 真机截图定位）。
     val richTextStyle = remember { RichTextStyle.Default.copy(headingStyle = HeadingStyle) }

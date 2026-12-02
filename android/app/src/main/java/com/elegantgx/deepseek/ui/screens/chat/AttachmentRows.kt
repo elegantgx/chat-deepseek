@@ -1,6 +1,5 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,11 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -31,7 +25,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -41,6 +34,13 @@ import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.state.DraftAttachment
 import com.elegantgx.deepseek.data.state.DraftUpload
+import com.elegantgx.deepseek.ui.components.DsIcon
+import com.elegantgx.deepseek.ui.components.DsSpinner
+import com.elegantgx.deepseek.ui.components.DsText
+import com.elegantgx.deepseek.ui.theme.DsDimens
+import com.elegantgx.deepseek.ui.theme.DsShapes
+import com.elegantgx.deepseek.ui.theme.DsType
+import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlin.math.roundToLong
 
 /**
@@ -54,13 +54,13 @@ import kotlin.math.roundToLong
  */
 
 /** 已发送附件的卡形（图片与文件卡共用圆角/描边/间距）。 */
-private val SentCardShape = RoundedCornerShape(14.dp)
+private val SentCardShape = DsShapes.attachSent
 
 /** 待发图片缩略图的卡形。 */
-private val DraftImageShape = RoundedCornerShape(10.dp)
+private val DraftImageShape = DsShapes.attachImage
 
 /** 待发文件卡的卡形（比消息里更圆，按参考稿的卡片形制）。 */
-private val DraftFileShape = RoundedCornerShape(18.dp)
+private val DraftFileShape = DsShapes.attachFile
 
 /** 已发送图片缩略图解码的目标长边：60×54 在 3x 屏约 180px，取 192 落在 [192,384) 的采样档。 */
 private const val SENT_THUMBNAIL_EDGE_PX = 192
@@ -113,19 +113,19 @@ private fun SentImageCard(
     val ready = state is AttachmentImageState.Ready
     Box(
         modifier = Modifier
-            .size(width = 60.dp, height = 54.dp)
+            .size(width = DsDimens.sentImageW, height = DsDimens.sentImageH)
             .clip(SentCardShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, SentCardShape)
+            .background(dsColors.fill3)
+            .border(1.dp, dsColors.border, SentCardShape)
             .clickable(enabled = ready, onClick = onOpen),
         contentAlignment = Alignment.Center,
     ) {
         when (val current = state) {
-            AttachmentImageState.Loading, AttachmentImageState.Failed -> Icon(
-                painter = painterResource(R.drawable.ic_image),
+            AttachmentImageState.Loading, AttachmentImageState.Failed -> DsIcon(
+                icon = R.drawable.ds_image,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
+                tint = dsColors.text3,
+                size = 22.dp,
             )
             is AttachmentImageState.Ready -> Image(
                 bitmap = current.bitmap,
@@ -140,11 +140,12 @@ private fun SentImageCard(
 /** 已发送文件卡：与待发卡同款（图标块 + 文件名/大小），150×54，不可点击、没有 ×。 */
 @Composable
 private fun SentFileCard(file: Attachment) {
-    Surface(
-        modifier = Modifier.size(width = 150.dp, height = 54.dp),
-        shape = SentCardShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Box(
+        modifier = Modifier
+            .size(width = DsDimens.sentFileW, height = DsDimens.sentFileH)
+            .clip(SentCardShape)
+            .background(dsColors.bg)
+            .border(1.dp, dsColors.border, SentCardShape),
     ) {
         Row(
             modifier = Modifier
@@ -153,20 +154,19 @@ private fun SentFileCard(file: Attachment) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            FileIconBlock(size = 37.dp, corner = 10.dp, iconSize = 20.dp)
+            FileIconBlock(size = DsDimens.sentIconBlock, corner = 10.dp, iconSize = 20.dp)
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                DsText(
                     text = file.name,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
+                    style = DsType.micro,
+                    color = dsColors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                DsText(
                     text = formatFileSize(file.size),
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = DsType.micro.copy(fontSize = 10.sp, lineHeight = 14.sp),
+                    color = dsColors.text3,
                 )
             }
         }
@@ -213,21 +213,21 @@ private fun DraftImagePreview(
     onRemove: (String) -> Unit,
 ) {
     val state by rememberDraftImage(attachment.id, attachment.file.bytes)
-    Box(modifier = Modifier.size(width = 72.dp, height = 64.dp)) {
+    Box(modifier = Modifier.size(width = DsDimens.draftImageW, height = DsDimens.draftImageH)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(DraftImageShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, DraftImageShape),
+                .background(dsColors.fill3)
+                .border(1.dp, dsColors.border, DraftImageShape),
             contentAlignment = Alignment.Center,
         ) {
             when (val current = state) {
-                AttachmentImageState.Loading, AttachmentImageState.Failed -> Icon(
-                    painter = painterResource(R.drawable.ic_image),
+                AttachmentImageState.Loading, AttachmentImageState.Failed -> DsIcon(
+                    icon = R.drawable.ds_image,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
+                    tint = dsColors.text3,
+                    size = 22.dp,
                 )
                 is AttachmentImageState.Ready -> Image(
                     bitmap = current.bitmap,
@@ -239,7 +239,7 @@ private fun DraftImagePreview(
         }
         when (val upload = attachment.upload) {
             DraftUpload.Uploading -> UploadScrim(shape = DraftImageShape) {
-                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp))
+                DsSpinner(size = 14.dp)
             }
             is DraftUpload.Failed -> UploadScrim(
                 shape = DraftImageShape,
@@ -249,14 +249,14 @@ private fun DraftImagePreview(
                     null
                 },
             ) {
-                Text(
+                DsText(
                     text = if (upload.retryable) {
                         stringResource(R.string.retry)
                     } else {
                         stringResource(R.string.upload_file_status_failed)
                     },
+                    style = DsType.micro,
                     color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
                 )
             }
             is DraftUpload.Done -> Unit
@@ -279,20 +279,17 @@ private fun DraftFilePreview(
 ) {
     val failed = attachment.upload as? DraftUpload.Failed
     Box {
-        Surface(
+        Box(
             modifier = Modifier
-                .width(178.dp)
-                .height(64.dp),
-            shape = DraftFileShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(
-                1.dp,
-                if (failed != null) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant
-                },
-            ),
+                .width(DsDimens.draftFileW)
+                .height(DsDimens.draftFileH)
+                .clip(DraftFileShape)
+                .background(dsColors.bg)
+                .border(
+                    1.dp,
+                    if (failed != null) dsColors.danger else dsColors.border,
+                    DraftFileShape,
+                ),
         ) {
             Row(
                 modifier = Modifier
@@ -301,13 +298,13 @@ private fun DraftFilePreview(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FileIconBlock(size = 44.dp, corner = 12.dp, iconSize = 22.dp)
+                FileIconBlock(size = DsDimens.draftIconBlock, corner = 12.dp, iconSize = 22.dp)
                 // 右侧给 × 留出空间（× 压在卡片右上角内侧）。
                 Column(modifier = Modifier.weight(1f).padding(end = 14.dp)) {
-                    Text(
+                    DsText(
                         text = attachment.file.name,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
+                        style = DsType.caption,
+                        color = dsColors.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -334,19 +331,17 @@ private fun DraftFileState(
     onRetry: (String) -> Unit,
 ) {
     when (val upload = attachment.upload) {
-        DraftUpload.Uploading -> Text(
+        DraftUpload.Uploading -> DsText(
             text = stringResource(R.string.android_uploading),
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = DsType.micro,
+            color = dsColors.text3,
         )
-        is DraftUpload.Done -> Text(
+        is DraftUpload.Done -> DsText(
             text = formatFileSize(attachment.file.size),
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = DsType.micro,
+            color = dsColors.text3,
         )
-        is DraftUpload.Failed -> Text(
+        is DraftUpload.Failed -> DsText(
             text = if (upload.retryable) {
                 // 「上传失败 · 重试」按参考稿合成一行；不可重试就不给假按钮。
                 stringResource(R.string.upload_file_status_failed) + " · " +
@@ -354,9 +349,8 @@ private fun DraftFileState(
             } else {
                 stringResource(R.string.upload_file_status_failed)
             },
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            color = MaterialTheme.colorScheme.error,
+            style = DsType.micro,
+            color = dsColors.danger,
             modifier = if (upload.retryable) {
                 Modifier.clickable { onRetry(attachment.id) }
             } else {
@@ -373,14 +367,14 @@ private fun FileIconBlock(size: Dp, corner: Dp, iconSize: Dp) {
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(corner))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(dsColors.fill3),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_doc),
+        DsIcon(
+            icon = R.drawable.ds_doc,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(iconSize),
+            tint = dsColors.text3,
+            size = iconSize,
         )
     }
 }
@@ -415,20 +409,20 @@ private fun UploadScrim(
 private fun RemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .size(20.dp)
+            .size(DsDimens.removeBadge)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.onSurfaceVariant)
+            .background(dsColors.text3)
             .clickable(
                 onClickLabel = stringResource(R.string.android_remove),
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_close),
+        DsIcon(
+            icon = R.drawable.ds_close,
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(11.dp),
+            size = 11.dp,
         )
     }
 }

@@ -11,12 +11,9 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -38,6 +35,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import com.elegantgx.deepseek.ui.components.DsSpinner
+import com.elegantgx.deepseek.ui.components.DsText
+import com.elegantgx.deepseek.ui.theme.DsType
+import com.elegantgx.deepseek.ui.theme.dsColors
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -167,46 +168,6 @@ internal fun rememberAttachmentImage(
 }
 
 /**
- * 一条图片附件的缩略图：加载中转圈、失败贴字、成功后铺满方块（裁切）。
- *
- * 只有加载成功才可点——失败时点开只能看同一句错误，不如不给。
- */
-@Composable
-internal fun AttachmentThumbnail(
-    attachment: Attachment,
-    loadBytes: suspend (Attachment) -> ByteArray?,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val state by rememberAttachmentImage(attachment, THUMBNAIL_EDGE_PX, loadBytes)
-    Box(
-        modifier = modifier
-            .size(96.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(enabled = state is AttachmentImageState.Ready, onClick = onOpen),
-        contentAlignment = Alignment.Center,
-    ) {
-        when (val current = state) {
-            AttachmentImageState.Loading ->
-                CircularProgressIndicator(modifier = Modifier.size(20.dp))
-            AttachmentImageState.Failed -> Text(
-                text = stringResource(R.string.android_attachment_read_failed),
-                style = MaterialTheme.typography.labelSmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-            is AttachmentImageState.Ready -> Image(
-                bitmap = current.bitmap,
-                contentDescription = attachment.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-/**
  * 全屏大图（37 上盖一层）：黑底、等比完整显示、右上角「关闭」。
  *
  * 没有手势缩放、左右翻页与保存——这些属于 3a-2；3a-1 只要求「能看大图、能关掉」。
@@ -225,7 +186,7 @@ internal fun AttachmentImageViewer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black),
+                .background(dsColors.viewerBg),
             contentAlignment = Alignment.Center,
         ) {
             val state by rememberAttachmentImage(attachment, VIEWER_EDGE_PX, loadBytes)
@@ -244,11 +205,11 @@ internal fun AttachmentImageViewer(
                 }
             }
             when (val current = state) {
-                AttachmentImageState.Loading -> CircularProgressIndicator(color = Color.White)
-                AttachmentImageState.Failed -> Text(
+                AttachmentImageState.Loading -> DsSpinner(size = 24.dp, color = Color.White)
+                AttachmentImageState.Failed -> DsText(
                     text = stringResource(R.string.android_attachment_read_failed),
+                    style = DsType.caption,
                     color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
                 )
                 is AttachmentImageState.Ready -> Image(
                     bitmap = current.bitmap,
@@ -276,13 +237,20 @@ internal fun AttachmentImageViewer(
                         },
                 )
             }
-            TextButton(
-                onClick = onDismiss,
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 24.dp, end = 8.dp),
+                    .padding(top = 24.dp, end = 8.dp)
+                    .height(44.dp)
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(text = stringResource(R.string.close), color = Color.White)
+                DsText(
+                    text = stringResource(R.string.close),
+                    style = DsType.button,
+                    color = Color.White,
+                )
             }
         }
     }
