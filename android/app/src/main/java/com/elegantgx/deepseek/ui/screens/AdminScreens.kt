@@ -1,17 +1,11 @@
 package com.elegantgx.deepseek.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,11 +13,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.admin.AccountRole
@@ -37,20 +30,43 @@ import com.elegantgx.deepseek.data.admin.RestoreOutcome
 import com.elegantgx.deepseek.data.admin.createdLabel
 import com.elegantgx.deepseek.data.admin.sizeLabel
 import com.elegantgx.deepseek.data.admin.timeLabel
+import com.elegantgx.deepseek.data.connection.Busy
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.ui.components.DsConfirmDialog
+import com.elegantgx.deepseek.ui.components.DsField
+import com.elegantgx.deepseek.ui.components.DsFormCard
+import com.elegantgx.deepseek.ui.components.DsNote
+import com.elegantgx.deepseek.ui.components.DsPillField
+import com.elegantgx.deepseek.ui.components.DsPlaceholder
+import com.elegantgx.deepseek.ui.components.DsPrimaryButton
+import com.elegantgx.deepseek.ui.components.DsRadioMark
+import com.elegantgx.deepseek.ui.components.DsSettingsGroup
+import com.elegantgx.deepseek.ui.components.DsSettingsRow
+import com.elegantgx.deepseek.ui.components.DsText
 import com.elegantgx.deepseek.ui.i18n.text
 import com.elegantgx.deepseek.ui.i18n.tr
+import com.elegantgx.deepseek.ui.theme.DsDimens
+import com.elegantgx.deepseek.ui.theme.DsShapes
+import com.elegantgx.deepseek.ui.theme.DsType
+import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlinx.coroutines.launch
 
 /**
- * 20–26 七屏的默认 UI：本机账户、备份、主机参数。
+ * 20–26 七屏：本机账户、备份、主机参数（2026-12-02 按 `docs/android/mockups/` 换装）。
  *
  * 判据照旧：**每个控件都必须真的接上管理面或状态机**。列表来自 `account.list` / `backup.list`，
  * 写动作来自 `account.add` / `backup.*` / `config.set`；失败把 ipc 的 detail 原样贴在屏上。
+ *
+ * 视觉只换表现层：事件、读到的字段、函数签名全部保留（`AppRoot` 直接调这些函数）。
+ * 结构照稿子：56dp 返回栏由 [ScreenScaffold] 提供，页面主体是「组标题 + 16 圆角白卡 + 行」；
+ * 控制件全部走 `ui/components/DsForms.kt`（`DsSettingsGroup`/`DsSettingsRow`/`DsField`/
+ * `DsPillField`/`DsRadioMark`/`DsFormCard`/`DsNote`/`DsConfirmDialog`/`DsPrimaryButton`），
+ * 颜色/字号/圆角/尺寸只从 `DsColors`/`DsType`/`DsShapes`/`DsDimens` 取，深色跟随 token。
+ * 动作行（添加账户、新建备份、恢复、删除）稿子里不带 chevron，用 `showChevron = false`。
  *
  * 这些屏不把数据放进 `UiState`：账户/备份/主机参数的寿命是「这一屏开着」，
  * 不是「这台设备连着哪台服务器」。换屏重进就重新拉一次，省掉一层缓存失效。
@@ -91,64 +107,60 @@ fun ServerAccountsScreen(
     }
 
     ScreenScaffold(tr(R.string.android_local_accounts), ui, onEvent) {
-        AdminMessage(error)
+        FormError(error)
         if (restricted) {
-            Text(
-                tr(R.string.android_admin_restricted_accounts, "username" to info.username),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            DsNote(tr(R.string.android_admin_restricted_accounts, "username" to info.username))
         } else {
             when {
-                accounts == null && error == null -> Text(
-                    tr(R.string.android_loading_accounts),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                accounts == null && error == null -> DsPlaceholder(tr(R.string.android_loading_accounts))
                 accounts != null -> {
                     val list = accounts.orEmpty()
                     if (list.isEmpty()) {
-                        Text(tr(R.string.android_no_accounts), style = MaterialTheme.typography.bodyMedium)
+                        DsPlaceholder(tr(R.string.android_no_accounts))
+                    } else {
+                        // 稿子：组标题「账户」+ 一张卡，账户行 64 高（图标 / 两行 / chevron）。
+                        DsSettingsGroup(title = tr(R.string.android_group_account)) {
+                            for (account in list) AccountRow(account)
+                        }
                     }
-                    for (account in list) AccountRow(account)
                 }
             }
         }
-        WideButton(tr(R.string.android_add_account), ui, enabled = !restricted) {
-            onEvent(UiEvent.AddAccount)
+        // 稿子：添加账户是独立一张卡，和上方卡片之间 30dp（内容列自带 12dp，再补 18dp）。
+        Column(modifier = Modifier.padding(top = 18.dp)) {
+            DsSettingsGroup {
+                DsSettingsRow(
+                    title = tr(R.string.android_add_account),
+                    icon = R.drawable.ds_plus,
+                    enabled = !restricted && ui.busy == Busy.None,
+                    showChevron = false,
+                    onClick = { onEvent(UiEvent.AddAccount) },
+                )
+            }
         }
-        Text(
-            tr(R.string.android_local_accounts_note),
-            style = MaterialTheme.typography.bodySmall,
-        )
+        DsNote(tr(R.string.android_local_accounts_note))
     }
 }
 
 @Composable
 private fun AccountRow(account: LocalAccount) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                account.username.ifBlank { tr(R.string.android_unnamed) },
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            if (account.isCurrent) {
-                Text(tr(R.string.android_current_account), style = MaterialTheme.typography.labelMedium)
-            }
-        }
-        val detail = buildString {
-            append(account.role.label())
-            if (account.disabled) append(tr(R.string.android_disabled_suffix))
-            if (account.createdAt.isNotBlank()) {
-                append(tr(R.string.android_created_suffix, "time" to account.createdLabel()))
-            }
-        }
-        Text(detail, style = MaterialTheme.typography.bodySmall)
-        HorizontalDivider()
+    // 出口表里 20 没有「账户详情」这一跳：行不可点，也不画 chevron（不做假动作）。
+    DsSettingsRow(
+        title = account.username.ifBlank { tr(R.string.android_unnamed) },
+        subtitle = account.detailLabel(),
+        icon = R.drawable.ds_user,
+        doubleLine = true,
+    )
+}
+
+/** 稿子副标题：`所有者 · 当前账户` / `成员 · 2026-11-02 创建`。 */
+@Composable
+private fun LocalAccount.detailLabel(): String = buildString {
+    append(role.label())
+    if (isCurrent) append(" · ").append(tr(R.string.android_current_account))
+    if (disabled) append(tr(R.string.android_disabled_suffix))
+    if (createdAt.isNotBlank()) {
+        append(tr(R.string.android_created_suffix, "time" to createdLabel()))
     }
 }
 
@@ -191,103 +203,120 @@ fun ServerAccountsAddScreen(
     val filled = username.isNotBlank() && password.length >= 8 && confirm.isNotEmpty()
     if (restricted) {
         ScreenScaffold(tr(R.string.android_add_account), ui, onEvent) {
-            Text(
-                tr(R.string.android_admin_restricted_add, "username" to info.username),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            DsNote(tr(R.string.android_admin_restricted_add, "username" to info.username))
         }
         return
     }
     ScreenScaffold(tr(R.string.android_add_account), ui, onEvent) {
-        OutlinedTextField(
+        // 稿子：三个胶囊输入直接铺在页底上（不是一张卡），字段之间 12dp 由内容列提供。
+        DsPillField(
             value = username,
             onValueChange = { username = it },
-            label = { Text(stringResource(R.string.login_username)) },
-            singleLine = true,
+            placeholder = stringResource(R.string.login_username),
             enabled = !working,
-            modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        DsPillField(
             value = password,
             onValueChange = { password = it },
-            label = { Text(stringResource(R.string.login_password)) },
-            singleLine = true,
+            placeholder = stringResource(R.string.login_password),
+            password = true,
+            keyboardType = KeyboardType.Password,
             enabled = !working,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            supportingText = { Text(stringResource(R.string.android_password_min)) },
-            modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        DsPillField(
             value = confirm,
             onValueChange = { confirm = it },
-            label = { Text(stringResource(R.string.android_confirm_password)) },
-            singleLine = true,
+            placeholder = stringResource(R.string.android_confirm_password),
+            password = true,
+            keyboardType = KeyboardType.Password,
             enabled = !working,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier.fillMaxWidth(),
         )
-        Text(tr(R.string.android_role), style = MaterialTheme.typography.titleSmall)
-        RoleOption(
-            label = tr(R.string.android_role_user),
-            detail = tr(R.string.android_role_user_detail),
-            selected = !roleAdmin,
-            enabled = !working,
-        ) { adminRole = false }
-        RoleOption(
-            label = tr(R.string.android_role_admin),
-            detail = if (canCreateAdmin) {
-                tr(R.string.android_role_admin_detail)
-            } else {
-                tr(R.string.android_role_admin_owner_only)
-            },
-            selected = roleAdmin,
-            enabled = !working && canCreateAdmin,
-        ) { adminRole = true }
-        AdminMessage(error)
-        WideButton(tr(R.string.android_create), ui, enabled = filled && !working) {
-            when {
-                password != confirm -> error = UiText.res(R.string.android_password_mismatch)
-                else -> {
-                    working = true
-                    error = null
-                    scope.launch {
-                        when (val result = admin.addAccount(username, password, roleAdmin)) {
-                            is AdminResult.Ok -> onEvent(UiEvent.CreateLocalAccount)
-                            is AdminResult.Failed -> {
-                                error = result.message
-                                working = false
+        // 稿子 `.pill-hint`：12/18 text3、左边距 4、上边距 12（内容列恰好也是 12）。
+        DsText(
+            text = tr(R.string.android_password_min),
+            modifier = Modifier.padding(start = 4.dp),
+            style = DsType.fieldHint,
+            color = dsColors.text3,
+        )
+        // 稿子：角色组与上方留 28dp（内容列 12 + 16）。
+        Column(modifier = Modifier.padding(top = 16.dp)) {
+            DsSettingsGroup(title = tr(R.string.android_role)) {
+                RoleOptionRow(
+                    label = tr(R.string.android_role_user),
+                    detail = tr(R.string.android_role_user_detail),
+                    icon = R.drawable.ds_user,
+                    selected = !roleAdmin,
+                    enabled = !working,
+                ) { adminRole = false }
+                RoleOptionRow(
+                    label = tr(R.string.android_role_admin),
+                    detail = if (canCreateAdmin) {
+                        tr(R.string.android_role_admin_detail)
+                    } else {
+                        tr(R.string.android_role_admin_owner_only)
+                    },
+                    icon = R.drawable.ds_shield,
+                    selected = roleAdmin,
+                    enabled = !working && canCreateAdmin,
+                ) { adminRole = true }
+            }
+        }
+        FormError(error)
+        // 稿子：主按钮与角色组留 20dp（内容列 12 + 8），整宽胶囊（`.btn-block` + `.pill-submit`）。
+        Column(modifier = Modifier.padding(top = 8.dp)) {
+            DsPrimaryButton(
+                text = tr(R.string.android_create),
+                onClick = {
+                    when {
+                        password != confirm -> error = UiText.res(R.string.android_password_mismatch)
+                        else -> {
+                            working = true
+                            error = null
+                            scope.launch {
+                                when (val result = admin.addAccount(username, password, roleAdmin)) {
+                                    is AdminResult.Ok -> onEvent(UiEvent.CreateLocalAccount)
+                                    is AdminResult.Failed -> {
+                                        error = result.message
+                                        working = false
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
+                },
+                enabled = filled && !working && ui.busy == Busy.None,
+                height = DsDimens.buttonLarge,
+                shape = DsShapes.pill,
+                textStyle = DsType.buttonLarge,
+            )
         }
     }
 }
 
+/**
+ * 稿子的角色行：`.settings-row.is-double`（64 高）+ 图标 + 标题/副标题 + 右侧单选圆环。
+ *
+ * `DsChoiceRow` 只画「22 圆环 + 单行标题」，装不下图标和副标题；用共享的 [DsSettingsRow]
+ * 拼出同一种行，圆环用共享的 [DsRadioMark]，与 `DsChoiceRow` 是同一份视觉。
+ */
 @Composable
-private fun RoleOption(
+private fun RoleOptionRow(
     label: String,
     detail: String,
+    @DrawableRes icon: Int,
     selected: Boolean,
     enabled: Boolean,
     onSelect: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onSelect)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = onSelect, enabled = enabled)
-        Column(modifier = Modifier.padding(start = 4.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            Text(detail, style = MaterialTheme.typography.bodySmall)
-        }
-    }
+    DsSettingsRow(
+        title = label,
+        subtitle = detail,
+        icon = icon,
+        doubleLine = true,
+        enabled = enabled,
+        onClick = onSelect,
+        trailing = { DsRadioMark(selected = selected, enabled = enabled) },
+    )
 }
 
 // ---------- 22 本机备份 ----------
@@ -320,68 +349,64 @@ fun ServerBackupsScreen(
     }
 
     ScreenScaffold(tr(R.string.android_local_backups), ui, onEvent) {
-        AdminMessage(error)
-        WideButton(
-            tr(R.string.android_new_backup),
-            ui,
-            enabled = !ui.localRunning && !creating,
-        ) {
-            creating = true
-            error = null
-            scope.launch {
-                when (val result = admin.createBackup()) {
-                    is AdminResult.Ok -> reload += 1
-                    is AdminResult.Failed -> error = result.message
-                }
-                creating = false
-            }
-        }
-        if (ui.localRunning) {
-            Text(tr(R.string.android_stop_service_first), style = MaterialTheme.typography.bodySmall)
-        }
-        when {
-            view == null && error == null -> Text(
-                tr(R.string.android_loading_backups),
-                style = MaterialTheme.typography.bodyMedium,
+        FormError(error)
+        // 稿子：新建备份是顶部独立一张卡；服务跑着时整行降级，右侧写清原因。
+        DsSettingsGroup {
+            DsSettingsRow(
+                title = tr(R.string.android_new_backup),
+                icon = R.drawable.ds_plus,
+                value = if (ui.localRunning) tr(R.string.android_stop_service_first) else null,
+                enabled = !ui.localRunning && !creating && ui.busy == Busy.None,
+                showChevron = false,
+                onClick = {
+                    creating = true
+                    error = null
+                    scope.launch {
+                        when (val result = admin.createBackup()) {
+                            is AdminResult.Ok -> reload += 1
+                            is AdminResult.Failed -> error = result.message
+                        }
+                        creating = false
+                    }
+                },
             )
-            view != null -> {
-                val loaded = view ?: return@ScreenScaffold
-                if (loaded.backups.isEmpty()) {
-                    Text(tr(R.string.android_no_backups), style = MaterialTheme.typography.bodyMedium)
+        }
+        // 稿子：备份列表与上方留 24dp（内容列 12 + 12）。
+        val loaded = view
+        Column(modifier = Modifier.padding(top = 12.dp)) {
+            when {
+                loaded == null && error == null -> DsPlaceholder(tr(R.string.android_loading_backups))
+                loaded != null -> {
+                    if (loaded.backups.isEmpty()) {
+                        DsPlaceholder(tr(R.string.android_no_backups))
+                    } else {
+                        DsSettingsGroup(title = tr(R.string.android_backup)) {
+                            // 备份行 52 高：图标 / 时间 / 大小 / chevron，点进详情。
+                            for (backup in loaded.backups) {
+                                DsSettingsRow(
+                                    title = backup.timeLabel(),
+                                    icon = R.drawable.ds_archive,
+                                    value = sizeLabel(backup.size),
+                                    onClick = { onEvent(UiEvent.OpenBackup(backup.file)) },
+                                )
+                            }
+                        }
+                    }
+                    // 当前备份目录是这一屏的真实数据（稿子没画，Android 上是绝对路径）；
+                    // 等宽小字单行省略，别把这张卡顶成两行。
+                    DsText(
+                        text = tr(R.string.android_backup_dir, "dir" to loaded.dir),
+                        modifier = Modifier.padding(start = 17.dp, top = 12.dp),
+                        style = DsType.monoSmall,
+                        color = dsColors.text3,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                for (backup in loaded.backups) {
-                    BackupRow(backup) { onEvent(UiEvent.OpenBackup(backup.file)) }
-                }
-                Text(
-                    tr(R.string.android_backup_dir, "dir" to loaded.dir),
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
         }
-        Text(
-            tr(R.string.android_backup_note),
-            style = MaterialTheme.typography.bodySmall,
-        )
+        DsNote(tr(R.string.android_backup_note))
     }
-}
-
-@Composable
-private fun BackupRow(backup: BackupEntry, onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            backup.timeLabel(),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        Text(sizeLabel(backup.size), style = MaterialTheme.typography.bodySmall)
-    }
-    HorizontalDivider()
 }
 
 // ---------- 23 备份详情 ----------
@@ -395,30 +420,58 @@ fun BackupDetailScreen(
     val file = ui.backupId
     val (backup, dir, error) = rememberBackup(admin, file)
     ScreenScaffold(tr(R.string.android_backup), ui, onEvent) {
-        AdminMessage(error)
+        FormError(error)
         if (backup == null) {
-            if (error == null) Text(tr(R.string.android_loading_backups), style = MaterialTheme.typography.bodyMedium)
+            if (error == null) DsPlaceholder(tr(R.string.android_loading_backups))
         } else {
             BackupFacts(backup, dir)
-            WideButton(tr(R.string.android_restore_and_restart), ui) { onEvent(UiEvent.RestoreBackup) }
-            WideOutlinedButton(tr(R.string.android_delete_backup), ui) { onEvent(UiEvent.DeleteBackup) }
+            // 稿子：动作卡与事实卡留 30dp（内容列 12 + 18）。
+            Column(modifier = Modifier.padding(top = 18.dp)) {
+                BackupActions(
+                    onRestore = { onEvent(UiEvent.RestoreBackup) },
+                    onDelete = { onEvent(UiEvent.DeleteBackup) },
+                )
+            }
         }
     }
 }
 
+/** 稿子的只读事实卡：时间 / 位置 / 大小，三行 52 高。 */
 @Composable
 private fun BackupFacts(backup: BackupEntry, dir: String) {
-    FactLine(tr(R.string.android_fact_time), backup.timeLabel())
-    FactLine(tr(R.string.android_fact_location), dir.ifBlank { backup.path })
-    FactLine(tr(R.string.android_fact_size), sizeLabel(backup.size))
-    HorizontalDivider()
+    DsSettingsGroup {
+        DsSettingsRow(title = tr(R.string.android_fact_time), value = backup.timeLabel())
+        // Android 上备份目录是绝对路径；值限宽 + 省略，不挤掉左侧标签。
+        DsSettingsRow(
+            title = tr(R.string.android_fact_location),
+            value = dir.ifBlank { backup.path },
+            monoValue = true,
+        )
+        DsSettingsRow(title = tr(R.string.android_fact_size), value = sizeLabel(backup.size))
+    }
 }
 
+/** 稿子的动作卡：恢复（普通）/ 删除（danger）；24/25 的底页画同一张卡但不可点。 */
 @Composable
-private fun FactLine(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+private fun BackupActions(
+    onRestore: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    DsSettingsGroup {
+        // 动作行按稿子不带 chevron。
+        DsSettingsRow(
+            title = tr(R.string.android_restore_and_restart),
+            icon = R.drawable.ds_restore,
+            showChevron = false,
+            onClick = onRestore,
+        )
+        DsSettingsRow(
+            title = tr(R.string.android_delete_backup),
+            icon = R.drawable.ds_trash,
+            danger = true,
+            showChevron = false,
+            onClick = onDelete,
+        )
     }
 }
 
@@ -467,38 +520,53 @@ fun BackupRestoreConfirmScreen(
     val (backup, dir, loadError) = rememberBackup(admin, file)
     var working by remember { mutableStateOf(false) }
 
-    ScreenScaffold(tr(R.string.android_restore_title), ui, onEvent) {
-        Text(
-            tr(
+    // 稿子 24 是「23 上盖一层确认弹窗」：底页仍是备份详情，弹窗只负责确认。
+    ScreenScaffold(tr(R.string.android_backup), ui, onEvent) {
+        if (backup == null) {
+            if (loadError == null) DsPlaceholder(tr(R.string.android_loading_backups))
+        } else {
+            BackupFacts(backup, dir)
+            Column(modifier = Modifier.padding(top = 18.dp)) {
+                // 弹窗打开时底页的动作卡只是稿子里的背景，不可点。
+                BackupActions(onRestore = null, onDelete = null)
+            }
+        }
+        DsConfirmDialog(
+            title = tr(R.string.android_restore_title),
+            body = tr(
                 R.string.android_restore_body,
                 "time" to (backup?.timeLabel() ?: tr(R.string.android_this_backup)),
             ),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (backup != null) BackupFacts(backup, dir)
-        AdminMessage(loadError)
-        WideButton(tr(R.string.android_restore_and_restart), ui, enabled = file != null && backup != null && !working) {
-            if (file == null) return@WideButton
-            working = true
-            scope.launch {
-                when (val result = runtime.restoreBackupAndRestart(file)) {
-                    RestoreOutcome.Started -> onEvent(UiEvent.ConfirmDialog)
-                    RestoreOutcome.NeedLogin -> onEvent(UiEvent.ServeNeedLogin)
-                    is RestoreOutcome.Failed -> {
-                        // 服务还在跑就留在 24 贴字；已经停了就落 09。两种情况都由状态机定，
-                        // 避免界面自己 copy 一份 localRunning。
-                        working = false
-                        onEvent(
-                            UiEvent.BackupRestoreFailed(
-                                result.message,
-                                serviceRunning = result.serviceRunning,
-                            ),
-                        )
+            confirmText = tr(R.string.android_restore_and_restart),
+            onConfirm = {
+                if (file == null || backup == null) return@DsConfirmDialog
+                working = true
+                scope.launch {
+                    when (val result = runtime.restoreBackupAndRestart(file)) {
+                        RestoreOutcome.Started -> onEvent(UiEvent.ConfirmDialog)
+                        RestoreOutcome.NeedLogin -> onEvent(UiEvent.ServeNeedLogin)
+                        is RestoreOutcome.Failed -> {
+                            // 服务还在跑就留在 24 贴字；已经停了就落 09。两种情况都由状态机定，
+                            // 避免界面自己 copy 一份 localRunning。
+                            working = false
+                            onEvent(
+                                UiEvent.BackupRestoreFailed(
+                                    result.message,
+                                    serviceRunning = result.serviceRunning,
+                                ),
+                            )
+                        }
                     }
                 }
-            }
-        }
-        WideOutlinedButton(tr(R.string.cancel), ui, enabled = !working) { onEvent(UiEvent.CancelDialog) }
+            },
+            onDismiss = { if (!working) onEvent(UiEvent.CancelDialog) },
+            danger = true,
+            working = working,
+            confirmEnabled = file != null && backup != null,
+            // 失败留在 24 时错误进 `UiState.error`（由状态机决定留不留）；弹窗盖住了页面顶部，
+            // 所以同一句红字要在弹窗里再显示一次，否则用户看不到失败原因。
+            error = loadError?.text() ?: ui.error?.text(),
+        )
     }
 }
 
@@ -512,30 +580,44 @@ fun BackupDeleteConfirmScreen(
 ) {
     val scope = rememberCoroutineScope()
     val file = ui.backupId
-    val (backup, _, loadError) = rememberBackup(admin, file)
+    val (backup, dir, loadError) = rememberBackup(admin, file)
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<UiText?>(null) }
 
-    ScreenScaffold(tr(R.string.android_delete_backup_title), ui, onEvent) {
-        Text(tr(R.string.android_delete_backup_body), style = MaterialTheme.typography.bodyMedium)
-        if (backup != null) FactLine(tr(R.string.android_fact_time), backup.timeLabel())
-        AdminMessage(loadError)
-        AdminMessage(error)
-        WideButton(tr(R.string.delete), ui, enabled = file != null && !working) {
-            if (file == null) return@WideButton
-            working = true
-            error = null
-            scope.launch {
-                when (val result = admin.deleteBackup(file)) {
-                    is AdminResult.Ok -> onEvent(UiEvent.ConfirmDialog)
-                    is AdminResult.Failed -> {
-                        error = result.message
-                        working = false
-                    }
-                }
+    // 稿子 25 同样是「23 上盖一层确认弹窗」。
+    ScreenScaffold(tr(R.string.android_backup), ui, onEvent) {
+        if (backup == null) {
+            if (loadError == null) DsPlaceholder(tr(R.string.android_loading_backups))
+        } else {
+            BackupFacts(backup, dir)
+            Column(modifier = Modifier.padding(top = 18.dp)) {
+                BackupActions(onRestore = null, onDelete = null)
             }
         }
-        WideOutlinedButton(tr(R.string.cancel), ui, enabled = !working) { onEvent(UiEvent.CancelDialog) }
+        DsConfirmDialog(
+            title = tr(R.string.android_delete_backup_title),
+            body = tr(R.string.android_delete_backup_body),
+            confirmText = stringResource(R.string.delete),
+            onConfirm = {
+                if (file == null) return@DsConfirmDialog
+                working = true
+                error = null
+                scope.launch {
+                    when (val result = admin.deleteBackup(file)) {
+                        is AdminResult.Ok -> onEvent(UiEvent.ConfirmDialog)
+                        is AdminResult.Failed -> {
+                            error = result.message
+                            working = false
+                        }
+                    }
+                }
+            },
+            onDismiss = { if (!working) onEvent(UiEvent.CancelDialog) },
+            danger = true,
+            working = working,
+            confirmEnabled = file != null,
+            error = error?.text() ?: loadError?.text() ?: ui.error?.text(),
+        )
     }
 }
 
@@ -568,53 +650,68 @@ fun ServerHostScreen(
     }
 
     ScreenScaffold(tr(R.string.android_host_settings), ui, onEvent) {
-        AdminMessage(error)
+        FormError(error)
         if (host == null) {
-            if (error == null) Text(tr(R.string.android_loading_host), style = MaterialTheme.typography.bodyMedium)
+            if (error == null) DsPlaceholder(tr(R.string.android_loading_host))
         } else {
             val current = host ?: return@ScreenScaffold
-            ReadOnlyFact(
-                label = tr(R.string.android_fact_listen),
-                value = listenLabel(current.listen),
-                detail = tr(R.string.android_listen_detail),
-            )
-            OutlinedTextField(
-                value = apiOrigin,
-                onValueChange = { apiOrigin = it },
-                label = { Text(tr(R.string.android_api_address)) },
-                singleLine = true,
-                enabled = !working,
-                supportingText = { Text(tr(R.string.android_api_address_hint)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            ReadOnlyFact(
-                label = tr(R.string.android_fact_data_dir),
-                value = current.dataDir.ifBlank { "—" },
-                detail = tr(R.string.android_data_dir_detail),
-            )
-            OutlinedTextField(
-                value = backupDir,
-                onValueChange = { backupDir = it },
-                label = { Text(tr(R.string.android_fact_backup_dir)) },
-                singleLine = true,
-                enabled = !working,
-                supportingText = { Text(tr(R.string.android_backup_dir_hint)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            WideButton(stringResource(R.string.account_save), ui, enabled = apiOrigin.isNotBlank() && !working) {
-                working = true
-                error = null
-                scope.launch {
-                    when (val result = admin.setHost(apiOrigin, backupDir)) {
-                        is AdminResult.Ok -> onEvent(UiEvent.SaveHost)
-                        is AdminResult.Failed -> {
-                            error = result.message
-                            working = false
-                        }
-                    }
-                }
+            // 稿子把字段分两张 form-card：只读的监听地址 / 可改的 API 地址，只读的数据目录 / 可改的备份目录。
+            DsFormCard {
+                DsField(
+                    value = listenLabel(current.listen),
+                    onValueChange = {},
+                    label = tr(R.string.android_fact_listen),
+                    hint = tr(R.string.android_listen_detail),
+                    readOnly = true,
+                )
+                Spacer(Modifier.height(16.dp))
+                DsField(
+                    value = apiOrigin,
+                    onValueChange = { apiOrigin = it },
+                    label = tr(R.string.android_api_address),
+                    hint = tr(R.string.android_api_address_hint),
+                    enabled = !working,
+                )
             }
-            Text(tr(R.string.android_version_value, "version" to current.version), style = MaterialTheme.typography.bodySmall)
+            DsFormCard {
+                DsField(
+                    value = current.dataDir.ifBlank { "—" },
+                    onValueChange = {},
+                    label = tr(R.string.android_fact_data_dir),
+                    hint = tr(R.string.android_data_dir_detail),
+                    readOnly = true,
+                )
+                Spacer(Modifier.height(16.dp))
+                DsField(
+                    value = backupDir,
+                    onValueChange = { backupDir = it },
+                    label = tr(R.string.android_fact_backup_dir),
+                    hint = tr(R.string.android_backup_dir_hint),
+                    enabled = !working,
+                )
+            }
+            // 稿子：整宽胶囊主按钮（`.btn-block`），与字段卡留 16dp（内容列 12 + 4）。
+            Column(modifier = Modifier.padding(top = 4.dp)) {
+                DsPrimaryButton(
+                    text = stringResource(R.string.account_save),
+                    onClick = {
+                        working = true
+                        error = null
+                        scope.launch {
+                            when (val result = admin.setHost(apiOrigin, backupDir)) {
+                                is AdminResult.Ok -> onEvent(UiEvent.SaveHost)
+                                is AdminResult.Failed -> {
+                                    error = result.message
+                                    working = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = apiOrigin.isNotBlank() && !working && ui.busy == Busy.None,
+                    shape = DsShapes.pill,
+                )
+            }
+            DsNote(tr(R.string.android_version_value, "version" to current.version))
         }
     }
 }
@@ -623,22 +720,3 @@ fun ServerHostScreen(
 @Composable
 private fun listenLabel(raw: String): String =
     if (raw.isBlank() || raw.endsWith(":0")) tr(R.string.android_service_not_running) else raw
-
-@Composable
-private fun ReadOnlyFact(label: String, value: String, detail: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
-        Text(detail, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-private fun AdminMessage(message: UiText?) {
-    if (message == null) return
-    Text(
-        message.text(),
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
-    )
-}

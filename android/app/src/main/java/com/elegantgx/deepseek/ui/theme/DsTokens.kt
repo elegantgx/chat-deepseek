@@ -179,6 +179,23 @@ object DsType {
     val sourceName = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
     val sourceDate = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
     val badge = TextStyle(fontSize = 11.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+    /** 表单输入（稿子 .field）：等宽 13.5；label/hint 用 13/12 的灰字。 */
+    val field = TextStyle(fontSize = 13.5.sp, lineHeight = 20.sp, fontFamily = FontFamily.Monospace)
+    val fieldLabel = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val fieldHint = TextStyle(fontSize = 12.sp, lineHeight = 18.sp)
+    val fieldPlaceholder = TextStyle(fontSize = 15.sp, lineHeight = 20.sp)
+    /** 设置行右侧的值 16/20、行副标题 12/16、组标题 14/20。 */
+    val rowValue = TextStyle(fontSize = 16.sp, lineHeight = 20.sp)
+    val rowSub = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+    val sectionCaption = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
+    /** 居中确认弹窗（稿子 .modal）：标题 17/24 SemiBold、正文 14/21、底部按钮 17/22 Medium。 */
+    val modalTitle = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+    val modalBody = TextStyle(fontSize = 14.sp, lineHeight = 21.sp)
+    val modalAction = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+    /** 状态胶囊（稿子 .pill）：12sp。 */
+    val pill = TextStyle(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+    /** 登录/单输入页的主按钮字：17/22 Medium（稿子 .pill-submit）。 */
+    val buttonLarge = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
     val cite = TextStyle(
         fontSize = 10.sp,
         lineHeight = 10.sp,
@@ -214,6 +231,8 @@ object DsShapes {
     val composer = RoundedCornerShape(24.dp)
     /** 正文引用角标：稿子 `.cite` 的 15dp 小徽标，圆角 4。 */
     val cite = RoundedCornerShape(4.dp)
+    /** 计数徽标（稿子 `.badge`）：20 高、圆角 8。 */
+    val badge = RoundedCornerShape(8.dp)
     val attachImage = RoundedCornerShape(10.dp)
     val attachFile = RoundedCornerShape(18.dp)
     val attachSent = RoundedCornerShape(14.dp)
@@ -285,9 +304,21 @@ object DsDimens {
     val drawerBottom = 68.dp
 
     val settingsAppbar = 56.dp
+
+    // 连接/管理/设置三组共用控制件：按钮 44/48、表单 48、胶囊输入 56、状态胶囊 24。
+    val button = 44.dp
+    val buttonPrimary = 48.dp
+    val field = 48.dp
+    val pillField = 56.dp
+    val pill = 24.dp
+    /** 登录/单输入页的主按钮与胶囊提交：52 高。 */
+    val buttonLarge = 52.dp
     val settingsRow = 52.dp
     val settingsRowDouble = 64.dp
     val settingsPadH = 18.dp
+    /** 设置组之间的间距 24、独立卡（退出登录等）30。 */
+    val settingsGroupGap = 24.dp
+    val settingsStandaloneGap = 30.dp
 
     val menuWidth = 220.dp
     val menuItem = 52.dp

@@ -1,31 +1,22 @@
 package com.elegantgx.deepseek.ui.screens
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.ui.components.DsConfirmDialog
+import com.elegantgx.deepseek.ui.components.DsField
 import com.elegantgx.deepseek.ui.i18n.tr
 
 /**
- * 12 会话抽屉的「会话操作」：12 在稿子里只有会话行右侧的「⋯」（无稿），
- * 3a-1 不画逐行按钮，改成**长按整行**打开底部抽屉。
+ * 12 会话抽屉的「会话操作」：长按会话行打开菜单，重命名/删除各一个确认弹窗。
  *
- * 纯函数（[displaySessionTitle] / [renameTarget]）与浮层放在一起，
- * 让「保存键什么时候可点」这类判断能脱离 Compose 直接单测。文案不在这里硬编码：
- * 空标题的显示值由调用方传进来（资源里的 `untitled_chat`），纯函数保持可测。
+ * 弹窗用稿子的 `.modal`（300 宽、20 圆角、底部 52 的两钮），与设置组共用
+ * `DsConfirmDialog`；纯函数（[displaySessionTitle] / [renameTarget]）与浮层放在一起，
+ * 让「保存键什么时候可点」这类判断能脱离 Compose 直接单测。
  */
 
 /** 列表行与重命名框共用同一个显示标题：空标题一律显示调用方给的空标题文案。 */
@@ -62,25 +53,18 @@ internal fun RenameSessionDialog(
     val displayTitle = displaySessionTitle(currentTitle, untitled)
     var draft by remember(displayTitle) { mutableStateOf(displayTitle) }
     val target = renameTarget(draft, currentTitle, untitled)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr(R.string.android_rename_chat)) },
-        text = {
-            OutlinedTextField(
+    DsConfirmDialog(
+        title = tr(R.string.android_rename_chat),
+        confirmText = stringResource(R.string.account_save),
+        onConfirm = { target?.let(onSave) },
+        onDismiss = onDismiss,
+        confirmEnabled = target != null,
+        content = {
+            DsField(
                 value = draft,
                 onValueChange = { draft = it },
-                label = { Text(tr(R.string.android_title)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = tr(R.string.android_title),
             )
-        },
-        confirmButton = {
-            TextButton(onClick = { target?.let(onSave) }, enabled = target != null) {
-                Text(stringResource(R.string.account_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -97,26 +81,19 @@ internal fun DeleteSessionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = { if (!deleting) onDismiss() },
-        title = { Text(stringResource(R.string.delete_session_modal_content_title)) },
-        text = {
-            Column {
-                Text(stringResource(R.string.delete_session_with_files_description))
-                if (deleting) {
-                    Text(stringResource(R.string.android_deleting), style = MaterialTheme.typography.bodySmall)
-                }
+    DsConfirmDialog(
+        title = stringResource(R.string.delete_session_modal_content_title),
+        body = buildString {
+            append(stringResource(R.string.delete_session_with_files_description))
+            if (deleting) {
+                append("\n")
+                append(stringResource(R.string.android_deleting))
             }
         },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !deleting) {
-                Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !deleting) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
+        confirmText = stringResource(R.string.delete),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        danger = true,
+        working = deleting,
     )
 }

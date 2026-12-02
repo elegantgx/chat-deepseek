@@ -1,29 +1,8 @@
 package com.elegantgx.deepseek.ui.screens
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.history.ArchiveException
@@ -32,31 +11,27 @@ import com.elegantgx.deepseek.data.history.BackupException
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.data.text.UiTextException
+import com.elegantgx.deepseek.ui.components.DsChoiceRow
+import com.elegantgx.deepseek.ui.components.DsConfirmDialog
+import com.elegantgx.deepseek.ui.components.DsField
+import com.elegantgx.deepseek.ui.components.DsFormMessage
+import com.elegantgx.deepseek.ui.components.DsMessageTone
+import com.elegantgx.deepseek.ui.components.DsSettingsDivider
+import com.elegantgx.deepseek.ui.components.DsSettingsGroup
+import com.elegantgx.deepseek.ui.components.DsSettingsRow
 import com.elegantgx.deepseek.ui.i18n.text
 
 /**
- * 设置这一组（13、27–36、47）共用的控件。
+ * 设置这一组（13、27–36、47）共用的控件：分组卡、可点行、表单、对话框。
  *
- * 只做默认 UI：分组卡、可点行、表单、对话框。自绘 UI 时替换这里，页面里的事件与读到的
- * 字段都不动——这和 [ScreenScaffold] 是同一个理由。
+ * 2026-12-02 换装后只剩「把数据传给 `ui/components/DsForms.kt`」这一层：
+ * 视觉只在 DsForms 里实现一次，这里保持旧函数签名，页面里的事件与读到的字段都不动。
  */
 
-/** 一组带标题的设置卡；行之间由调用方插 [SettingsDivider]，这样「最后一行下面没有线」不用靠参数控制。 */
+/** 一组带标题的设置卡；行之间由调用方插 [SettingsDivider]。 */
 @Composable
 fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (title != null) {
-            Text(
-                title,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp),
-            )
-        }
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-            Column { content() }
-        }
-    }
+    DsSettingsGroup(title = title, content = content)
 }
 
 /**
@@ -72,65 +47,22 @@ fun SettingsRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
-    val row = Modifier
-        .fillMaxWidth()
-        .then(
-            if (onClick != null) {
-                Modifier.clickable(enabled = enabled, onClick = onClick)
-            } else {
-                Modifier
-            },
-        )
-        .padding(horizontal = 16.dp, vertical = 14.dp)
-    Row(
-        modifier = row,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = when {
-                    danger -> MaterialTheme.colorScheme.error
-                    enabled -> MaterialTheme.colorScheme.onSurface
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-            if (detail != null) {
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (value != null) {
-            Text(
-                value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (onClick != null) {
-            Text(
-                "›",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    DsSettingsRow(
+        title = title,
+        subtitle = detail,
+        value = value,
+        danger = danger,
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 @Composable
 fun SettingsDivider() {
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(horizontal = 16.dp),
-    )
+    DsSettingsDivider()
 }
 
-/** 表单里的单行输入。密码一律用 [PasswordVisualTransformation]，且不放进 saved state。 */
+/** 表单里的单行输入。密码一律用密码掩码，且不放进 saved state。 */
 @Composable
 fun FormField(
     value: String,
@@ -141,50 +73,31 @@ fun FormField(
     placeholder: String? = null,
     password: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
-    modifier: Modifier = Modifier,
+    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
 ) {
-    OutlinedTextField(
+    DsField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = if (placeholder != null) ({ Text(placeholder) }) else null,
-        singleLine = true,
+        label = label,
+        placeholder = placeholder,
+        hint = hint,
         enabled = enabled,
-        visualTransformation = if (password) {
-            PasswordVisualTransformation()
-        } else {
-            VisualTransformation.None
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        supportingText = if (hint != null) ({ Text(hint) }) else null,
-        modifier = modifier.fillMaxWidth(),
+        password = password,
+        keyboardType = keyboardType,
+        modifier = modifier,
     )
 }
 
 /** 同屏红字。与 [ScreenScaffold] 顶部的 `ui.error` 分开：那一条是状态机的，这一条是本次操作的。 */
 @Composable
 fun FormError(message: UiText?) {
-    if (message == null) {
-        return
-    }
-    Text(
-        message.text(),
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
-    )
+    DsFormMessage(text = message?.text(), tone = DsMessageTone.Error)
 }
 
-/** 同屏绿字/灰字：保存成功这类「不需要用户处理」的反馈。 */
+/** 同屏绿字：保存成功这类「不需要用户处理」的反馈。 */
 @Composable
 fun FormNotice(message: UiText?) {
-    if (message == null) {
-        return
-    }
-    Text(
-        message.text(),
-        color = MaterialTheme.colorScheme.primary,
-        style = MaterialTheme.typography.bodyMedium,
-    )
+    DsFormMessage(text = message?.text(), tone = DsMessageTone.Success)
 }
 
 /** 一个单选项。[onSelect] 只改本地选择，确认前不写服务端。 */
@@ -195,22 +108,11 @@ fun ChoiceRow(
     enabled: Boolean = true,
     onSelect: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectable(selected = selected, enabled = enabled, onClick = onSelect)
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
+    DsChoiceRow(label = label, selected = selected, onSelect = onSelect, enabled = enabled)
 }
 
 /**
  * 确认对话框。32/33 的稿子是「在数据管理页上盖一层」，调用方把本页内容画在下面即可。
- *
  * [working] 期间两个按钮都禁用：确认已经提交了，再点一次只会发第二遍。
  */
 @Composable
@@ -224,28 +126,15 @@ fun ConfirmDialog(
     working: Boolean = false,
     error: UiText? = null,
 ) {
-    AlertDialog(
-        onDismissRequest = { if (!working) onDismiss() },
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(body, style = MaterialTheme.typography.bodyMedium)
-                FormError(error)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !working) {
-                val color = if (danger) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.primary
-                }
-                Text(confirmText, color = color)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !working) { Text(stringResource(R.string.cancel)) }
-        },
+    DsConfirmDialog(
+        title = title,
+        body = body,
+        confirmText = confirmText,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        danger = danger,
+        working = working,
+        error = error?.text(),
     )
 }
 

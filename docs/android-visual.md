@@ -30,6 +30,9 @@
 | `ui/theme/DsTokens.kt` | `DsColors`（明暗原始 token）、`DsType`（按用途的字号/行高）、`DsShapes`（按组件的圆角）、`DsDimens`（关键尺寸）、`DsGradients`（40/41 渐变） |
 | `ui/AppTheme.kt` | `DeepseekTheme` 下发 token；`MaterialTheme` 只做**未换装屏的过渡兜底**，不映射 token |
 | `ui/components/DsComponents.kt` | `DsText`、`DsIcon`、`DsIconButton`、`DsTopBar`、`DsSheet`、`DsSheetHeader`、`DsSourceBar`、`DsChipToggle`、`DsSendButton`、`DsAddButton`、`DsAttachmentTile`、`DsWaitDots`、`DsSmallOutlineButton`、`DsSpinner` |
+| `ui/components/DsForms.kt` | 连接/管理/设置三组共用：`DsPrimaryButton`/`DsSecondaryButton`/`DsGhostButton`/`DsDangerButton`、`DsField`/`DsPillField`、`DsConfirmDialog`、`DsSettingsGroup`/`DsSettingsRow`/`DsSettingsDivider`、`DsChoiceRow`、`DsPill`、`DsFormMessage`、`DsPlaceholder` |
+| `screens/ScreenScaffold.kt` | 三组共用页面壳（已换装）：56dp 返回栏（34 圆钮 + 居中标题）、`groupBg` 页底、18dp 留白、忙碌/错误行；`PlainScreen` 给 01 用。root 所有，子代理只读 |
+| `screens/SettingsWidgets.kt` | 设置组旧接口的薄包装（`SettingsGroup`/`SettingsRow`/`FormField`/`ConfirmDialog`…），实现已委托给 DsForms；root 所有 |
 | `res/drawable/ds_*.xml` | 从稿子 `<symbol>` 转出的 vector；不再用 `ic_*` Material 图标 |
 
 规则：
@@ -97,10 +100,10 @@
 | --- | --- | --- |
 | 聊天 | 11、37 + 13 张中间态、38、39、40、41、42、43 | 已实现，待真机验收：输入卡浅色投影（3dp，深色 none）；42 高度按内容走（单条来源就只占一条，长了封顶 474 并在抽屉内滚）；39/42 抽屉头 ✕ 32dp、右边距 16dp、与标题同轴；思考标题不加按压灰层 |
 | 抽屉 | 12 | 已实现：横向拖动**跟手**（进度 0–1，松手按速度/阈值吸附），**抽屉自身 -310dp→0 滑入**，聊天页连续 translateX + scale .95（绕屏幕中心，可见左缘 321.75dp）+ **固定 24 圆角**；页面层是**整屏 fillMaxSize**，位移/缩放/圆角/投影全在 `graphicsLayer` 的绘制阶段读进度（动画每帧只失效绘制、不重组 ChatScreen）；**非主窗口区域有一层蒙版**（抽屉上、页面卡片下，0.20 起步），蒙版与卡片投影都随拉开变浅（投影拖动中约 20dp → 全开仍保留 10dp 环影）、页面内容按稿子压到 50%；松手吸附用 spring 并带拖动末速度（猛拉一下顺着方向走完，不再先停住再走）；搜索框点击提示「当前版本暂不支持」；搜索下方按「今天 / 昨天 / N 天前」分组；**只有选中行**画 ⋯（可点开菜单、不显示 ripple 圆影），长按或点整行都作用在该行，长按行变灰、菜单固定在该行下方（重命名铅笔 / 删除红垃圾桶）；底部账户行是左右 12、底 8 的圆角卡片，按下反馈也被裁成圆角卡片（不再是横穿抽屉的灰条），整卡可点进设置 |
-| 连接 | 01–06、08–10、14、16、18、19、44–47 | 待换装 |
-| 管理 | 13、20–26 | 待换装 |
-| 设置 | 27–36 | 待换装 |
-| 许可 | 无稿纯文本页 | 保留现有排版，随设置批次 |
+| 连接 | 01–06、08–10、14、16、18、19、44–47 | 已实现（`ConnectScreens.kt`），待真机验收；04/05/08 的初始化步骤卡缺文案未画 |
+| 管理 | 20–26 | 已实现（`AdminScreens.kt`），待真机验收 |
+| 设置 | 13、27–36 | 已实现（`SettingsScreen.kt` / `AccountScreens.kt` / `DataScreens.kt` / `PreferenceScreens.kt` / `LicenseScreen.kt`），待真机验收 |
+| 许可 | 无稿纯文本页 | 保留现有排版，随设置组 |
 
 每个屏的出口仍以 `docs/android-product.md` §8.1 为准；视觉阶段不改跳转。
 
@@ -113,6 +116,17 @@
   依赖版本。只改 `ui/screens/**` 与（经 root 同意的）共享组件。
 - 子代理不 commit；root 负责集成、跑门禁、最终 diff 复审。
 - 截图验收由用户在真机做；子代理至少保证编译、单测与「每个元素能指回稿件」。
+
+### 4.1 2026-12-02 并行换装的写权
+
+| 组 | 子代理独占写权 | 稿件 |
+| --- | --- | --- |
+| 连接 | `ui/screens/ConnectScreens.kt` | `launch`、`server-picker`、`server-uninit`、`server-preparing`、`server-failed`、`account-create(-error)`、`server-ready`、`server-stopped`、`server-local`、`server-healthz(-ok/-failed)`、`server-remote-login(-error)`、`server-remote-detail(-offline/-failed)`、`server-local-login`、`logout-confirm` |
+| 管理 | `ui/screens/AdminScreens.kt` | `server-accounts`、`server-accounts-add`、`server-backups`、`server-backup-detail`、`server-backup-restore-confirm`、`server-backup-delete-confirm`、`server-host` |
+| 设置 | `ui/screens/SettingsScreen.kt`、`AccountScreens.kt`、`DataScreens.kt`、`PreferenceScreens.kt`、`LicenseScreen.kt`、`LicenseContent.kt` | `settings`、`account-manage`、`account-username`、`account-password`、`account-create`、`data-manage`、`data-apikey`、`data-import-confirm`、`data-delete-confirm`、`font-size`、`appearance-dialog`、`language-dialog`、许可页（无稿） |
+| root | `ui/theme/**`、`ui/components/**`、`screens/ScreenScaffold.kt`、`screens/SettingsWidgets.kt`、`screens/SessionActions.kt`、`screens/DrawerScreen.kt`、`screens/chat/**`、`AppRoot.kt`、`res/values*/strings_*.xml` | 聊天组 + 集成 |
+
+子代理缺组件/缺 token/缺文案时**回 root**（写进汇报），不得自造共享件、不得改 `strings*.xml`。
 
 ## 5. 验收清单
 
@@ -137,3 +151,16 @@
 - 12 的会话长按菜单用 `DropdownMenu` 定位在手指位置（外框已换 token）；38 的消息长按仍是稿子的固定右下浮卡。
 - 引用角标已按稿子 `.cite` 做成浅灰圆角徽标（15dp 高、4 圆角、fill3 底、10sp 等宽数字、抬到基线之上 5dp），
   用 `InlineContent` 画（SpanStyle 的底只能是矩形），整块可点，替代原来的「纯 10sp 上标数字」。
+
+## 7. 2026-12-02 三组并行换装后的已知偏差（等真机验收，不在换皮里偷偷补动作）
+
+- 连接组：04/05/08 的 `.steps-card`（初始化三步）缺三条文案未画；07/15 的字段下红字改由
+  `ScreenScaffold` 顶部错误行承担；05/45 卡片下的失败说明同样由顶部错误行承担；02 当前态按钮
+  在交互冻结下仍可点（只用徽章/描边表达当前）；08 保持 `back=false`。
+- 管理组：24 的恢复确认正文缺「这个备份」措辞（现有 `android_restore_body`）；21 的三个胶囊输入
+  用 placeholder 承担 label；22 的备份目录、26 的版本号是真实数据、稿子没画但保留。
+- 设置组：31 的 placeholder 用 "sk-…"（缺「输入 API Key」）；34 的 `.fontpanel` 挂在
+  `ScreenScaffold.footer` 槽里、左右内缩 18（稿子通栏贴底做不到）；34 多一句「跟随系统」说明；
+  35/36 弹窗只有确认行（取消走遮罩/系统返回）；27 的相机角标未画（本轮无头像上传动作）。
+- 通用：`DsNote` 自带 24dp 上边距，壳内容列还有 12dp 间距，叠成 36（稿 24）；
+  个别屏内间距还没进 `DsDimens`。
