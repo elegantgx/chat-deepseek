@@ -154,7 +154,7 @@ internal fun rememberDraftImage(
 }
 
 @Composable
-private fun rememberAttachmentImage(
+internal fun rememberAttachmentImage(
     attachment: Attachment,
     targetEdgePx: Int,
     loadBytes: suspend (Attachment) -> ByteArray?,

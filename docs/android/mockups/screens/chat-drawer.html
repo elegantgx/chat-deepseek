@@ -47,6 +47,10 @@
         <symbol id="i-clip" viewBox="0 0 16 16">
           <path d="M5.5498 9.75V5H6.9502V9.75C6.9502 10.3299 7.4201 10.7998 8 10.7998C8.5799 10.7998 9.0498 10.3299 9.0498 9.75V4.5C9.0498 2.9536 7.7964 1.7002 6.25 1.7002C4.7036 1.7002 3.4502 2.9536 3.4502 4.5V9.75C3.4502 12.2629 5.4871 14.2998 8 14.2998C10.5129 14.2998 12.5498 12.2629 12.5498 9.75V4H13.9502V9.75C13.9502 13.0361 11.2861 15.7002 8 15.7002C4.71391 15.7002 2.0498 13.0361 2.0498 9.75V4.5C2.04981 2.1804 3.9304 0.299806 6.25 0.299805C8.5696 0.299805 10.4502 2.1804 10.4502 4.5V9.75C10.4502 11.1031 9.3531 12.2002 8 12.2002C6.6469 12.2002 5.5498 11.1031 5.5498 9.75Z" fill="currentColor" />
         </symbol>
+        <symbol id="i-add-circle" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <path d="M8 12h8M12 8v8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </symbol>
         <symbol id="i-send" viewBox="0 0 16 16">
           <path d="M8.3125 0.980206C8.66767 1.05312 8.97902 1.2042 9.2627 1.43235C9.48724 1.613 9.73029 1.85795 9.97949 2.10716L14.707 6.8347L13.293 8.24876L9 3.95579V15.0417H7V3.95579L2.70703 8.24876L1.29297 6.8347L6.02051 2.10716C6.26971 1.85795 6.51277 1.613 6.7373 1.43235C6.97662 1.23988 7.28445 1.04404 7.6875 0.980206C7.8973 0.947029 8.1031 0.955183 8.3125 0.980206Z" fill="currentColor" />
         </symbol>
@@ -72,10 +76,15 @@
       <!-- 抽屉下面：会话页（被白色蒙层压淡，只露出右侧一条） -->
       <div class="page" aria-hidden="true">
         <div class="page-dim">
-        <header class="chat-header">
-          <button class="icon-btn"><svg width="24" height="24"><use href="#i-menu" /></svg></button>
-          <div class="chat-title">用 Go 实现文件监听</div>
-          <button class="icon-btn"><svg width="22" height="22"><use href="#i-newchat" /></svg></button>
+        <header class="appbar is-chat">
+          <button class="icon-btn" aria-label="打开会话抽屉"><svg width="24" height="24"><use href="#i-menu" /></svg></button>
+          <div class="topbar-title">用 Go 实现文件监听</div>
+          <div class="bar-actions">
+            <button class="icon-btn" aria-label="静音">
+              <svg width="26" height="26" viewBox="0 0 24 24"><use href="#i-mute" /></svg>
+            </button>
+            <button class="icon-btn" aria-label="开启新对话"><svg width="22" height="22"><use href="#i-newchat" /></svg></button>
+          </div>
         </header>
         <div class="chat-scroll">
           <div class="msg-user">
@@ -94,9 +103,10 @@
                 <span class="toggle is-on"><svg><use href="#i-globe" /></svg>智能搜索</span>
               </div>
               <div class="right">
-                <button class="tool-btn"><svg width="16" height="16"><use href="#i-mic" /></svg></button>
-                <button class="tool-btn"><svg width="16" height="16"><use href="#i-clip" /></svg></button>
-                <button class="send-btn is-disabled"><svg width="16" height="16"><use href="#i-send" /></svg></button>
+                <button class="tool-btn is-add" aria-label="添加附件">
+                  <svg width="36" height="36"><use href="#i-add-circle" /></svg>
+                </button>
+                <button class="send-btn is-disabled" aria-label="发送" aria-disabled="true"><svg width="16" height="16"><use href="#i-send" /></svg></button>
               </div>
             </div>
           </div>

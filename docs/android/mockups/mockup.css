@@ -181,6 +181,7 @@ body {
 /* ---------- 输入卡：src ChatInput ---------- */
 
 .composer-dock {
+  position: relative; /* 「回到底部」箭头浮在它上方 */
   flex: 0 0 auto;
   padding: 0 16px 6px;
 }
@@ -252,7 +253,8 @@ body {
   color: var(--brand);
 }
 
-/* 输入卡右侧：src ChatInput 的语音 / 附件 / 发送，34 命中区，发送为品牌色圆钮 */
+/* 输入卡右侧只有两个按钮：一个「+」（附件来源入口）与发送/停止；
+   语音不占独立按钮——输入为空时长按输入框即「按住说话」。 */
 .right {
   display: flex;
   flex: 0 0 auto;
@@ -561,27 +563,6 @@ body {
   min-height: 0;
   padding-top: 28px;
   opacity: 0.5;
-}
-
-.chat-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  height: 66px;
-  padding: 12px 10px 6px;
-}
-
-.chat-header .chat-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0 8px;
-  overflow: hidden;
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 22px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--text);
 }
 
 .chat-scroll {
@@ -2206,6 +2187,11 @@ body {
   padding-left: 18px;
 }
 
+/* 列表后接段落时补一段间距（稿子里的长回答会用到） */
+.answer ul + p {
+  margin-top: 14px;
+}
+
 .answer li {
   margin-top: 6px;
   padding-left: 2px;
@@ -3042,13 +3028,13 @@ body {
   line-height: 18px;
 }
 
-/* 流式中发送键换成停止：同尺寸同位置，方块比叉号更像「停」 */
+/* 流式中发送键换成停止：同尺寸同位置（28px 圆、左距 14），方块比箭头更像「停」 */
 .stop-btn {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  margin-left: 6px;
+  width: 28px;
+  height: 28px;
+  margin-left: 14px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -3056,59 +3042,118 @@ body {
   color: #ffffff;
 }
 
-/* 输入卡里的待发附件：超出就横向裁掉（真机是横向滚动），附件没传完时发送键保持禁用 */
-.attach-strip {
+.stop-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 输入卡里的待发附件：在输入框边框内部、文字上方；形态与消息附件同款但小一号
+   （图片 72×54 缩略图、文件卡片比消息里的窄）。附件没传完时发送键保持禁用。
+   每条右上角带 ×；上传中盖半透明底 + 静态转圈，失败用红边 + 红状态小字
+   （可点覆盖层/状态文字重试，与消息附件的状态表达一致）。 */
+.attach-previews {
   display: flex;
+  align-items: flex-start;
   gap: 10px;
-  padding: 10px 12px 0;
+  padding: 12px 12px 0;
   overflow: hidden;
 }
 
-.attach-item {
+.attach-preview-image {
   position: relative;
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-  width: 166px;
-  height: 52px;
-  padding: 6px 10px 6px 6px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--fill-2);
-}
-
-.attach-item.is-failed {
-  border-color: var(--danger);
-}
-
-.attach-thumb {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
+  width: 72px;
+  height: 64px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--fill-3);
   color: var(--text-3);
 }
 
-.attach-meta {
+.attach-preview-image > svg {
+  display: block;
+}
+
+/* 上传态覆盖层：铺满缩略图，白色转圈/文案保证在任何图上都看得见 */
+.attach-preview-scrim {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgba(0, 0, 0, 0.4);
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 15px;
+}
+
+/* 上传中的转圈用静态圆弧，稿子不假装在动 */
+.attach-spinner {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+}
+
+.attach-preview-file {
+  position: relative;
   display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  width: 178px;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg);
+}
+
+.attach-preview-file.is-failed {
+  border-color: var(--danger);
+}
+
+/* 文件卡左侧的图标块：参考稿里是带浅灰底的圆角方块，这里小一号（44，参考约 62） */
+.attach-preview-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--fill-3);
+  color: var(--text-3);
+}
+
+.attach-preview-icon svg {
+  display: block;
+}
+
+/* 右侧一栏：文件名与大小/上传态两行上下排（参考稿的字样排布） */
+.attach-preview-meta {
+  display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
+  justify-content: center;
+  gap: 2px;
   min-width: 0;
 }
 
-.attach-name {
+.attach-preview-name {
+  padding-right: 18px; /* 避开右上角的 × */
   overflow: hidden;
   color: var(--text);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.attach-state {
+.attach-preview-state {
   overflow: hidden;
   color: var(--text-3);
   font-size: 11px;
@@ -3118,77 +3163,73 @@ body {
 }
 
 /* 失败只把边框与状态行描红，文件名保持正文色：要读的是「哪个文件没上去」 */
-.attach-item.is-failed .attach-state {
+.attach-preview-file.is-failed .attach-preview-state {
   color: var(--danger);
 }
 
-/* 上传中的转圈用静态圆弧，稿子不假装在动 */
-.attach-spinner {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  margin-right: 4px;
-  border: 2px solid var(--pending-line);
-  border-top-color: var(--brand);
-  border-radius: 50%;
-  vertical-align: -2px;
-}
-
-/* 移除键压在卡片右上角 */
+/* 移除键：实心灰圆 + 白 ×，压在缩略图/卡片右上角内侧 */
 .attach-remove {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  top: 4px;
+  right: 4px;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--text-3);
-  color: var(--bg);
+  color: #ffffff;
 }
 
 .attach-remove svg {
   display: block;
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
 }
 
-/* 用户消息的附件：贴右、与气泡同宽上限。
-   图片给 132×99 的圆角缩略，其它文件是一行卡（图标 + 文件名 + 大小），
-   文件名不塞进气泡正文——气泡是用户写的话，附件是另一层信息。 */
+/* 用户消息的附件：全部排在气泡**上方**的一行里（官方 App 是附件在前、文字在后）。
+   卡片与输入卡里的待发卡是同一套卡形等比缩小（图片 60×54、文件卡 150×54），所有卡等高；
+   混合发送也只有一行，不换行。文件名放不下就省略（完整名字留给大图查看/详情）。 */
 .msg-user.is-stack {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
 }
 
+/* 气泡上方的附件行：不换行，整行贴右 */
 .msg-attachments {
   display: flex;
-  flex-direction: column;
+  flex-wrap: nowrap;
   align-items: flex-end;
+  justify-content: flex-end;
   gap: 8px;
+  max-width: 100%;
 }
 
 .msg-attach-image {
   display: grid;
+  flex: 0 0 auto;
   place-items: center;
-  width: 132px;
-  height: 99px;
+  width: 60px;
+  height: 54px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--fill-3);
   color: var(--text-3);
 }
 
+/* 同一行里的文件卡片：与图片同宽同高；左侧文件图标、右侧文件名、右下方文件大小
+   （文件名放不下就省略，完整名字留给大图查看/详情） */
 .msg-attach-file {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 10px;
-  width: 232px;
-  padding: 9px 12px;
+  gap: 6px;
+  width: 150px;
+  height: 54px;
+  padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--bg);
 }
 
@@ -3196,31 +3237,44 @@ body {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 37px;
+  height: 37px;
+  border-radius: 10px;
   background: var(--fill-3);
   color: var(--text-3);
 }
 
+/* 右侧一栏：文件名与大小两行上下排（与参考稿的卡片字样排布一致，尺寸小一号） */
+.msg-attach-file .file-meta {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
 .msg-attach-file .file-name {
+  flex: 0 0 auto;
+  max-width: 100%;
   overflow: hidden;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 11px;
+  line-height: 15px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .msg-attach-file .file-size {
+  flex: 0 0 auto;
   color: var(--ink-4);
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 10px;
+  line-height: 14px;
 }
 
-/* ---------- 聊天 · 附件入口（点输入卡回形针后在输入卡下方展开的三个入口） ---------- */
+/* ---------- 聊天 · 附件入口（点输入卡的「+」后在输入卡下方展开的三个入口） ---------- */
 
 /* 参考官方 App 的做法：不是底部抽屉，而是输入卡正下方一排三块等宽瓷砖。
-   打开时不加遮罩、不抢焦点，聊天内容仍然可读；收起就是点回形针或点任意一处输入。 */
+   打开时不加遮罩、不抢焦点，聊天内容仍然可读；收起就是点「×」或点任意一处输入。 */
 .attach-tray {
   display: flex;
   gap: 10px;
@@ -3254,3 +3308,86 @@ body {
 }
 
 /* 按下反馈留给真机（Compose 的 ripple）；稿子只表达静止态，所以不做 :active 样式。 */
+
+/* ---------- 37 的中间态：发送后揭示（回到底部下箭头） ---------- */
+
+/* 发送后匀速揭示停住时的视角：用户气泡已滚出视口、只露一点下沿。
+   稿子用负 margin 把消息流上移，模拟「不是贴底」的中间状态；
+   「一屏约 2.5 秒的匀速滚动、触摸即停、箭头只跳一次」是交互，不画。 */
+.chat-stream.is-scrolled {
+  justify-content: flex-start;
+  padding-top: 0;
+}
+
+.chat-stream.is-scrolled .msg-user {
+  margin-top: -132px;
+}
+
+/* 下箭头浮在输入卡上方右下角；贴右 16 与输入卡右缘对齐 */
+.scroll-bottom {
+  position: absolute;
+  right: 16px;
+  bottom: calc(100% + 12px);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text-2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.scroll-bottom svg {
+  display: block;
+}
+
+/* ---------- 37 的中间态：图片大图查看 ---------- */
+
+/* 37 上盖一层全屏黑底：图片等比完整显示、右上角「关闭」。
+   双指缩放 1–5x、放大后拖动、双击回 1x 是交互，README 里注明，稿子不画手势。
+   查看器始终黑底，不跟随明暗主题，所以直接把 token 覆写成白色系。 */
+.phone.is-viewer {
+  --bg: #000000;
+  --text: #ffffff;
+  --text-2: #d5d7da;
+  --text-3: #b6babf;
+  --border: rgba(255, 255, 255, 0.18);
+}
+
+.viewer-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 16px;
+}
+
+.viewer-stage img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* 「关闭」是文字按钮（与实现里的 TextButton 一致），白字压在黑底上 */
+.viewer-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 22px;
+}

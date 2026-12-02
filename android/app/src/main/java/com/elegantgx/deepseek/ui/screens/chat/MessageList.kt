@@ -331,9 +331,8 @@ private fun UserMessageRow(
     onOpenImage: (Attachment) -> Unit,
     onLongPress: (String) -> Unit,
 ) {
-    // 图片排在气泡上方（官方 App 是图在前、文字在后），文件卡片排在气泡下方；
-    // 混合发送时顺序固定成这样，不按服务端数组里谁先谁后跳来跳去。
-    val (images, files) = splitAttachmentFiles(message.files)
+    // 附件（图片 + 文件卡）全部排在气泡上方一行（官方 App 是附件在前、文字在后），
+    // 顺序保持消息里的原顺序；气泡在下面。见 `docs/android/mockups/screens/chat-main-files.html`。
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -344,12 +343,13 @@ private fun UserMessageRow(
             },
         horizontalAlignment = Alignment.End,
     ) {
-        if (images.isNotEmpty()) {
-            UserImageAttachments(
-                files = images,
+        if (message.files.isNotEmpty()) {
+            UserAttachmentRow(
+                files = message.files,
                 loadBytes = loadImageBytes,
                 onOpenImage = onOpenImage,
-                modifier = Modifier.padding(bottom = 6.dp),
+                // 附件行与气泡之间留 8dp（稿件 `.msg-user.is-stack` 的 gap）。
+                modifier = Modifier.padding(bottom = 8.dp),
             )
         }
         if (message.content.isNotBlank()) {
@@ -363,9 +363,6 @@ private fun UserMessageRow(
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
-        }
-        if (files.isNotEmpty()) {
-            UserFileAttachments(files = files, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

@@ -6,9 +6,9 @@
 ## 目录
 
 ```text
-screens/            47 张屏 + 37 的 7 张中间态稿，每个一个自包含 HTML（共用 mockup.css）
+screens/            47 张屏 + 37 的 13 张中间态稿，每个一个自包含 HTML（共用 mockup.css）
 mockup.css          全部样式；暗色规则在 @media (prefers-color-scheme: dark)
-assets/             稿子里引用的位图（站内浏览用的真实网页截图）
+assets/             稿子里引用的位图（站内浏览与图片大图用的真实网页截图）
 shots/              渲染结果：shots/*.png 浅色、shots/dark/*.png 深色（gitignore）
 ```
 
@@ -18,19 +18,53 @@ shots/              渲染结果：shots/*.png 浅色、shots/dark/*.png 深色�
 > `chat-main-thinking` / `chat-main-thinking-open` / `chat-main-streaming` / `chat-main-files` /
 > `chat-main-stopped` / `chat-main-reply-failed` / `chat-main-attach` **不是新屏，也不编号**：
 > 它们是 37 在同一条数据上的中间态（思考中、思考展开、流式中、附件、已停止、失败、
-> 点附件后输入卡下方的三入口瓷砖）。
-> **这 7 张是 3a-2 的设计参考，3a-1 不实现**（`chat-main-attach` 2026-12-02 补，
-> 三入口的功能先以系统默认的底部抽屉落地，瓷砖视觉同样留到 3a-2）：3a-1 只用原生 Material3 保留思考展开/收起、
-> 复制/朗读、重新生成/继续生成、分支切换、附件选择与上传态、发送/停止等交互，
-> 不实现其中的布局/配色/图标/限行窗口。
-> 判据见 `docs/android-render.md` §5.2（3a-2 的视觉规范），改它们不用动 §8.1 的出口表。
+> 点「+」后输入卡下方的三入口瓷砖）。
+> 2026-12-02 又补了 6 张 37 的中间态：`chat-main-image-viewer`（点图片后的全屏大图）、
+> `chat-main-reveal`（发送后揭示停住、右下角「回到底部」下箭头）、
+> `chat-main-autoread`（顶栏自动朗诵开启态），以及
+> `chat-main-images-single` / `-double` / `-triple`（用户消息单图 / 双图 / 三图的排布）。
+> **合计 13 张中间态稿，都不是新路由**，改它们不用动 §8.1 的出口表。
+>
+> **这 13 张是视觉阶段的参考，也是附件相关决策的事实源**：其中**附件的位置与卡形已按稿实现**
+> （已发送附件全部在气泡上方一行、输入卡内待发附件 + ×、图片大图查看）；其余视觉（配色/字体/间距、
+> 手抄图标、气泡形状、输入卡外形、思考限行窗口与渐隐、等待三点动画、顶栏 66dp）按既定口径
+> **一次性换装**，不再逐屏混装。判据见 `docs/android-render.md` §5.2。
+> `chat-main-attach` 的三入口在实现里是**输入卡下方内联的默认按钮**（不是底部抽屉），展开时「+」变「×」、
+> 选完来源自动收起；三块瓷砖的视觉留到视觉阶段。
 
 **稿子定的是什么**：结构、层次、信息密度、语气。它**不是像素契约**——Compose 不可能也不用
 逐像素还原 HTML（字体度量、行高取整、阴影都不同）。判据是「是不是同一套设计语言」。
 
-**中间态不必单独出稿**：设计语言清楚了，同一个页面在另一种数据下的样子（例如 02 在没有
-「当前服务器」时本机卡不置灰、按钮可点）直接由现成的 class 组合出来即可，
-缺稿不等于缺设计。反过来，只有需要**改结构或改判据**时才值得补一张稿。
+## 聊天这一组在 2026-12-02 统一后的几条定论
+
+- **输入卡右侧只有两个按钮**：一个「+」（打开下方拍照/相册/文件三入口，展开时变「×」）与
+  发送/停止；没有独立的麦克风/回形针按钮。语音输入是**输入为空时长按输入框**，
+  placeholder 固定「发消息或按住说话」。流式中发送键换成同尺寸同位置的停止圆钮。
+- **待发附件在输入框内部、文字上方**：卡形参考官方 App 的附件卡、整体小一档——图片是
+  72×64 缩略图；文件卡约 178×64（长宽比按参考稿卡形收，不再拉长），左侧浅灰圆角图标块（44）
+  + 右侧「文件名 / 大小」两行，右上角是卡内的灰色实心圆 ×；两张卡**等高**。
+  上传中盖半透明底 + 静态转圈，失败红边 + 红色上传态小字（第二行换成「上传失败 · 重试」）。
+  见 `chat-main-files`、`chat-main-attach`。
+- **已发送消息的附件全部排在气泡上方的一行里**：卡片就是上面待发卡的**同一套卡形等比缩小**
+  （图片 60×54、文件卡 150×54），一行排开、**所有卡等高**；文件卡同样「左侧图标块 + 右侧
+  文件名/大小两行」，已发送所以没有 ×、不可点击。图片卡片排布见
+  `chat-main-images-single|double|triple`。
+- **图片大图查看**：黑底全屏、图片等比完整显示、右上角「关闭」（文字按钮）。
+  **双指缩放 1–5x、放大后拖动、双击回到 1x** 是交互，稿子不画手势；见 `chat-main-image-viewer`。
+- **发送后揭示 / 回到底部**：`chat-main-reveal` 是一个中间视角——用户气泡已滚出视口、只露一点下沿，
+  右下角（输入卡上方）浮一个下箭头。「一屏约 2.5 秒匀速滚到气泡完全移出、触摸即停、箭头只跳一次」
+  是交互，不画动画。
+- **顶栏自动朗诵两种状态**：默认「静音」（`i-mute`，Lucide volume-x）；
+  自动朗诵开启时换成音量图标（`i-volume-2`，Lucide volume-2，见 `chat-main-autoread`）。
+  开关是全局的：切到静音立即停声；手动点某条的「朗读」是一次性的、不改开关。
+  状态栏/顶栏的静音按钮在 37 与 11/12 都是同一个位置。
+- **12 会话抽屉保持覆盖式左侧抽屉**（现有稿子形态，不动这一层）；聊天页右滑进 12、抽屉内横滑回 37
+  是交互。
+
+## 中间态不必单独出稿
+
+设计语言清楚了，同一个页面在另一种数据下的样子直接由现成的 class 组合出来即可，缺稿不等于缺设计。
+反过来，只有需要**改结构或改判据**时才值得补一张稿。
 
 ## 直接看
 
@@ -58,7 +92,7 @@ google-chrome --headless=new --disable-gpu --hide-scrollbars --no-sandbox \
   --screenshot=../shots/dark/chat-main.png "file://$PWD/chat-main.html"
 ```
 
-全量重渲染（47 张 × 2）：
+全量重渲染（47 张屏 + 13 张中间态 = 60 张 × 2）：
 
 ```sh
 cd docs/android/mockups/screens
@@ -82,7 +116,8 @@ done
 
 ## `assets/browse-page.png` 怎么来的
 
-`screens/chat-browse.html` 里那张「真实网页」是**现场截的图**，不是画出来的：
+`screens/chat-browse.html` 与 `screens/chat-main-image-viewer.html` 里那张「真实网页/大图」
+是**现场截的图**，不是画出来的：
 
 ```sh
 google-chrome --headless=new --disable-gpu --hide-scrollbars --no-sandbox \
@@ -98,7 +133,10 @@ google-chrome --headless=new --disable-gpu --hide-scrollbars --no-sandbox \
 ## 改稿纪律
 
 - 只改 `screens/` 与 `mockup.css`；`shots/` 随时可重生成，不要手工修图。
-- 图标除手抄的路径外，输入卡「添加附件」的 circle-plus 来自 [Lucide](https://lucide.dev/icons/)
-  （ISC，见 `THIRD_PARTY_NOTICES.md`），在稿子里内联为 `i-add-circle` 符号。
+- 图标除手抄的路径外，输入卡「添加附件」的 circle-plus、顶栏的 volume-x / volume-2 与
+  「回到底部」的 arrow-down 来自 [Lucide](https://lucide.dev/icons/)（ISC，见 `THIRD_PARTY_NOTICES.md`），
+  在稿子里内联为 `i-add-circle` / `i-mute` / `i-volume-2` / `i-chevron-down` 符号；
+  统一 24×24 描边、线宽 1.6、圆头。
 - 稿子里不写真实用户数据、接口地址、token；示例值用 `127.0.0.1`、占位文本。
-- 每张稿对应 `docs/android-product.md` §8 的一条结论，改动前先看那条是否已经拍板。
+- 每张稿对应 `docs/android-product.md` §8 的一条结论，改动前先看那条是否已经拍板；
+  稿子与产品文档冲突时先问，不要两边各写一套。

@@ -1,39 +1,42 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.state.DraftAttachment
@@ -41,31 +44,35 @@ import com.elegantgx.deepseek.data.state.DraftUpload
 import kotlin.math.roundToLong
 
 /**
- * 聊天附件：用户消息里的已发送附件，与输入卡里的待发附件。
+ * 聊天附件：已发送消息里的附件行，与输入卡里的待发附件。
  *
- * 这里只做 3a-1 的「能用」：每条附件一行纯文字。缩略图、卡片底、圆角、图标和
- * 品牌色都属于 3a-2 的视觉，等 `docs/android/mockups/` 那套稿子落地时再画；
- * 3a-1 阶段先把**信息列全**，让人能看出传了什么、传没传上去。
- * 先画卡片的话，功能一旦改（比如换缩略图尺寸）视觉要跟着返工，两件事会缠在一起。
- * 组件只用 Material3 原生：尺寸与间距也不写死，交给默认排版。
+ * 形态以 `docs/android/mockups/` 为准（`chat-main-files` / `chat-main-images-*`）：
+ * - 已发送的图片与文件卡**全部排在气泡上方的一行**里，所有卡等高、不换行，整行贴右；
+ *   图片 60×54 可点开大图，文件卡 150×54 与输入卡同款卡形（图标块 + 文件名/大小两行）但不带 ×、不可点。
+ * - 待发附件在输入框内部、文字上方，同一套卡形小一号：图片 72×64、文件卡 178×64，
+ *   每条右上角灰色实心圆 ×（取消上传/移除）；上传中半透明遮罩 + 转圈，失败红边 + 红状态小字。
  */
 
-/**
- * 一条用户消息的附件分成两组：图片画缩略图（排在气泡上方），其余画文件卡片（排在气泡下方）。
- *
- * 顺序保持消息里的原顺序。纯函数，JVM 单测覆盖（见 `AttachmentFormatTest`）。
- */
-internal fun splitAttachmentFiles(files: List<Attachment>): Pair<List<Attachment>, List<Attachment>> =
-    files.filter { it.isImage } to files.filterNot { it.isImage }
+/** 已发送附件的卡形（图片与文件卡共用圆角/描边/间距）。 */
+private val SentCardShape = RoundedCornerShape(14.dp)
+
+/** 待发图片缩略图的卡形。 */
+private val DraftImageShape = RoundedCornerShape(10.dp)
+
+/** 待发文件卡的卡形（比消息里更圆，按参考稿的卡片形制）。 */
+private val DraftFileShape = RoundedCornerShape(18.dp)
+
+/** 已发送图片缩略图解码的目标长边：60×54 在 3x 屏约 180px，取 192 落在 [192,384) 的采样档。 */
+private const val SENT_THUMBNAIL_EDGE_PX = 192
 
 /**
- * 用户消息里的图片：缩略图排在气泡上方（官方 App 的形态是图在前、文字气泡在后）。
+ * 用户消息里的附件：图片与文件卡按消息里的原顺序排在**气泡上方**的一行。
  *
- * 点一张开全屏大图；缩略图是 96dp 原生方块，比例/间距/圆角细节留 3a-2 按稿子再做。
+ * 不换行（与稿件一致）；附件多到超宽时裁切而不是挤到下一行——发送时的上限由状态层管，
+ * 正常对话里很少触到。整行贴右，和气泡的右边缘对齐。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun UserImageAttachments(
+internal fun UserAttachmentRow(
     files: List<Attachment>,
     loadBytes: suspend (Attachment) -> ByteArray?,
     onOpenImage: (Attachment) -> Unit,
@@ -74,75 +81,105 @@ internal fun UserImageAttachments(
     if (files.isEmpty()) {
         return
     }
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clipToBounds(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.Bottom,
     ) {
         files.forEach { file ->
-            AttachmentThumbnail(
-                attachment = file,
-                loadBytes = loadBytes,
-                onOpen = { onOpenImage(file) },
+            if (file.isImage) {
+                SentImageCard(
+                    attachment = file,
+                    loadBytes = loadBytes,
+                    onOpen = { onOpenImage(file) },
+                )
+            } else {
+                SentFileCard(file = file)
+            }
+        }
+    }
+}
+
+/** 已发送图片：60×54 缩略图，解码完成前用图片图标占位；点了开全屏大图。 */
+@Composable
+private fun SentImageCard(
+    attachment: Attachment,
+    loadBytes: suspend (Attachment) -> ByteArray?,
+    onOpen: () -> Unit,
+) {
+    val state by rememberAttachmentImage(attachment, SENT_THUMBNAIL_EDGE_PX, loadBytes)
+    val ready = state is AttachmentImageState.Ready
+    Box(
+        modifier = Modifier
+            .size(width = 60.dp, height = 54.dp)
+            .clip(SentCardShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, SentCardShape)
+            .clickable(enabled = ready, onClick = onOpen),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (val current = state) {
+            AttachmentImageState.Loading, AttachmentImageState.Failed -> Icon(
+                painter = painterResource(R.drawable.ic_image),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+            is AttachmentImageState.Ready -> Image(
+                bitmap = current.bitmap,
+                contentDescription = attachment.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
 
-/**
- * 用户消息里的非图片附件：文件卡片（名字 + 大小），**不可点击**。
- *
- * 服务端没有「预览/下载到本地」这个动作，点开只能是假交互；等真有动作（比如用系统查看器
- * 打开下载的原件）再接点击，现在只保证信息不丢。
- */
+/** 已发送文件卡：与待发卡同款（图标块 + 文件名/大小），150×54，不可点击、没有 ×。 */
 @Composable
-internal fun UserFileAttachments(files: List<Attachment>, modifier: Modifier = Modifier) {
-    if (files.isEmpty()) {
-        return
-    }
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+private fun SentFileCard(file: Attachment) {
+    Surface(
+        modifier = Modifier.size(width = 150.dp, height = 54.dp),
+        shape = SentCardShape,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        files.forEach { file ->
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 240.dp)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        text = file.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = formatFileSize(file.size),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FileIconBlock(size = 37.dp, corner = 10.dp, iconSize = 20.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = file.name,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = formatFileSize(file.size),
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
 /**
- * 输入卡上方的待发附件：形态与已发送消息里的附件一致（图片缩略图、文件卡片），
- * 每一条右上角多一个「×」取消上传/移除。
+ * 输入卡里的待发附件：在输入框边框内部、文字上方。
  *
- * 状态照 `DraftUpload` 的三态：
- * - 上传中：图片盖半透明底 + 进度圈，文件卡里写「上传中…」；这时草稿不能发送；
- * - 已就绪：不再额外提示（能发就说明传完了）；
- * - 失败：可重试的给「重试」入口（图片点覆盖层、文件卡里的小按钮），不可重试只写失败文案。
- * 「×」与「重试」分开：想删掉一个失败文件时不能顺手又触发一次上传。
+ * 形态与已发送附件同款但小一号（图片 72×64、文件卡 178×64），每条右上角带 × 取消。
+ * 上传中/失败状态照 `DraftUpload`：上传中盖半透明遮罩 + 转圈；失败红边 + 红状态小字，
+ * 可重试的点状态行重试（与 × 分开，不会想删却触发重传）。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DraftAttachmentPreviews(
     attachments: List<DraftAttachment>,
@@ -153,10 +190,10 @@ internal fun DraftAttachmentPreviews(
     if (attachments.isEmpty()) {
         return
     }
-    FlowRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         attachments.forEach { attachment ->
             if (attachment.file.isImage) {
@@ -168,7 +205,7 @@ internal fun DraftAttachmentPreviews(
     }
 }
 
-/** 待发图片：缩略图 + 上传态覆盖 + 右上角 ×。 */
+/** 待发图片：72×64 缩略图 + 上传态遮罩 + 右上角 ×。 */
 @Composable
 private fun DraftImagePreview(
     attachment: DraftAttachment,
@@ -176,21 +213,21 @@ private fun DraftImagePreview(
     onRemove: (String) -> Unit,
 ) {
     val state by rememberDraftImage(attachment.id, attachment.file.bytes)
-    Box(modifier = Modifier.size(96.dp)) {
+    Box(modifier = Modifier.size(width = 72.dp, height = 64.dp)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .clip(DraftImageShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, DraftImageShape),
             contentAlignment = Alignment.Center,
         ) {
             when (val current = state) {
-                AttachmentImageState.Loading -> CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                AttachmentImageState.Failed -> Text(
-                    text = stringResource(R.string.android_attachment_read_failed),
-                    style = MaterialTheme.typography.labelSmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                AttachmentImageState.Loading, AttachmentImageState.Failed -> Icon(
+                    painter = painterResource(R.drawable.ic_image),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
                 )
                 is AttachmentImageState.Ready -> Image(
                     bitmap = current.bitmap,
@@ -200,27 +237,27 @@ private fun DraftImagePreview(
                 )
             }
         }
-        // 上传态盖一层：上传中转圈；失败时点覆盖层重试（只有可重试才给点击）。
         when (val upload = attachment.upload) {
-            DraftUpload.Uploading -> UploadScrim {
-                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp))
+            DraftUpload.Uploading -> UploadScrim(shape = DraftImageShape) {
+                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp))
             }
             is DraftUpload.Failed -> UploadScrim(
+                shape = DraftImageShape,
                 onClick = if (upload.retryable) {
                     { onRetry(attachment.id) }
                 } else {
                     null
                 },
             ) {
-                if (upload.retryable) {
-                    Text(text = stringResource(R.string.retry), color = Color.White)
-                } else {
-                    Text(
-                        text = stringResource(R.string.upload_file_status_failed),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
+                Text(
+                    text = if (upload.retryable) {
+                        stringResource(R.string.retry)
+                    } else {
+                        stringResource(R.string.upload_file_status_failed)
+                    },
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
             is DraftUpload.Done -> Unit
         }
@@ -228,78 +265,137 @@ private fun DraftImagePreview(
             onClick = { onRemove(attachment.id) },
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(2.dp),
+                .padding(4.dp),
         )
     }
 }
 
-/** 待发文件：与消息里同款的文件卡片（名字 + 大小/上传态），右侧 ×。 */
+/** 待发文件：178×64 卡片（图标块 + 文件名/状态两行）+ 右上角 ×。 */
 @Composable
 private fun DraftFilePreview(
     attachment: DraftAttachment,
     onRetry: (String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val failed = attachment.upload as? DraftUpload.Failed
+    Box {
+        Surface(
+            modifier = Modifier
+                .width(178.dp)
+                .height(64.dp),
+            shape = DraftFileShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                1.dp,
+                if (failed != null) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+            ),
         ) {
-            Column(modifier = Modifier.widthIn(max = 200.dp)) {
-                Text(
-                    text = attachment.file.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                when (val upload = attachment.upload) {
-                    DraftUpload.Uploading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        // 14dp 是卡片内联状态的常用尺寸；保持 Material3 默认样式。
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp))
-                        Text(
-                            text = stringResource(R.string.android_uploading),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    is DraftUpload.Done -> Text(
-                        text = formatFileSize(attachment.file.size),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FileIconBlock(size = 44.dp, corner = 12.dp, iconSize = 22.dp)
+                // 右侧给 × 留出空间（× 压在卡片右上角内侧）。
+                Column(modifier = Modifier.weight(1f).padding(end = 14.dp)) {
+                    Text(
+                        text = attachment.file.name,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    is DraftUpload.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.upload_file_status_failed),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        // 不可重试的失败不给按钮：再传一次也会失败，摆个按钮是假控件。
-                        if (upload.retryable) {
-                            TextButton(
-                                onClick = { onRetry(attachment.id) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            ) {
-                                Text(text = stringResource(R.string.retry))
-                            }
-                        }
-                    }
+                    DraftFileState(
+                        attachment = attachment,
+                        onRetry = onRetry,
+                    )
                 }
             }
-            RemoveBadge(onClick = { onRemove(attachment.id) })
         }
+        RemoveBadge(
+            onClick = { onRemove(attachment.id) },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp),
+        )
+    }
+}
+
+/** 待发文件的状态行：上传中文案 / 就绪给大小 / 失败红字（可重试的整行可点）。 */
+@Composable
+private fun DraftFileState(
+    attachment: DraftAttachment,
+    onRetry: (String) -> Unit,
+) {
+    when (val upload = attachment.upload) {
+        DraftUpload.Uploading -> Text(
+            text = stringResource(R.string.android_uploading),
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        is DraftUpload.Done -> Text(
+            text = formatFileSize(attachment.file.size),
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        is DraftUpload.Failed -> Text(
+            text = if (upload.retryable) {
+                // 「上传失败 · 重试」按参考稿合成一行；不可重试就不给假按钮。
+                stringResource(R.string.upload_file_status_failed) + " · " +
+                    stringResource(R.string.retry)
+            } else {
+                stringResource(R.string.upload_file_status_failed)
+            },
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = MaterialTheme.colorScheme.error,
+            modifier = if (upload.retryable) {
+                Modifier.clickable { onRetry(attachment.id) }
+            } else {
+                Modifier
+            },
+        )
+    }
+}
+
+/** 附件卡左侧的图标块：浅灰圆角方块 + 描边图标，消息与输入卡共用（只是尺寸不同）。 */
+@Composable
+private fun FileIconBlock(size: Dp, corner: Dp, iconSize: Dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(corner))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_doc),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(iconSize),
+        )
     }
 }
 
 /** 图片上的上传态覆盖层：半透明底 + 居中内容；给了 [onClick] 才可点（重试用）。 */
 @Composable
-private fun UploadScrim(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+private fun UploadScrim(
+    shape: RoundedCornerShape,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(MaterialTheme.shapes.medium)
+            .clip(shape)
             .background(Color.Black.copy(alpha = 0.4f))
             .then(
                 if (onClick != null) {
@@ -314,14 +410,14 @@ private fun UploadScrim(onClick: (() -> Unit)? = null, content: @Composable () -
     }
 }
 
-/** 图片右上角的「×」：半透明黑底白图标，保证在任何图片上都看得见。 */
+/** 卡片右上角的移除键：灰色实心圆 + 白色 ×（见稿件 `.attach-remove`）。 */
 @Composable
 private fun RemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .size(22.dp)
+            .size(20.dp)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(MaterialTheme.colorScheme.onSurfaceVariant)
             .clickable(
                 onClickLabel = stringResource(R.string.android_remove),
                 onClick = onClick,
@@ -329,10 +425,10 @@ private fun RemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_close_circle),
+            painter = painterResource(R.drawable.ic_close),
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(11.dp),
         )
     }
 }
