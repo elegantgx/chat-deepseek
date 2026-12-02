@@ -1099,7 +1099,7 @@ private fun ChatInputBar(
                         Modifier
                     } else {
                         Modifier.shadow(
-                            elevation = 6.dp,
+                            elevation = 3.dp,
                             shape = DsShapes.composer,
                             clip = false,
                             ambientColor = Color.Black,
