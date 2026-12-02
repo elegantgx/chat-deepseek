@@ -85,26 +85,6 @@
         <symbol id="i-refresh" viewBox="0 0 16 16">
           <path d="M7.92136 0.349152C10.3744 0.349234 12.5564 1.5052 13.9557 3.29894L15.1281 2.12759C15.3303 1.92546 15.6767 2.06943 15.6767 2.35538V5.53923C15.6766 5.71626 15.5329 5.85976 15.3559 5.86002H12.171C11.8854 5.8597 11.7426 5.51465 11.9443 5.31249L12.9641 4.29056C11.8237 2.74305 9.98908 1.74106 7.92136 1.74097C4.46436 1.74097 1.66233 4.543 1.66233 8C1.66233 11.457 4.46436 14.259 7.92136 14.259C11.3782 14.2589 14.1804 11.4569 14.1804 8H15.5722C15.5722 12.2251 12.1465 15.6507 7.92136 15.6508C3.69614 15.6508 0.270508 12.2252 0.270508 8C0.270508 3.77478 3.69614 0.349152 7.92136 0.349152Z" fill="currentColor" />
         </symbol>
-        <symbol id="i-checkbox" viewBox="0 0 20 20">
-          <rect
-            x="2.6"
-            y="2.6"
-            width="14.8"
-            height="14.8"
-            rx="4"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-          />
-          <path
-            d="M6.3 10.2 8.8 12.7 13.8 7.3"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </symbol>
       </defs>
     </svg>
 
@@ -145,21 +125,7 @@
             <svg class="chevron" width="14" height="14"><use href="#i-chevron-right" /></svg>
           </div>
 
-          <div class="answer is-selected">
-            <span class="sel-fill sel-fill-body" aria-hidden="true"></span>
-            <span class="sel-fill sel-fill-tail" aria-hidden="true"></span>
-            <span class="sel-grip sel-grip-start" aria-hidden="true"></span>
-            <span class="sel-grip sel-grip-end" aria-hidden="true"></span>
-            <div class="select-toolbar" role="toolbar" aria-label="文本操作">
-              <span class="select-tool">
-                <span class="select-tool-icon"><svg width="22" height="22"><use href="#i-copy" /></svg></span>
-                <span class="select-tool-label">复制</span>
-              </span>
-              <span class="select-tool">
-                <span class="select-tool-icon"><svg width="22" height="22"><use href="#i-checkbox" /></svg></span>
-                <span class="select-tool-label">全选</span>
-              </span>
-            </div>
+          <div class="answer">
             <p>
               重组范围取决于哪一层读状态：行内读整个<span class="keep-together">对象</span>，任何字段变化都会让整行失效<span class="cite">3</span>。把滚动<span class="keep-together">位置</span>交给 LazyListState。
             </p>
@@ -233,6 +199,53 @@
         </div>
         <div class="caveat">回答由 AI 生成，仅供参考</div>
       </div>
+
+      <!-- 39：38 的「选择文本」不再在主界面里内联选中，而是从底部升起一张抽屉（形态同 42 来源卡）。
+           抽屉里是这条回复的纯文本（不是 Markdown 排版），超出就滚、可在抽屉内选中复制；
+           正文里画了一段系统选区与 Compose 默认水滴手柄，表达「在抽屉里选纯文本」。
+           关闭走右上 ✕（也点遮罩/系统返回），不另放底部按钮。 -->
+      <div class="scrim"></div>
+      <section
+        class="sheet select-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="m-title"
+      >
+        <header class="select-head">
+          <h2 class="sheet-title" id="m-title">选择文本</h2>
+          <button class="select-close" type="button" aria-label="关闭">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <path
+                d="M2.6 2.6 11.4 11.4M11.4 2.6 2.6 11.4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </header>
+
+        <div class="select-body">
+          <p>
+            重组范围取决于哪一层读状态：行内读整个对象，任何字段变化都会让整行失效。把滚动位置交给
+            LazyListState。
+          </p>
+          <p>
+            <span class="select-ink is-start">一行<span class="select-grip is-start"></span></span
+            ><span class="select-ink"
+              >拼了多个派生值时，可以用 derivedStateOf 合并多次写入。别在组合阶段做重活，测量、绘制阶段读状态</span
+            ><span class="select-ink is-end">便宜。<span class="select-grip is-end"></span></span>
+          </p>
+          <p>状态提升：数据与滚动状态分开，只让需要的行订阅。</p>
+          <p>稳定 key：用业务 ID 作 key，插入或删除时不会整段重建。</p>
+          <p>延迟读取：offset 用 lambda 读状态，跳过组合阶段。</p>
+          <p>列表项再长也不要整段比较：交给 remember 缓存不可变的部分，只把变化的那几个字段重新算。</p>
+          <p>分支切换时保留滚动位置：先记下当前锚点的 id，重新布局后再找回，别用下标。</p>
+          <p>滑动窗口里的 key 只在同一段落内比较：跨段位的项不会复用，别指望它省掉整段的重新组合。</p>
+          <p>测量阶段再读状态是最后的手段：每读一次就多留一次失效，读得越多等于把优化还回去。</p>
+        </div>
+      </section>
     </div>
   </body>
 </html>

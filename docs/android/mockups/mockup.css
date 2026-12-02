@@ -2434,123 +2434,121 @@ body {
   }
 }
 
-/* ---------- 聊天主界面：整条回答进入文本选择态（77.jpg 的选区、手柄与浮条） ---------- */
+/* ---------- 39 文本选中：从底部升起的抽屉里选纯文本（形态同 42 来源卡） ---------- */
 
-/* 选区就是两块绝对定位的矩形：整块 + 末行短条，盖在文字下面；
-   颜色取自 77.jpg 采样，不透明，文字仍是深色；不按文字宽度切、不切行。 */
-:root {
-  --select-fill: #dfe9fc; /* 取自 77.jpg 采样 */
-  --select-grip: #7197f6; /* 取自 77.jpg 采样 */
-  --select-shadow: 0 8px 22px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
-}
-
-.answer.is-selected {
-  position: relative;
-  isolation: isolate;
-}
-
-.sel-fill {
-  position: absolute;
-  z-index: -1;
-  left: 0;
-  background: var(--select-fill);
-}
-
-/* 首行行顶到末行行顶：段落间距、列表项间距一起填满，连成一整块 */
-.sel-fill-body {
-  top: 0;
-  right: 0;
-  bottom: 26px;
-}
-
-/* 末行只到文字结束处（77 里"注入依赖。2"那一截），宽度写死 */
-.sel-fill-tail {
-  bottom: 0;
-  width: 148px;
-  height: 26px;
-}
-
-/* 手柄＝Compose 默认文本选择手柄：19px 正方形，三个角圆到边长一半、
-   剩一个直角当尖角；尖角贴选区一侧、朝上，球体往外朝下鼓。左右互为镜像。 */
-.sel-grip {
-  position: absolute;
-  z-index: 2;
-  width: 19px;
-  height: 19px;
-  background: var(--select-grip);
-  border-radius: 50% 0 50% 50%;
-}
-
-/* 左柄：尖角在右上、贴首行行首，球体往左下 */
-.sel-grip-start {
-  left: -19px;
-  top: 6px;
-}
-
-/* 右柄：尖角在左上、贴末行行尾，球体往右下 */
-.sel-grip-end {
-  left: 148px;
-  bottom: -15px;
-  border-radius: 0 50% 50% 50%;
-}
-
-/* 浮条照 77：白色圆角小卡、图标在上文字在下；落在选区右下的空白里，
-   不压正文、不压来源条和底部操作行，右缘距屏幕 8px。 */
-.select-toolbar {
-  position: absolute;
-  right: 8px;
-  bottom: -36px;
-  z-index: 3;
-  display: flex;
-  gap: 2px;
-  padding: 4px 6px;
-  border-radius: 12px;
-  background: var(--card);
-  box-shadow: var(--select-shadow);
-}
-
-.select-tool {
+/* 抽屉与 42 同族：圆角 24、--card 表面色，只靠向上投影从正文上浮起来。
+   39 只做「看 + 选」，没有底部确认条，所以比 42 再高一点、正文能多露几行（占屏 64%）。 */
+.select-sheet {
   display: flex;
   flex-direction: column;
+  height: 540px;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.1);
+}
+
+/* 抽屉头照 42：标题居中、关闭 ✕ 贴右上，两者同一水平线（居中轴在 31px） */
+.select-head {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  width: 60px;
-  height: 50px;
-  border-radius: 8px;
-  color: var(--text);
+  height: 56px;
+  padding: 6px 48px 0;
 }
 
-.select-tool-icon {
+.select-head .sheet-title {
+  padding: 0;
+  text-align: center;
+}
+
+.select-close {
+  position: absolute;
+  top: 15px;
+  right: 16px;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text-2);
 }
 
-.select-tool-icon svg {
+.select-close svg {
   display: block;
-  width: 22px;
-  height: 22px;
 }
 
-.select-tool-label {
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 16px;
+/* 正文是这条回复的纯文本：没有 Markdown 的粗体/代码/列表层级，
+   吃掉抽屉剩余高度、内容超出就滚（滚动条隐藏，半行被屏幕下缘截住也足够说明还有下文）。
+   左右 24 的内边距给选区手柄留出鼓出来的位置。 */
+.select-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 24px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 23px;
+}
+
+.select-body::-webkit-scrollbar {
+  display: none;
+}
+
+.select-body p {
+  margin: 0 0 12px;
+}
+
+.select-body p:last-child {
+  margin-bottom: 0;
+}
+
+/* 选区照 Compose 文本选择的默认形态：品牌色淡底 + 品牌色水滴手柄。底色不引入新色值，
+   直接由 --brand 调透明度（Compose 默认是 primary 40% 透明；稿子按 77.jpg 的观感取 20%，
+   浅色下接近采样的 #dfe9fc，深色下也正好比 --card 亮一档）。 */
+.select-ink {
+  /* 行内元素的背景只盖到字身框，行高 23 会留出缝隙；上下补 4px 内边距把行距一起盖住，
+     块才连成整片。行内元素的纵向内边距不参与行高计算，不影响排版。 */
+  padding: 4px 0;
+  background: color-mix(in srgb, var(--brand) 20%, transparent);
+}
+
+/* 选区首尾各取两个字：做成不可断开的行内片段，手柄就贴在它上面。
+   行内元素自己做定位包含块，于是手柄钉在选区左上/右下角，不依赖测量出来的像素。 */
+.select-ink.is-start,
+.select-ink.is-end {
+  position: relative;
   white-space: nowrap;
 }
 
-@media (prefers-color-scheme: dark) {
-  /* 暗色按 77 的色相压暗一档，选区略比画布亮、手柄比选区亮 */
-  .phone {
-    --select-fill: #1c2436;
-    --select-grip: #3f68c8;
-  }
+/* 手柄＝Compose 默认文本选择手柄：19px 正方形，三个角圆到边长一半、
+   剩一个直角当尖角；尖角贴选区一侧，球体往外鼓。左右互为镜像。 */
+.select-grip {
+  position: absolute;
+  width: 19px;
+  height: 19px;
+  background: var(--brand);
+  border-radius: 50% 0 50% 50%;
+}
 
-  :root {
-    --select-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
-  }
+/* 起点：尖角在右上、贴选区左上角，球体往左下，鼓进正文的左边距 */
+.select-grip.is-start {
+  left: -18px;
+  top: 2px;
+}
+
+/* 终点：尖角在左上、贴选区右下角，球体往右下 */
+.select-grip.is-end {
+  top: 100%;
+  left: 100%;
+  margin: -5px 0 0 -2px;
+  border-radius: 0 50% 50% 50%;
 }
 
 /* ---------- 聊天主界面：按住麦克风录音（79.jpg 的蓝白渐变、白色提示与波形刻度） ---------- */

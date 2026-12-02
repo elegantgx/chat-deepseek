@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -555,12 +556,8 @@ fun ChatScreen(
 
     // ---------- 39 文本选中 ----------
     if (ui.route is Route.ChatSelect) {
-        SelectTextDialog(
+        SelectTextSheet(
             text = overlayMessage?.let(::menuCopyText),
-            onCopy = { text ->
-                copy(text)
-                onEvent(UiEvent.CopyText)
-            },
             onDismiss = { onEvent(UiEvent.Back) },
         )
     }
@@ -661,42 +658,65 @@ private fun MessageMenuSheet(
 }
 
 /**
- * 39 整条选中。3a-1 的降级：整条正文放进系统 `SelectionContainer`，用系统自带的选区手柄
- * 与复制，浮条只保留「复制整条 / 关闭」。稿子里的自绘水滴手柄与「全选」浮条属于 3a-2；
- * 局部字符级选区本来就不在 v1 范围内（见产品文档 §11）。
+ * 39 文本选中：与稿件一致，从底部升起抽屉（占屏约 64%），标题居中 + 右上 ✕；
+ * 抽屉里是这条回复的**纯文本**，可滚动、可整段选中复制（系统选区手柄 + 系统浮条）。
+ *
+ * 不再给「复制整条」按钮：复制走系统选区浮条，与稿件的交互一致。
+ * 局部字符级选区不在 v1 范围内（见产品文档 §11）。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectTextDialog(
-    text: String?,
-    onCopy: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
+private fun SelectTextSheet(text: String?, onDismiss: () -> Unit) {
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.android_select_text)) },
-        text = {
-            if (text.isNullOrBlank()) {
-                Text(stringResource(R.string.android_message_not_loaded))
-            } else {
-                SelectionContainer {
-                    // 整条消息都可能很长，对话框里允许滚动，不把内容截掉。
-                    Text(
-                        text = text,
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                // 稿件：占屏约 64%（比 42 来源卡高一点，给长回答留滚动空间）。
+                .fillMaxHeight(0.64f),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 8.dp, top = 12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.android_select_text),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.close),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { if (!text.isNullOrBlank()) onCopy(text) },
-                enabled = !text.isNullOrBlank(),
-            ) { Text(stringResource(R.string.android_copy_all)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
-        },
-    )
+            if (text.isNullOrBlank()) {
+                Text(
+                    text = stringResource(R.string.android_message_not_loaded),
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                )
+            } else {
+                SelectionContainer(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = text,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+    }
 }
 
 /**
