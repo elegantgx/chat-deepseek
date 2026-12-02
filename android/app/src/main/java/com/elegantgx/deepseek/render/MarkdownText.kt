@@ -1,17 +1,26 @@
 package com.elegantgx.deepseek.render
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elegantgx.deepseek.render.math.LocalMathFailureReporter
 import com.elegantgx.deepseek.render.math.LocalMathRenderContext
@@ -22,6 +31,9 @@ import com.elegantgx.deepseek.render.math.MathRenderContext
 import com.elegantgx.deepseek.render.math.MathRenderer
 import com.elegantgx.deepseek.render.math.rememberMathInlineVisual
 import com.elegantgx.deepseek.render.mermaid.MermaidBlockView
+import com.elegantgx.deepseek.ui.components.DsText
+import com.elegantgx.deepseek.ui.theme.DsDimens
+import com.elegantgx.deepseek.ui.theme.DsShapes
 import com.elegantgx.deepseek.ui.theme.DsType
 import com.elegantgx.deepseek.ui.theme.dsColors
 import com.halilibo.richtext.ui.BlockQuote
@@ -33,6 +45,7 @@ import com.halilibo.richtext.ui.RichTextScope
 import com.halilibo.richtext.ui.RichTextStyle
 import com.halilibo.richtext.ui.Table
 import com.halilibo.richtext.ui.material3.RichText
+import com.halilibo.richtext.ui.string.InlineContent
 import com.halilibo.richtext.ui.string.RichTextString
 import com.halilibo.richtext.ui.string.Text as RichTextStringText
 import com.halilibo.richtext.ui.string.richTextString
@@ -83,9 +96,8 @@ internal val HeadingStyle: (Int, TextStyle) -> TextStyle = { level, base ->
  * 宽度不属于「每次文本变化都要重新计算」的东西，放在调用方量一次即可。
  *
  * [onCitationClick] 是可选的角标点击回调，参数是 `[citation:N]` 里的 N（1 起的来源编号）。
- * 传 null（默认）时整条链路与以前完全一致：角标只有 10sp 上标数字，不带任何可点注解。
- * 传了才在每个定稿角标上注入一个**透明**的 `LinkAnnotation.Clickable`（styles = null），
- * 视觉不变、点击落到监听器里的回调；流式档位（[MarkdownBlock]）不传，保持原样。
+ * 传了才把定稿角标画成稿子 `.cite` 的灰色圆角徽标（`InlineContent`，整块可点）；传 null
+ * （流式档位 [MarkdownBlock]、或没有来源表的调用方）时仍是纯 10sp 上标数字。
  */
 @Composable
 fun MarkdownText(
@@ -104,8 +116,7 @@ fun MarkdownText(
     if (blocks.isEmpty()) {
         return
     }
-    val citationListener = rememberCitationLinkListener(onCitationClick)
-    RichTextBody(blocks, streaming, modifier, maxWidthPx, onMathFailure, citationListener)
+    RichTextBody(blocks, streaming, modifier, maxWidthPx, onMathFailure, onCitationClick)
 }
 
 /**
@@ -133,8 +144,8 @@ private fun RichTextBody(
     modifier: Modifier,
     maxWidthPx: Int,
     onMathFailure: ((MathFailure, String) -> Unit)?,
-    /** 注入角标可点注解用的监听器；null 表示这批块保持纯文本角标（流式档也传 null）。 */
-    citationListener: LinkInteractionListener?,
+    /** 角标点击回调；null 时角标退回纯上标数字（流式档也传 null）。 */
+    onCitationClick: ((Int) -> Unit)?,
 ) {
     val bodyStyle = DsType.body
     val density = LocalDensity.current
@@ -155,7 +166,7 @@ private fun RichTextBody(
         // HaliLib 的 RichText 取 LocalTextStyle；正文按 bodyLarge 排版，与纯文本阶段的行高一致。
         ProvideTextStyle(bodyStyle) {
             RichText(modifier = modifier, style = richTextStyle) {
-                blocks.forEach { RenderBlock(it, streaming, citationListener) }
+                blocks.forEach { RenderBlock(it, streaming, onCitationClick) }
             }
         }
     }
@@ -165,13 +176,13 @@ private fun RichTextBody(
 private fun RichTextScope.RenderBlock(
     block: MdBlock,
     streaming: Boolean,
-    citationListener: LinkInteractionListener?,
+    onCitationClick: ((Int) -> Unit)?,
 ) {
     when (block) {
-        is MdBlock.Paragraph -> RenderedInlineText(block.inlines, streaming, citationListener)
+        is MdBlock.Paragraph -> RenderedInlineText(block.inlines, streaming, onCitationClick)
         // Markdown 的 h1–h6 对应 HaliLib 的 0–5 级。
         is MdBlock.Heading -> Heading(level = (block.level - 1).coerceAtLeast(0)) {
-            RenderedInlineText(block.inlines, streaming, citationListener)
+            RenderedInlineText(block.inlines, streaming, onCitationClick)
         }
         // 代码块自带背景、语言角标与复制按钮，不复用 HaliLib 的 CodeBlock（它只收纯文本）。
         // mermaid 围栏改走离屏 WebView 出图；语言名判定与 Web 一致（忽略大小写）。
@@ -198,7 +209,7 @@ private fun RichTextScope.RenderBlock(
             MathBlockView(block)
         }
         is MdBlock.BlockQuote -> BlockQuote {
-            block.blocks.forEach { RenderBlock(it, streaming, citationListener) }
+            block.blocks.forEach { RenderBlock(it, streaming, onCitationClick) }
         }
         is MdBlock.ListBlock -> FormattedList(
             listType = if (block.ordered) ListType.Ordered else ListType.Unordered,
@@ -210,9 +221,9 @@ private fun RichTextScope.RenderBlock(
             // 就会分成两行（2026-12-01 真机反馈）。
             val marker = item.task?.let { checked -> if (checked) "☑  " else "□  " }
             val blocks = if (marker == null) item.blocks else item.withTaskMarker(marker)
-            blocks.forEach { RenderBlock(it, streaming, citationListener) }
+            blocks.forEach { RenderBlock(it, streaming, onCitationClick) }
         }
-        is MdBlock.Table -> RenderTable(block, streaming, citationListener)
+        is MdBlock.Table -> RenderTable(block, streaming, onCitationClick)
         MdBlock.ThematicBreak -> HorizontalRule()
         is MdBlock.Literal -> RichTextStringText(richTextString { append(block.text) })
     }
@@ -241,16 +252,16 @@ internal fun MdBlock.ListItem.withTaskMarker(marker: String): List<MdBlock> {
 private fun RichTextScope.RenderedInlineText(
     inlines: List<MdInline>,
     streaming: Boolean,
-    citationListener: LinkInteractionListener?,
+    onCitationClick: ((Int) -> Unit)?,
 ) {
-    RichTextStringText(inlines.toRichTextString(streaming, citationListener))
+    RichTextStringText(inlines.toRichTextString(streaming, onCitationClick))
 }
 
 @Composable
 private fun RichTextScope.RenderTable(
     table: MdBlock.Table,
     streaming: Boolean,
-    citationListener: LinkInteractionListener?,
+    onCitationClick: ((Int) -> Unit)?,
 ) {
     Table(
         headerRow = if (table.header.isEmpty()) {
@@ -258,7 +269,7 @@ private fun RichTextScope.RenderTable(
         } else {
             {
                 table.header.forEach { inlines ->
-                    cell { RenderedInlineText(inlines, streaming, citationListener) }
+                    cell { RenderedInlineText(inlines, streaming, onCitationClick) }
                 }
             }
         },
@@ -266,7 +277,7 @@ private fun RichTextScope.RenderTable(
             table.rows.forEach { cells ->
                 row {
                     cells.forEach { inlines ->
-                        cell { RenderedInlineText(inlines, streaming, citationListener) }
+                        cell { RenderedInlineText(inlines, streaming, onCitationClick) }
                     }
                 }
             }
@@ -285,7 +296,7 @@ private fun RichTextScope.RenderTable(
 @Composable
 private fun List<MdInline>.toRichTextString(
     streaming: Boolean,
-    citationListener: LinkInteractionListener?,
+    onCitationClick: ((Int) -> Unit)?,
 ): RichTextString {
     val mathVisuals = LinkedHashMap<MdInline.Math, MathInlineVisual>()
     // 流式中不渲染公式位图：半截 tex 每个 tick 都会产生新缓存键，而且排版结果马上作废。
@@ -297,8 +308,18 @@ private fun List<MdInline>.toRichTextString(
             }
         }
     }
+    // 引用角标和公式一样要在组合期先备好 InlineContent，再交给非 Composable 的 builder。
+    // 同一个编号在一段正文里可能出现多次，按编号去重，只建一份徽标。
+    val citationBadges = LinkedHashMap<Int, InlineContent>()
+    if (!streaming && onCitationClick != null) {
+        for (number in citationNumbersInOrder()) {
+            if (!citationBadges.containsKey(number)) {
+                citationBadges[number] = rememberCitationInlineContent(number, onCitationClick)
+            }
+        }
+    }
     return richTextString {
-        appendInlines(this@toRichTextString, mathVisuals, streaming, citationListener)
+        appendInlines(this@toRichTextString, mathVisuals, citationBadges, streaming)
     }
 }
 
@@ -321,30 +342,33 @@ private fun List<MdInline>.mathNodesInOrder(): List<MdInline.Math> = buildList {
 private fun RichTextString.Builder.appendInlines(
     inlines: List<MdInline>,
     mathVisuals: Map<MdInline.Math, MathInlineVisual>,
+    citationBadges: Map<Int, InlineContent>,
     streaming: Boolean,
-    citationListener: LinkInteractionListener?,
 ) {
     inlines.forEach { inline ->
         when (inline) {
             is MdInline.Text -> append(inline.text)
             is MdInline.Bold -> withFormat(RichTextString.Format.Bold) {
-                appendInlines(inline.children, mathVisuals, streaming, citationListener)
+                appendInlines(inline.children, mathVisuals, citationBadges, streaming)
             }
             is MdInline.Italic -> withFormat(RichTextString.Format.Italic) {
-                appendInlines(inline.children, mathVisuals, streaming, citationListener)
+                appendInlines(inline.children, mathVisuals, citationBadges, streaming)
             }
             is MdInline.CodeSpan -> withFormat(RichTextString.Format.Code) { append(inline.text) }
             // 链接交给 Compose 的 LinkAnnotation；Compose 默认用系统浏览器/mailto 打开。
             is MdInline.Link -> withFormat(RichTextString.Format.Link(inline.url)) {
-                appendInlines(inline.children, mathVisuals, streaming, citationListener)
+                appendInlines(inline.children, mathVisuals, citationBadges, streaming)
             }
-            // A′：角标默认仍是 10sp 上标数字；只有调用方给了点击回调时才额外注入注解。
-            is MdInline.Citation -> if (citationListener == null) {
-                withFormat(RichTextString.Format.Superscript) {
-                    append(inline.number.toString())
+            // 引用角标：定稿且给了点击回调时画稿子的灰色圆角徽标（整块可点）；否则退回纯上标数字。
+            is MdInline.Citation -> {
+                val badge = citationBadges[inline.number]
+                if (badge == null) {
+                    withFormat(RichTextString.Format.Superscript) {
+                        append(inline.number.toString())
+                    }
+                } else {
+                    appendInlineContent(inline.number.toString(), badge)
                 }
-            } else {
-                append(citationBadge(inline.number, citationListener))
             }
             is MdInline.Math -> if (streaming) {
                 // 流式中只显示源码（含定界符），定稿后换成位图。
@@ -365,84 +389,92 @@ private fun RichTextString.Builder.appendInlines(
 }
 
 /**
- * 角标点击监听器：**整篇正文只建一次**，回调用 `State` 取最新的那份。
+ * 深度优先收集所有引用角标编号（含粗体/斜体/链接里嵌套的），按出现顺序、允许重复。
+ * 组合期先用它把要画的徽标备好，非 Composable 的 builder 只按编号查表。
+ */
+internal fun List<MdInline>.citationNumbersInOrder(): List<Int> = buildList {
+    fun visit(nodes: List<MdInline>) {
+        for (node in nodes) {
+            when (node) {
+                is MdInline.Citation -> add(node.number)
+                is MdInline.Bold -> visit(node.children)
+                is MdInline.Italic -> visit(node.children)
+                is MdInline.Link -> visit(node.children)
+                else -> Unit
+            }
+        }
+    }
+    visit(this@citationNumbersInOrder)
+}
+
+/**
+ * 正文引用角标：稿子 `.cite` 的灰色圆角徽标（15dp 高、4 圆角、fill3 底、10sp 等宽数字）。
  *
- * 稳定性是性能前提：`LinkAnnotation.Clickable.equals` 会比较 tag/styles/listener，监听器若每次
- * 重组都新建，新旧注解就不相等；HaliLib 的 `Text` 会认为整段 `AnnotatedString` 变了，
- * 于是整篇正文重新排版（流式定稿后仍有公式/图片高度变化触发的重组）。`remember` 住监听器、
- * 只让 `rememberUpdatedState` 里的回调随组合更新，注解的相等性就只由 tag（与来源编号绑定）决定。
+ * 为什么用 `InlineContent` 而不是 `SpanStyle`：SpanStyle 的 background 只能画矩形，
+ * 圆角、内边距、整块命中区都做不到。行内内容是一块真正的 Composable，可以自己裁圆角、
+ * 自己接点击（命中区从原来的「10sp 数字」扩到整块徽标，更好点）。
  *
- * 回调为 null 时返回 null，[MdInline.Citation] 走原来的「纯 10sp 上标数字」分支，行为与接
- * A′ 之前完全一致。
+ * 抬到基线上方用「`AboveBaseline` + 占位盒比徽标高 [DsDimens.citeBadgeRaise]」实现：
+ * 占位盒底边贴基线、徽标画在盒子顶部，于是徽标底边正好在基线之上 5dp（稿子的
+ * `vertical-align: 5px`）。文字宽度先量一次再算徽标宽度，两位数/三位数不会被裁。
  */
 @Composable
-private fun rememberCitationLinkListener(
-    onCitationClick: ((Int) -> Unit)?,
-): LinkInteractionListener? {
-    val latest = rememberUpdatedState(onCitationClick)
-    return remember(onCitationClick == null) {
-        if (onCitationClick == null) {
-            null
-        } else {
-            object : LinkInteractionListener {
-                // 只有 Clickable 注解会调到这里；角标的 N 存在 tag 里。
-                override fun onClick(link: LinkAnnotation) {
-                    val tag = (link as? LinkAnnotation.Clickable)?.tag ?: return
-                    citationIndexFromTag(tag)?.let { index -> latest.value?.invoke(index) }
-                }
+private fun rememberCitationInlineContent(
+    number: Int,
+    onCitationClick: (Int) -> Unit,
+): InlineContent {
+    val text = number.toString()
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val textLayout = remember(measurer, text) {
+        measurer.measure(AnnotatedString(text), style = DsType.cite)
+    }
+    val minWidthPx = with(density) { DsDimens.citeBadgeMinWidth.roundToPx() }
+    val padPx = with(density) { DsDimens.citeBadgePadH.roundToPx() }
+    val marginPx = with(density) { DsDimens.citeBadgeMargin.roundToPx() }
+    val badgeHeightTokenPx = with(density) { DsDimens.citeBadgeHeight.roundToPx() }
+    val raisePx = with(density) { DsDimens.citeBadgeRaise.roundToPx() }
+    val textPadPx = with(density) { 3.dp.roundToPx() }
+    val badgeWidthPx = citationBadgeWidthPx(textLayout.size.width, minWidthPx, padPx)
+    // 默认字号下就是 15dp；把字号偏好开得很大时让高度跟着文字长，避免数字被裁。
+    val badgeHeightPx = maxOf(badgeHeightTokenPx, textLayout.size.height + textPadPx)
+    // 占位盒比徽标宽出左右各 2dp（稿子 .cite 的 margin），徽标在盒子里居中。
+    val boxWidthPx = badgeWidthPx + marginPx * 2
+    val boxHeightPx = badgeHeightPx + raisePx
+    return InlineContent(
+        initialSize = { IntSize(boxWidthPx, boxHeightPx) },
+        placeholderVerticalAlign = PlaceholderVerticalAlign.AboveBaseline,
+    ) {
+        val boxWidth = with(this) { boxWidthPx.toDp() }
+        val boxHeight = with(this) { boxHeightPx.toDp() }
+        val badgeWidth = with(this) { badgeWidthPx.toDp() }
+        val badgeHeight = with(this) { badgeHeightPx.toDp() }
+        Box(
+            modifier = Modifier.size(boxWidth, boxHeight),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(badgeWidth, badgeHeight)
+                    .clip(DsShapes.cite)
+                    .background(dsColors.fill3)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onCitationClick(number) },
+                contentAlignment = Alignment.Center,
+            ) {
+                DsText(
+                    text = text,
+                    style = DsType.cite,
+                    color = dsColors.text3,
+                    maxLines = 1,
+                )
             }
         }
     }
 }
 
-/**
- * A′ 的角标注入：10sp 上标数字 + 一层**透明**的可点注解。
- *
- * 做法是先把角标包成一个迷你 `RichTextString`（外观仍由 `withFormat(Superscript)` 决定：
- * 10sp 上标数字，与 A′ 之前完全相同），再用 `withAnnotatedString` 在这段数字上 `addLink`，
- * 最后 `append` 回当前 builder。链路成立的原因是：
- * - HaliLib `Builder.append(RichTextString)` 直接调 Compose `AnnotatedString.Builder.append`，
- *   后者会复制 span/paragraph/annotations（含 `LinkAnnotation`，见 Compose `addLink` 把注解
- *   放进 `annotations` 列表）；`formatObjects` 也由 `append` 合并；
- * - HaliLib `RichTextString.toAnnotatedString` 开头同样先 append 原串再上样式，注解一路带到
- *   交给 Compose `Text` 的最终 `AnnotatedString`。
- *
- * **不用 `Format.Link`**：它按链接渲染（链接色/下划线），会改掉角标的视觉；
- * `styles = null` 的 [LinkAnnotation.Clickable] 不带任何样式，命中区就是这 10sp 数字本身。
- */
-internal fun citationBadge(
-    number: Int,
-    listener: LinkInteractionListener,
-): RichTextString = richTextString {
-    withFormat(RichTextString.Format.Superscript) { append(number.toString()) }
-    withAnnotatedString {
-        // 命中区就是这段 10sp 数字本身：不扩范围、不加 padding。
-        addLink(
-            LinkAnnotation.Clickable(
-                tag = citationTag(number),
-                styles = null,
-                linkInteractionListener = listener,
-            ),
-            0,
-            length,
-        )
-    }
-}
-
-/** 角标可点注解的 tag 前缀；tag 只用于点击时还原 N，不参与视觉。 */
-internal const val CITATION_TAG_PREFIX = "citation:"
-
-/** `[citation:N]` 角标可点注解的 tag。N 是 1 起的来源编号，与 [MdInline.Citation.number] 同源。 */
-internal fun citationTag(index: Int): String = "$CITATION_TAG_PREFIX$index"
-
-/**
- * 从注解 tag 还原来源编号；不是本渲染器造的 tag 时返回 null（以后正文里别的链接不会误触发）。
- * 只认规范形状 `citation:<十进制正整数>`：前导零、负数、带后缀的一律不认。
- */
-internal fun citationIndexFromTag(tag: String): Int? {
-    if (!tag.startsWith(CITATION_TAG_PREFIX)) return null
-    val digits = tag.substring(CITATION_TAG_PREFIX.length)
-    if (digits.isEmpty() || digits.any { it !in '0'..'9' }) return null
-    val index = digits.toIntOrNull() ?: return null
-    return index.takeIf { it > 0 && it.toString() == digits }
-}
+/** 徽标宽度：数字自身宽度 + 左右内边距，且不小于稿子的 min-width（15dp）。纯函数，有单测。 */
+internal fun citationBadgeWidthPx(textWidthPx: Int, minWidthPx: Int, padPx: Int): Int =
+    maxOf(minWidthPx, textWidthPx + padPx * 2)

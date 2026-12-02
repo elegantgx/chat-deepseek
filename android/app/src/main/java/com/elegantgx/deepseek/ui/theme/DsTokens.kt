@@ -212,6 +212,8 @@ object DsShapes {
     val button = RoundedCornerShape(12.dp)
     val pill = RoundedCornerShape(999.dp)
     val composer = RoundedCornerShape(24.dp)
+    /** 正文引用角标：稿子 `.cite` 的 15dp 小徽标，圆角 4。 */
+    val cite = RoundedCornerShape(4.dp)
     val attachImage = RoundedCornerShape(10.dp)
     val attachFile = RoundedCornerShape(18.dp)
     val attachSent = RoundedCornerShape(14.dp)
@@ -239,6 +241,13 @@ object DsDimens {
 
     val sourceBar = 30.dp
     val sourceDot = 16.dp
+
+    // 正文引用角标（稿子 .cite）：15 高、最小 15 宽、左右 3 内边距、抬到基线之上 5。
+    val citeBadgeHeight = 15.dp
+    val citeBadgeMinWidth = 15.dp
+    val citeBadgePadH = 3.dp
+    val citeBadgeMargin = 2.dp
+    val citeBadgeRaise = 5.dp
 
     val actionButton = 28.dp
     val actionIcon = 16.dp

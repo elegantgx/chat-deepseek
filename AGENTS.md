@@ -164,7 +164,8 @@ go test ./... && go vet ./...
   43 是只放行 http(s) 的 WebView 整页（关闭/标题/外部浏览器，离屏 destroy；
   **已知限制**：网络安全策略只对回环放行明文，非本机 http 来源只能走外部浏览器）。
   37 正文下的「N 个网页」只在定稿后出现，是 42 的入口；**引用角标 2026-12-02 起可点（A′）**：
-  定稿角标注入透明 `LinkAnnotation.Clickable`（styles=null，10sp 上标外观不变），点击打开 42，
+  定稿角标按稿子 `.cite` 画成浅灰圆角徽标（`InlineContent`，10sp 等宽数字、抬到基线上方、整块可点；
+  不再用透明 `LinkAnnotation` + 纯上标数字），点击打开 42，
   **只显示被点的那一条来源**（`Route.SourceCard.sourceIndex`，「N 个网页」入口才是总览）；
   HaliLib 文本是 Compose `BasicText`（不是画布），不需要 fork。42 不新增高亮/自动滚动。
   思考折叠区展开后按块顺序显示「思考 → 搜索 → 思考」，工具调用各占一行中文

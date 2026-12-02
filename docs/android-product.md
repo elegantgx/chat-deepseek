@@ -416,8 +416,9 @@ CookieJar 的同名覆盖/过期/不串味、用 MockWebServer 断言「登录 �
 - **开源许可**：纯文本页，按「本项目 / 宽松许可 / copyleft 许可」分组；JLaTeXMath
   （GPL-2.0 + 链接例外）与 Mermaid（含 dagre/d3）、Prism4j、HaliLib、commonmark、OkHttp、
   Kotlin/Compose/Hilt 等逐条列出，版本以 `libs.versions.toml` 为准并由 JVM 单测兜住。
-- **引用角标可点（2026-12-02 接上，2026-12-02 真机验收通过）**：A′——保留 HaliLib，只在定稿角标上注入
-  `LinkAnnotation.Clickable`（`styles = null`，10sp 上标外观不变）；**点角标打开 42 时只显示
+- **引用角标可点（2026-12-02 接上，2026-12-02 真机验收通过）**：A′——保留 HaliLib，定稿角标按稿子
+  `.cite` 画成浅灰圆角徽标（`InlineContent`，15dp 高、10sp 等宽数字、抬到基线之上 5dp，整块可点），
+  不再是纯 10sp 上标数字；**点角标打开 42 时只显示
   被点的那一条来源**（编号 `[citation:N]` 就是来源表的 index，载荷放路由 `Route.SourceCard.sourceIndex`），
   卡片结构/顺序/样式与总览完全一致，只是列表里只剩一条；正文下方「N 个网页」入口仍是完整
   `sources` 总览（含 deep_search 读过的网页），计数同步；**相邻文本块按 Web 的 `joinTextBlocks`
@@ -485,9 +486,12 @@ Markdown 排版这一层已真机走通（链接/`mailto:`、引用角标、定�
   之后不再跟随内容；用户一触摸就停，本轮不再恢复，下一轮发送/继续时重置。
   气泡本来不在视口里时先瞬移到底部，再判断是否继续滚。
   右下角（输入框右上方）新增下箭头「回到底部」，只在不在底部且不在揭示时出现，点击只跳一次。
+  **用户手动滚动松手后就停在原处**：底部附近（48dp 内）上滑也不会被瞬间吸回底部——
+  以前「松手即贴底」会和手指抢位置，观感是列表对抗、一松手就回弹；跟随状态只在之后
+  内容变化（新消息/切分支）时才贴底。
   思考区正文用更小更浅的字，思考中限高 5 行并在窗口内自动跟到最新；思考结束默认收起，
   用户手动展开时看全文。
-- 引用角标可点（A′）：定稿角标注入透明 `LinkAnnotation.Clickable`；点角标打开 42 且只显示
+- 引用角标可点（A′）：定稿角标是稿子 `.cite` 的浅灰圆角徽标（整块可点）；点角标打开 42 且只显示
   该条来源，「N 个网页」入口用完整 `sources` 总览、计数同步；不加高亮/自动滚动。
 - i18n：生成式 `strings_web.xml` + 手写 `strings_android.xml`、`LocaleStore` + recreate、
   `UiText` 数据层文案；UI/render/许可/归档描述已迁。

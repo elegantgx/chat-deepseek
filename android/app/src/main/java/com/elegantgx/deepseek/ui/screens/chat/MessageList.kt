@@ -193,9 +193,12 @@ internal fun ChatMessageList(
                 (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
         }.collect { (scrolling, _) ->
             when {
-                // 手势结束（含惯性）：按距底距离决定是否恢复跟随，恢复了才贴一次底。
+                // 手势结束（含惯性）：只按距底距离重新武装跟随，**这里绝不程序化贴底**。
+                // 以前这里会 pinToBottom()：底部往上翻不到阈值（48dp）就松手时，列表被瞬间
+                // 拉回底部，观感就是「跟手指对抗、一松手就回弹」，所以拿掉了。
+                // 需要贴底的是离散动作（换消息/点下箭头/发送揭示），它们各自有入口。
                 !scrolling && policy.userScrolling ->
-                    if (policy.onUserScrollEnd(listState.bottomDistancePx(anchorGapPx))) pinToBottom()
+                    policy.onUserScrollEnd(listState.bottomDistancePx(anchorGapPx))
                 scrolling && !policy.userScrolling -> {
                     policy.onUserScrollStart()
                     policy.onUserScrollPosition(listState.bottomDistancePx(anchorGapPx))

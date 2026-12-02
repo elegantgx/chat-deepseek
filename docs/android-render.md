@@ -297,7 +297,7 @@ Android 渲染器必须复刻 Web 端的既有行为，包括它的「怪癖」�
 | `codeIndented` | 关闭（有前导空格的列表会被它吃掉） |
 | 删除线 `~~x~~` | 不渲染删除线，保留 `~` 定界符原样 |
 | 脚注、引用式链接/图片、链接定义 | 显示原始 markdown 文本 |
-| `[citation:N]` | 解析为角标；来源不存在则整段删除。编号与 Web 的 `SourceRegistry` 一致（同 URL 只占一号、按搜索结果出现顺序）。**2026-12-02 起可点（A′）**：HaliLib 的文本是 Compose `BasicText`（不是画布），在角标上注入 `LinkAnnotation.Clickable`（`styles = null`，保持 10sp 上标外观），点击打开 42 且**只显示被点的那一条来源**（编号即来源表 index，`Route.SourceCard.sourceIndex`）；「N 个网页」入口才是完整 `sources` 总览（含 deep_search 读过的网页），条目不设选中态、不自动滚动/高亮。`Format.Link` 会套链接色，不用。**2026-12-02 文本块合并**：服务端在带引用的块后另起文本块，句号可能落在后一块；Android 以前逐块渲染，句号就成了独立段落。现在照 Web 的 `joinTextBlocks`/`pendingText` 把相邻文本块先合并成 `RenderedTextGroup` 再排版，思考/工具调用/模板块切断分组。 |
+| `[citation:N]` | 解析为角标；来源不存在则整段删除。编号与 Web 的 `SourceRegistry` 一致（同 URL 只占一号、按搜索结果出现顺序）。**2026-12-02 起可点（A′）**：HaliLib 的文本是 Compose `BasicText`（不是画布），角标用 `InlineContent` 画成稿子 `.cite` 的浅灰圆角徽标（15dp 高、4 圆角、10sp 等宽数字、抬到基线上方 5dp，整块可点；SpanStyle 的 background 只能是矩形，做不出圆角），点击打开 42 且**只显示被点的那一条来源**（编号即来源表 index，`Route.SourceCard.sourceIndex`）；「N 个网页」入口才是完整 `sources` 总览（含 deep_search 读过的网页），条目不设选中态、不自动滚动/高亮。`Format.Link` 会套链接色，不用。**2026-12-02 文本块合并**：服务端在带引用的块后另起文本块，句号可能落在后一块；Android 以前逐块渲染，句号就成了独立段落。现在照 Web 的 `joinTextBlocks`/`pendingText` 把相邻文本块先合并成 `RenderedTextGroup` 再排版，思考/工具调用/模板块切断分组。 |
 | 来源表元数据 | `CitationSource` 除编号/地址/标题外还带站点名（缺省用去掉 `www.` 的域名）、发布日期、摘要、站点图标；先到的引用占位、后到的搜索元数据补全（不覆盖已有值）。`searchResults` 只收搜索结果（不含 deep_search 读过的网页），扫码顺序与编号一致 |
 | 来源条与 42 来源卡 | 回复定稿后、正文下、操作行上出现「N 个网页」（流式中不出现：来源还在长，数字每拍都变）；42 是底部抽屉，逐条显示 序号 / 站点 / 日期 / 标题 / 摘要，条目不设选中态，点一条开 43。视觉（3 个圆标、角标、抽屉外形）留 3a-2 |
 | 思考区的搜索步骤 | 折叠区展开后按块顺序显示「思考 → 搜索 → 思考」：相邻思考块合并成一段，工具调用各占一行纯文字（`搜索：q（N 个网页）` / `打开：标题` / `阅读：标题` / `页内查找：pattern`），标题/耗时仍按全部思考块合计。图标、连线、限行窗口留 3a-2（这些中间态还没有稿） |

@@ -56,9 +56,11 @@ internal class FollowPolicy(private val restoreThresholdPx: Int) {
     }
 
     /**
-     * 用户手势结束（含惯性停止）。返回 true 表示此刻在跟随状态、可以贴一次底。
+     * 用户手势结束（含惯性停止）。返回值只表示此刻是否处在跟随状态。
      *
-     * 贴底发生在松手之后，不和手势抢；如果松手时离底部还远，[following] 保持 false，
+     * **调用方不要拿它去立刻程序化贴底**：在底部附近上滑一点点、松手就被拉回底部，
+     * 真机观感是「列表跟手指对抗、一松手就回弹」。跟随只影响之后内容变化时的贴底，
+     * 位置停在用户松手的地方；如果松手时离底部还远，[following] 保持 false，
      * 这是「用户上翻后新的跳转不抢位置」的核心保证。
      */
     fun onUserScrollEnd(distanceToBottomPx: Int): Boolean {
