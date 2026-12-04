@@ -186,7 +186,7 @@ class LicenseContentTest {
     fun `每个条目的许可全文都在 assets 里且是那个许可证`() {
         // asset → 该许可原文里必须出现的一小段：防止把 MIT 的文本挂到 Apache 条目上。
         val markers = mapOf(
-            "licenses/chat-deepseek-mit.txt" to listOf("MIT License", "Copyright (c) 2026 DeepSeek"),
+            "licenses/chat-deepseek-mit.txt" to listOf("MIT License", "Copyright (c) 2026 chat-deepseek"),
             "licenses/mermaid-mit.txt" to listOf("MIT License", "Knut Sveidqvist"),
             "licenses/apache-2.0.txt" to listOf("Apache License", "Version 2.0"),
             "licenses/commonmark-bsd-2-clause.txt" to listOf("Redistributions", "Atlassian"),
