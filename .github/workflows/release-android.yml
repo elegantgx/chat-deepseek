@@ -124,7 +124,7 @@ jobs:
           echo "$badging" | grep -q "package: name='com.elegantgx.deepseek'"
           echo "$badging" | grep -Fq "versionCode='${VERSION_CODE}'"
           echo "$badging" | grep -Fq "versionName='${VERSION}'"
-          echo "$badging" | grep -q "application-label:'Chat Deepseek'"
+          echo "$badging" | grep -Fq "application-label:'Chat DeepSeek'"
           echo "$badging" | grep -q "minSdkVersion:'26'"
           echo "$badging" | grep -q "targetSdkVersion:'35'"
           echo "$badging" | grep -q "native-code: 'arm64-v8a'"
