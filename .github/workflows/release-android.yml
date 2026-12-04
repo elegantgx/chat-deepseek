@@ -35,12 +35,26 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          set -euo pipefail
+          # ubuntu-latest 自带 Android SDK；不再用 android-actions/setup-android@v3，
+          # 它内部还会去装已下架的 tools 包（Failed to find package 'tools'）。
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          test -d "$sdk"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          sm=$(command -v sdkmanager || true)
+          if [[ -z "$sm" ]]; then
+            sm=$(find "$sdk/cmdline-tools" -path '*/bin/sdkmanager' -type f 2>/dev/null | sort -V | tail -n 1)
+          fi
+          test -x "$sm"
+          echo "SDKMANAGER=$sm" >> "$GITHUB_ENV"
+          echo "$(dirname "$sm")" >> "$GITHUB_PATH"
       - name: Install Android SDK and NDK
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
