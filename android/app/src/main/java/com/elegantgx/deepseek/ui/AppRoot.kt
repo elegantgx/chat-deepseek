@@ -4,13 +4,16 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elegantgx.deepseek.data.admin.LocalAdmin
 import com.elegantgx.deepseek.data.connection.ConnectionController
 import com.elegantgx.deepseek.data.connection.Route
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
+import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.ui.screens.AccountCreateScreen
 import com.elegantgx.deepseek.ui.screens.AccountManageScreen
 import com.elegantgx.deepseek.ui.screens.AccountPasswordScreen
@@ -64,6 +67,13 @@ import com.elegantgx.deepseek.ui.screens.chat.ChatScreen
 fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: LocalAdmin) {
     val ui by controller.state.collectAsStateWithLifecycle()
     val info by runtime.info.collectAsStateWithLifecycle()
+    // 「断开」会把 info 清空；19/45 的账户行用断开前最后一份已连接身份补（只认同一台）。
+    var lastKnownInfo by remember { mutableStateOf<ConnectionInfo?>(null) }
+    LaunchedEffect(info) {
+        if (info.target != null && info.username.isNotBlank()) {
+            lastKnownInfo = info
+        }
+    }
     val chat by runtime.chatState.collectAsStateWithLifecycle()
     val send: (UiEvent) -> Unit = remember(controller) {
         { event: UiEvent ->
@@ -83,18 +93,18 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
     when (val route = ui.route) {
         // ---------- 01 / 02 ----------
         Route.Launch -> LaunchScreen(ui, send)
-        is Route.Picker -> PickerScreen(ui, info, send)
+        is Route.Picker -> PickerScreen(ui, send)
 
         // ---------- 03 / 04 / 05 / 06 / 08 ----------
-        Route.ServerUninit -> ServerUninitScreen(ui, send)
-        Route.ServerPreparing -> ServerPreparingScreen(ui, send)
-        Route.ServerFailed -> ServerFailedScreen(ui, send)
+        Route.ServerUninit -> ServerUninitScreen(ui, admin, send)
+        Route.ServerPreparing -> ServerPreparingScreen(ui, admin, send)
+        Route.ServerFailed -> ServerFailedScreen(ui, admin, send)
         Route.AccountCreate -> AccountCreateScreen(ui, send)
-        Route.ServerReady -> ServerReadyScreen(ui, send)
+        Route.ServerReady -> ServerReadyScreen(ui, admin, send)
 
         // ---------- 09 / 10 ----------
-        Route.ServerStopped -> ServerStoppedScreen(ui, info, send)
-        Route.ServerLocal -> ServerLocalScreen(ui, info, send)
+        Route.ServerStopped -> ServerStoppedScreen(ui, admin, send)
+        Route.ServerLocal -> ServerLocalScreen(ui, admin, send)
 
         // ---------- 14 / 44 / 16 / 46 / 18 / 19 / 45 ----------
         Route.Healthz -> HealthzScreen(ui, send)
@@ -102,8 +112,8 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
         is Route.RemoteLogin -> RemoteLoginScreen(ui, send)
         Route.LocalLogin -> LocalLoginScreen(ui, send)
         is Route.RemoteDetail -> RemoteDetailScreen(ui, info, send)
-        is Route.RemoteOffline -> RemoteOfflineScreen(ui, send)
-        is Route.RemoteFailed -> RemoteFailedScreen(ui, send)
+        is Route.RemoteOffline -> RemoteOfflineScreen(ui, lastKnownInfo, send)
+        is Route.RemoteFailed -> RemoteFailedScreen(ui, lastKnownInfo, send)
 
         // ---------- 11 / 12 / 13 / 37–42 ----------
         // 11 与 37 是同一屏的两种数据状态（空态 / 有消息），所以共用一个 Composable，
@@ -135,14 +145,18 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
         Route.ServerHost -> ServerHostScreen(ui, admin, send)
 
         // ---------- 47 ----------
-        is Route.LogoutConfirm -> LogoutDialog(ui, send)
+        // 稿子 47 是「设置页上盖一层确认弹窗」：47 不换页，13 还在下面、被遮罩压暗。
+        // 只画弹窗会把背景留空（以前就是这样：弹窗浮在一片空底上）。
+        is Route.LogoutConfirm -> SettingsScreen(ui = ui, info = info, onEvent = send) {
+            LogoutDialog(ui, send)
+        }
 
         // ---------- 27–36：设置子树（数据面 /api/v1） ----------
-        is Route.AccountManage -> AccountManageScreen(ui, info, send)
+        is Route.AccountManage -> AccountManageScreen(ui, info, runtime, send)
         is Route.AccountUsername -> AccountUsernameScreen(ui, info, runtime, send)
         is Route.AccountPassword -> AccountPasswordScreen(ui, runtime, send)
         is Route.DataManage -> DataManageScreen(ui, info, runtime, send)
-        is Route.DataApiKey -> DataApiKeyScreen(ui, info, runtime, send)
+        is Route.DataApiKey -> DataApiKeyScreen(ui, runtime, send)
         is Route.DataDeleteConfirm -> DataDeleteConfirmScreen(ui, info, runtime, send)
         is Route.DataImportConfirm -> DataImportConfirmScreen(ui, info, runtime, send)
         is Route.FontSize -> FontSizeScreen(ui, info, runtime, send)

@@ -98,9 +98,14 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
             state.rooted(Route.ServerStopped).copy(
             error = UiText.res(R.string.android_serve_failed_storage),
         )
-        UiEvent.BootedIpcFailed -> state.rooted(Route.ServerFailed)
+        // 05 的红色原因行是稿子的一部分；ipc 只报失败、不报阶段，给一句能行动的话。
+        UiEvent.BootedIpcFailed -> state.rooted(Route.ServerFailed).copy(
+            error = UiText.res(R.string.android_local_init_failed),
+        )
         is UiEvent.BootedNetworkFailed -> when (val server = event.server) {
-            Server.Local -> state.rooted(Route.ServerFailed)
+            Server.Local -> state.rooted(Route.ServerFailed).copy(
+                error = UiText.res(R.string.android_local_init_failed),
+            )
             is Server.Remote -> state.rooted(Route.RemoteFailed(server.origin))
         }
         UiEvent.OpenPicker -> state.push(Route.Picker(current = state.server)).copy(firstUse = true)
@@ -141,7 +146,9 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
             // 服务在跑但没有可用会话：46 上那句「已连接」这时候才是真的。
             else -> state.push(Route.LocalLogin).copy(firstUse = false, localRunning = true)
         }
-        UiEvent.IpcFailed -> state.swap(Route.ServerFailed)
+        UiEvent.IpcFailed -> state.swap(Route.ServerFailed).copy(
+            error = UiText.res(R.string.android_local_init_failed),
+        )
         UiEvent.Back -> state.back()
         else -> state
     }
@@ -149,7 +156,9 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     Route.ServerUninit -> when (event) {
         UiEvent.InitLocal -> state.swap(Route.ServerPreparing).copy(busy = Busy.Initializing)
         UiEvent.OpenPicker -> state.push(Route.Picker(current = Server.Local)).copy(firstUse = false)
-        UiEvent.IpcFailed -> state.swap(Route.ServerFailed)
+        UiEvent.IpcFailed -> state.swap(Route.ServerFailed).copy(
+            error = UiText.res(R.string.android_local_init_failed),
+        )
         UiEvent.Back -> state.back()
         else -> state
     }
@@ -157,9 +166,15 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     Route.ServerPreparing -> when (event) {
         // 前两步（建目录、建库）跑完，第三步「创建本机账户」就是 06 那张表。
         UiEvent.InitFinished -> state.swap(Route.AccountCreate)
-        UiEvent.InitFailed -> state.swap(Route.ServerFailed)
-        // 04 有返回箭头。初始化已经在跑，回来时它自己会落屏；这里只是让用户能退出等待。
-        UiEvent.Back -> state.back()
+        // 05 的红色原因行（稿子 `.loop-note.is-danger`）：ipc 只回「初始化失败」，不报阶段，
+        // 所以给一句能行动的话（检查存储空间），具体失败阶段见 05 的已知偏差。
+        UiEvent.InitFailed -> state.swap(Route.ServerFailed).copy(
+            error = UiText.res(R.string.android_local_init_failed),
+        )
+        // 04 的返回要等初始化落定：初始化现在有最短展示时长（几秒动画），期间按返回会
+        // 排在初始化之后——那时已经落 06，再退一层就回到「未初始化」的 03，和事实矛盾。
+        // 所以初始化进行中不响应返回，等它自己转场；空闲态仍可正常退。
+        UiEvent.Back -> if (state.busy == Busy.Initializing) state else state.back()
         else -> state
     }
 
@@ -352,13 +367,19 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     }
 
     is Route.RemoteOffline -> when (event) {
-        // 19 上「连接」要知道连哪儿。地址是这一屏的构造参数，没有「丢了」这种情况，
-        // 所以那个「挂上 Connecting 却没有任何命令」的死循环在这里不可能发生。
+        // 19 上「连接」要知道连哪儿。地址是这一屏的构造参数，没有「丢了」这种情况。
         UiEvent.Connect -> state.copy(busy = Busy.Connecting, error = null)
-        is UiEvent.ProbeOk -> state.swap(Route.RemoteDetail(event.origin)).copy(busy = Busy.None)
-        // 探不通必须落下忙碌态：以前没有这条边，点「连接」后转圈永不结束（真机上的
-        // 「重试异常缓慢、像是根本连不上」就是这么来的）。
-        UiEvent.ProbeFailed -> state.copy(
+        // 「连接」= 用档案里已存的凭据恢复会话（与 45 的「重连」同一套事实）：
+        // 恢复成功落 18（地址/账户立刻有值），凭据没了去 16，网络失败留在 19 可再点。
+        // 以前这里只探 `/healthz` 就直接换 18：屏上写着「已连接」，但 `_info`/store 都是空的
+        //（用户名、头像、分组、偏好全丢），杀进程重启走冷启动才恢复正常。
+        is UiEvent.BootedReady -> state.swap(Route.RemoteDetail(route.origin)).copy(busy = Busy.None)
+        is UiEvent.BootedNeedLogin -> state.push(Route.RemoteLogin(route.origin)).copy(firstUse = false)
+        is UiEvent.BootedAuthExpired -> state.push(Route.RemoteLogin(route.origin)).copy(
+            firstUse = false,
+            error = UiText.res(R.string.android_session_expired),
+        )
+        is UiEvent.BootedNetworkFailed -> state.copy(
             busy = Busy.None,
             error = UiText.res(R.string.android_remote_unreachable),
         )

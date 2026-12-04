@@ -1,9 +1,17 @@
 package com.elegantgx.deepseek.ui.components
 
+import android.view.ContextThemeWrapper
+import android.view.ViewParent
+import android.view.WindowManager
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,18 +30,31 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.ui.theme.DsDimens
 import com.elegantgx.deepseek.ui.theme.DsShapes
@@ -51,15 +73,21 @@ import com.elegantgx.deepseek.ui.theme.dsColors
 
 // ---------- 按钮 ----------
 
-/** 主按钮：48 高、12 圆角、brand 底白字（稿子 `.btn-primary`）。 */
+/**
+ * 主按钮：48 高、12 圆角、brand 底白字（稿子 `.btn-primary`）。
+ *
+ * 整宽按钮在稿子里是 `.btn-block`（胶囊）：调用方传 `shape = DsShapes.pill`；
+ * 状态卡里的并排按钮不带 `.btn-block`，保持 12 圆角。禁用态照 `.btn-primary.is-disabled`：
+ * 品牌底压到 45% 透明度（整钮一起变淡，不是只换底色）。
+ */
 @Composable
 fun DsPrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    height: androidx.compose.ui.unit.Dp = DsDimens.buttonPrimary,
-    shape: androidx.compose.ui.graphics.Shape = DsShapes.button,
+    height: Dp = DsDimens.buttonPrimary,
+    shape: Shape = DsShapes.button,
     textStyle: androidx.compose.ui.text.TextStyle = DsType.buttonPrimary,
 ) {
     Box(
@@ -67,31 +95,33 @@ fun DsPrimaryButton(
             .fillMaxWidth()
             .height(height)
             .clip(shape)
-            .background(if (enabled) dsColors.brand else dsColors.brand.copy(alpha = 0.4f))
+            .background(if (enabled) dsColors.brand else dsColors.brand.copy(alpha = 0.45f))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         DsText(
             text = text,
             style = textStyle,
-            color = dsColors.onBrand,
+            color = if (enabled) dsColors.onBrand else dsColors.onBrand.copy(alpha = 0.45f),
         )
     }
 }
 
-/** 次要按钮：44 高、fill 底（稿子 `.btn-secondary`）。 */
+/** 次要按钮：44 高、fill 底（稿子 `.btn-secondary`）。禁用态是 `.btn.is-disabled`：fill 底 + ink-3 字。 */
 @Composable
 fun DsSecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    height: Dp = DsDimens.button,
+    shape: Shape = DsShapes.button,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(DsDimens.button)
-            .clip(DsShapes.button)
+            .height(height)
+            .clip(shape)
             .background(dsColors.fill)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -104,20 +134,22 @@ fun DsSecondaryButton(
     }
 }
 
-/** 描边按钮：44 高、1px 边框（稿子 `.btn-ghost`）。 */
+/** 描边按钮：44 高、1px 边框（稿子 `.btn-ghost`）。整宽时由调用方传胶囊形与 46 高。 */
 @Composable
 fun DsGhostButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    height: Dp = DsDimens.button,
+    shape: Shape = DsShapes.button,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(DsDimens.button)
-            .clip(DsShapes.button)
-            .border(1.dp, dsColors.border, DsShapes.button)
+            .height(height)
+            .clip(shape)
+            .border(1.dp, dsColors.border, shape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -136,13 +168,15 @@ fun DsDangerButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    height: Dp = DsDimens.button,
+    shape: Shape = DsShapes.button,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(DsDimens.button)
-            .clip(DsShapes.button)
-            .border(1.dp, dsColors.danger.copy(alpha = 0.4f), DsShapes.button)
+            .height(height)
+            .clip(shape)
+            .border(1.dp, dsColors.danger.copy(alpha = 0.4f), shape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -173,7 +207,13 @@ fun DsField(
     password: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     modifier: Modifier = Modifier,
+    /** 框内右侧的附加内容（例如连接中的转圈）；不占输入文字的位置。 */
+    trailing: (@Composable () -> Unit)? = null,
+    /** 连接中：用品牌色描边把「正在处理」画在框本身上，而不是另起一行。 */
+    highlight: Boolean = false,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    val interactionSource = remember { MutableInteractionSource() }
     Column(modifier = modifier.fillMaxWidth()) {
         if (label != null) {
             DsText(
@@ -189,37 +229,77 @@ fun DsField(
                 .height(DsDimens.field)
                 .clip(DsShapes.button)
                 .background(dsColors.fill)
+                // 稿子 `.field.is-error`：1.5px 危险色内描边（不是把底色改成红色）。
+                // 连接中则用品牌色描边，让「正在处理」长在输入框轮廓上。
+                .then(
+                    when {
+                        error != null -> Modifier.border(1.5.dp, dsColors.danger, DsShapes.button)
+                        highlight -> Modifier.border(1.5.dp, dsColors.brand, DsShapes.button)
+                        else -> Modifier
+                    },
+                )
+                // 点框内任意位置（左右留白、上下留白也算）都应该进入输入态：
+                // 输入框本身只占文字那一块，剩下的区域交给这一层把焦点要回来。
+                .then(
+                    if (enabled && !readOnly) {
+                        Modifier.clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                        ) { focusRequester.requestFocus() }
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                readOnly = readOnly,
-                singleLine = true,
-                textStyle = DsType.field.copy(
-                    color = if (readOnly) dsColors.text3 else dsColors.text,
-                ),
-                cursorBrush = SolidColor(dsColors.brand),
-                visualTransformation = if (password) {
-                    PasswordVisualTransformation()
-                } else {
-                    VisualTransformation.None
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                decorationBox = { inner ->
-                    Box {
-                        if (value.isEmpty() && placeholder != null) {
-                            DsText(
-                                text = placeholder,
-                                style = DsType.fieldPlaceholder,
-                                color = dsColors.caption,
-                            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BasicTextField(
+                    value = value,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester),
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    readOnly = readOnly,
+                    singleLine = true,
+                    textStyle = DsType.field.copy(
+                        color = if (readOnly) dsColors.text3 else dsColors.text,
+                    ),
+                    cursorBrush = SolidColor(dsColors.brand),
+                    visualTransformation = if (password) {
+                        PasswordVisualTransformation()
+                    } else {
+                        VisualTransformation.None
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    decorationBox = { inner ->
+                        Box {
+                            if (value.isEmpty() && placeholder != null) {
+                                DsText(
+                                    text = placeholder,
+                                    style = DsType.fieldPlaceholder,
+                                    color = dsColors.caption,
+                                )
+                            }
+                            inner()
                         }
-                        inner()
-                    }
-                },
+                    },
+                )
+                if (trailing != null) trailing()
+            }
+        }
+        // 15 的错误渲染是「普通说明 + 红色原因」两行都在，不是二选一。
+        if (hint != null) {
+            DsText(
+                text = hint,
+                modifier = Modifier.padding(top = 8.dp),
+                style = DsType.fieldHint,
+                color = dsColors.text3,
             )
         }
         if (error != null) {
@@ -228,13 +308,6 @@ fun DsField(
                 modifier = Modifier.padding(top = 8.dp),
                 style = DsType.fieldHint,
                 color = dsColors.danger,
-            )
-        } else if (hint != null) {
-            DsText(
-                text = hint,
-                modifier = Modifier.padding(top = 8.dp),
-                style = DsType.fieldHint,
-                color = dsColors.text3,
             )
         }
     }
@@ -252,27 +325,40 @@ fun DsPillField(
     keyboardType: KeyboardType = KeyboardType.Text,
     modifier: Modifier = Modifier,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(DsDimens.pillField)
             .clip(DsShapes.pill)
+            // 稿子 `.pill-field.is-error`：底色仍是 fill-2，只加一圈 1.5px 危险色描边。
+            .background(dsColors.fill2)
+            .then(if (error) Modifier.border(1.5.dp, dsColors.danger, DsShapes.pill) else Modifier)
+            // 同 [DsField]：胶囊里的空白区域也要能把焦点要回来，不能只点得中文字/光标。
             .then(
-                if (error) {
-                    Modifier.background(dsColors.danger.copy(alpha = 0.08f))
+                if (enabled) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                    ) { focusRequester.requestFocus() }
                 } else {
-                    Modifier.background(dsColors.fill2)
+                    Modifier
                 },
             )
-            .then(if (error) Modifier.border(1.5.dp, dsColors.danger, DsShapes.pill) else Modifier)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         BasicTextField(
             value = value,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester),
             onValueChange = onValueChange,
             enabled = enabled,
             singleLine = true,
+            // 密码点不再单独缩字号：11sp 的文本样式会把光标也一起变小、顶到行上沿
+            //（真机上「密码框光标偏上」）。光标位置正确优先，点的大小保持输入字号。
             textStyle = DsType.row.copy(color = dsColors.text),
             cursorBrush = SolidColor(dsColors.brand),
             visualTransformation = if (password) {
@@ -300,6 +386,62 @@ fun DsPillField(
 // ---------- 弹窗 ----------
 
 /**
+ * 居中弹窗的窗口层（稿子的 `.scrim` + `.modal`）。35/36/47 与所有确认框都走这里。
+ *
+ * 两件事必须在这一层做掉，否则弹窗一定不像稿子：
+ * - 平台 `Dialog` 会按主题的 `backgroundDimAmount` 再压一层暗（系统默认 0.6），
+ *   与稿子 `.scrim` 的 32% 叠起来会把下面那页压成近黑。窗口主题 [R.style.DsDialogWindowTheme]
+ *   把窗口暗度设成 0（在窗口创建时就生效，不会先闪一帧暗底），遮罩只留调用方画的那一层。
+ * - 默认 `decorFitsSystemWindows = true` 会把内容缩到系统栏以内，遮罩盖不住状态栏；
+ *   稿子的遮罩是整屏的，所以关掉它，并把窗口显式铺满。
+ *
+ * 窗口本身拿不到 `Dialog` 对象，但 Compose 的 `DialogLayout` 实现了 [DialogWindowProvider]，
+ * 从内容 view 往上找一层就能拿到它持有的窗口。
+ */
+@Composable
+fun DsModalDialog(
+    onDismissRequest: () -> Unit,
+    dismissEnabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    // Dialog 的窗口主题取自创建它的 Context：换成一个带 backgroundDimAmount = 0 的窗口主题。
+    val dialogContext = remember(context) {
+        ContextThemeWrapper(context, R.style.DsDialogWindowTheme)
+    }
+    CompositionLocalProvider(LocalContext provides dialogContext) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { if (dismissEnabled) onDismissRequest() },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            val view = LocalView.current
+            LaunchedEffect(view) {
+                var parent: ViewParent? = view.parent
+                while (parent != null) {
+                    if (parent is DialogWindowProvider) {
+                        // 兜底再清一次暗度（窗口主题已经给了 0），并把窗口铺满：
+                        // 高度默认是 WRAP_CONTENT，靠内容撑，某些系统版本会留一条没压暗的底边。
+                        parent.window.apply {
+                            setDimAmount(0f)
+                            setLayout(
+                                WindowManager.LayoutParams.MATCH_PARENT,
+                                WindowManager.LayoutParams.MATCH_PARENT,
+                            )
+                        }
+                        break
+                    }
+                    parent = parent.parent
+                }
+            }
+            content()
+        }
+    }
+}
+
+/**
  * 居中确认弹窗（稿子 `.modal`）：300 宽、20 圆角、标题 17/600、正文 14/21、
  * 底部 52 高的两钮、中间 1px 分隔线。[danger] 只改确认按钮颜色。
  */
@@ -318,11 +460,9 @@ fun DsConfirmDialog(
     /** 标题与按钮之间的自定义内容（例如重命名框的输入框）。 */
     content: (@Composable () -> Unit)? = null,
 ) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = { if (!working) onDismiss() },
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false,
-        ),
+    DsModalDialog(
+        onDismissRequest = onDismiss,
+        dismissEnabled = !working,
     ) {
         Box(
             modifier = Modifier
@@ -340,7 +480,11 @@ fun DsConfirmDialog(
             ) {
                 DsText(
                     text = title,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp),
+                    // 必须 fillMaxWidth：`DsText` 默认按内容宽度排版，只写 textAlign=Center 时
+                    // 文本块还是从左边开始（稿子 `.modal-title` 的 `text-align: center` 是块级居中）。
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 22.dp),
                     style = DsType.modalTitle,
                     color = dsColors.text,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -348,7 +492,9 @@ fun DsConfirmDialog(
                 if (body != null) {
                     DsText(
                         text = body,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 20.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 20.dp),
                         style = DsType.modalBody,
                         color = dsColors.text2,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -364,7 +510,9 @@ fun DsConfirmDialog(
                 if (error != null) {
                     DsText(
                         text = error,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
                         style = DsType.caption,
                         color = dsColors.danger,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -374,7 +522,7 @@ fun DsConfirmDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(dsColors.borderSoft),
+                        .background(dsColors.divider),
                 )
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Box(
@@ -394,7 +542,7 @@ fun DsConfirmDialog(
                         modifier = Modifier
                             .width(1.dp)
                             .height(DsDimens.modalAction)
-                            .background(dsColors.borderSoft),
+                            .background(dsColors.divider),
                     )
                     Box(
                         modifier = Modifier
@@ -457,6 +605,8 @@ fun DsSettingsRow(
     valueMaxWidth: androidx.compose.ui.unit.Dp = if (monoValue) 180.dp else 168.dp,
     danger: Boolean = false,
     enabled: Boolean = true,
+    /** 稿子 `.settings-row.is-muted`：整行弱化（22 行「新建备份」在服务运行时）。 */
+    muted: Boolean = false,
     /** 有动作但不画 chevron 的行（添加账户、新建备份、恢复/删除）；稿子里它们没有箭头。 */
     showChevron: Boolean = true,
     doubleLine: Boolean = false,
@@ -485,8 +635,8 @@ fun DsSettingsRow(
                 size = 22.dp,
                 tint = when {
                     danger -> dsColors.danger
-                    enabled -> dsColors.text
-                    else -> dsColors.text3
+                    muted || !enabled -> dsColors.caption
+                    else -> dsColors.text
                 },
             )
         }
@@ -496,8 +646,8 @@ fun DsSettingsRow(
                 style = DsType.row,
                 color = when {
                     danger -> dsColors.danger
-                    enabled -> dsColors.text
-                    else -> dsColors.text3
+                    muted || !enabled -> dsColors.caption
+                    else -> dsColors.text
                 },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -517,8 +667,9 @@ fun DsSettingsRow(
             DsText(
                 text = value,
                 modifier = Modifier.widthIn(max = valueMaxWidth),
-                style = if (monoValue) DsType.monoSmall else DsType.rowValue,
-                color = dsColors.text3,
+                // 稿子 `.s-value.is-mono` 是 12.5 等宽（不是 12 的小号等宽）。
+                style = if (monoValue) DsType.mono else DsType.rowValue,
+                color = if (muted) dsColors.caption else dsColors.text3,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -527,7 +678,7 @@ fun DsSettingsRow(
             trailing()
         } else if (onClick != null && showChevron) {
             DsIcon(
-                icon = R.drawable.ds_chevron_right,
+                icon = R.drawable.ds_chevron_line,
                 contentDescription = null,
                 size = 18.dp,
                 tint = dsColors.caption,
@@ -556,19 +707,28 @@ fun DsSettingsDivider() {
  */
 @Composable
 fun DsRadioMark(selected: Boolean, enabled: Boolean = true) {
+    // 稿子 `.radio`：22 外径、1.5 描边；选中换成 2 的品牌色描边，中间另有 10 的品牌色圆点
+    //（不是把描边加粗成实心环——那样孔会小一圈，和稿子的间距不一样）。
+    val outline = when {
+        !enabled -> dsColors.ring.copy(alpha = 0.5f)
+        selected -> dsColors.brand
+        else -> dsColors.ring
+    }
     Box(
         modifier = Modifier
             .size(22.dp)
-            .border(
-                width = if (selected) 6.dp else 2.dp,
-                color = when {
-                    !enabled -> dsColors.ring.copy(alpha = 0.5f)
-                    selected -> dsColors.brand
-                    else -> dsColors.ring
-                },
-                shape = CircleShape,
-            ),
-    )
+            .border(width = if (selected) 2.dp else 1.5.dp, color = outline, shape = CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(dsColors.brand.copy(alpha = if (enabled) 1f else 0.5f)),
+            )
+        }
+    }
 }
 
 /** 单选项：22 圆环 + 标题（稿子的 `.radio`）。需要图标/双行的单选行走 [DsSettingsRow] + [DsRadioMark]。 */
@@ -578,13 +738,15 @@ fun DsChoiceRow(
     selected: Boolean,
     onSelect: () -> Unit,
     enabled: Boolean = true,
+    rowHeight: Dp = DsDimens.settingsRow,
+    paddingH: Dp = 17.dp,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(DsDimens.settingsRow)
+            .height(rowHeight)
             .selectable(selected = selected, enabled = enabled, onClick = onSelect)
-            .padding(horizontal = 17.dp),
+            .padding(horizontal = paddingH),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -592,7 +754,8 @@ fun DsChoiceRow(
         DsText(
             text = label,
             style = DsType.row,
-            color = if (selected) dsColors.text else dsColors.text2,
+            // 稿子 `.modal-option` 的选项字一律是 --text（选中只靠左侧圆环区分）。
+            color = dsColors.text,
         )
     }
 }
@@ -606,7 +769,7 @@ fun DsPill(
 ) {
     val (bg, fg) = when (tone) {
         DsPillTone.Brand -> dsColors.brandSoft to dsColors.brand
-        DsPillTone.Neutral -> dsColors.fill to dsColors.text2
+        DsPillTone.Neutral -> dsColors.fill to dsColors.text3
         DsPillTone.Success -> dsColors.green.copy(alpha = 0.12f) to dsColors.green
         DsPillTone.Danger -> dsColors.danger.copy(alpha = 0.10f) to dsColors.danger
     }
@@ -687,6 +850,8 @@ fun DsNote(
     text: String,
     modifier: Modifier = Modifier,
     tone: DsMessageTone = DsMessageTone.Note,
+    /** 与上一块的距离：壳的内容列已给 12，默认再补 12 = 稿子的 24；卡内调用传 24。 */
+    topPadding: Dp = 12.dp,
 ) {
     val color = when (tone) {
         DsMessageTone.Error -> dsColors.danger
@@ -694,7 +859,7 @@ fun DsNote(
         DsMessageTone.Note -> dsColors.text3
     }
     Row(
-        modifier = modifier.padding(start = 17.dp, top = 24.dp),
+        modifier = modifier.padding(start = 17.dp, top = topPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -727,5 +892,209 @@ fun DsBadge(text: String, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         DsText(text = text, style = DsType.badge, color = dsColors.brand)
+    }
+}
+
+// ---------- 初始化步骤卡 / 准备事项 ----------
+
+/** 初始化步骤的状态；四态与稿子 `.step.is-*` 一一对应。进行中（Current）画转圈，不是数字。 */
+enum class DsStepState { Done, Current, Pending, Failed }
+
+data class DsStep(val label: String, val state: DsStepState)
+
+/**
+ * 稿子 `.settings-card.steps-card` 的静态版：白卡 16 圆角、上下 10 内边距；每行 56 高，
+ * 左侧 22 圆标（完成绿底对勾 / 进行中绿描边转圈 / 待办灰描边数字 / 失败红底叉），
+ * 圆标之间 2×34 的竖线。状态变化时圆标交叉淡入、绿色竖线平滑长过去。
+ */
+@Composable
+fun DsStepsCard(steps: List<DsStep>, modifier: Modifier = Modifier) {
+    val lineFractions = steps.indices.map { index ->
+        animateFloatAsState(
+            targetValue = if (steps[index].state == DsStepState.Done) 1f else 0f,
+            animationSpec = tween(durationMillis = 360),
+            label = "step-line-$index",
+        ).value
+    }
+    StepsCardContent(steps = steps, lineFractions = lineFractions, modifier = modifier)
+}
+
+/**
+ * 04 的「按进度播放」版：`progress` 以「步骤数」为单位（0f..labels.size）连续推进，
+ * 绿色竖线随进度平滑长到下一步，到整数时当前步变对钩、下一步开始转圈。
+ * 调用方用 `Animatable` 匀速推进，所以是连续的移动，不是一格一格跳。
+ */
+@Composable
+fun DsStepsProgressCard(
+    labels: List<String>,
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val steps = labels.mapIndexed { index, label ->
+        DsStep(
+            label = label,
+            state = when {
+                progress >= index + 1 -> DsStepState.Done
+                progress >= index -> DsStepState.Current
+                else -> DsStepState.Pending
+            },
+        )
+    }
+    val lineFractions = labels.indices.map { index ->
+        (progress - index).coerceIn(0f, 1f)
+    }
+    StepsCardContent(steps = steps, lineFractions = lineFractions, modifier = modifier)
+}
+
+@Composable
+private fun StepsCardContent(
+    steps: List<DsStep>,
+    lineFractions: List<Float>,
+    modifier: Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(DsShapes.card)
+            .background(dsColors.card)
+            .padding(vertical = 10.dp),
+    ) {
+        steps.forEachIndexed { index, step ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(DsDimens.stepRow),
+            ) {
+                if (index < steps.lastIndex) {
+                    // 灰色底线 + 绿色进度线：绿色那段从顶部往下长，视觉上就是「移动到下一步」。
+                    Box(
+                        modifier = Modifier
+                            .offset(x = 27.dp, y = 39.dp)
+                            .size(width = 2.dp, height = 34.dp)
+                            .background(dsColors.line),
+                    )
+                    val fraction = lineFractions.getOrElse(index) { 0f }
+                    if (fraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = 27.dp, y = 39.dp)
+                                .size(width = 2.dp, height = 34.dp * fraction)
+                                .background(dsColors.green),
+                        )
+                    }
+                }
+                Row(
+                    // 必须撑满整行再居中：只按内容高度的话 Row 贴在 Box 顶部，
+                    // 圆标会比按 56 高算出来的竖线起点高 17dp（真机上就是「竖线完全错位」）。
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(DsDimens.stepRow)
+                        .padding(horizontal = 17.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    StepMark(index = index, state = step.state)
+                    DsText(
+                        text = step.label,
+                        style = DsType.row,
+                        color = when (step.state) {
+                            DsStepState.Failed -> dsColors.danger
+                            DsStepState.Pending -> dsColors.text3
+                            else -> dsColors.text
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepMark(index: Int, state: DsStepState) {
+    // 圆标的底色/描边和内容都做平滑过渡：转圈 → 对钩不是硬切。
+    val markBackground by animateColorAsState(
+        targetValue = when (state) {
+            DsStepState.Done -> dsColors.green
+            DsStepState.Failed -> dsColors.danger
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "step-mark-bg-$index",
+    )
+    val markBorder by animateColorAsState(
+        targetValue = when (state) {
+            DsStepState.Current -> dsColors.green
+            DsStepState.Pending -> dsColors.pendingLine
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "step-mark-border-$index",
+    )
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(markBackground)
+            .border(width = 1.5.dp, color = markBorder, shape = CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Crossfade(
+            targetState = state,
+            animationSpec = tween(durationMillis = 200),
+            label = "step-mark-$index",
+        ) { current ->
+            when (current) {
+                DsStepState.Done -> DsIcon(
+                    icon = R.drawable.ds_check,
+                    contentDescription = null,
+                    size = 12.dp,
+                    tint = dsColors.onBrand,
+                )
+                DsStepState.Failed -> DsIcon(
+                    icon = R.drawable.ds_x,
+                    contentDescription = null,
+                    size = 12.dp,
+                    tint = dsColors.onBrand,
+                )
+                DsStepState.Current -> DsSpinner(size = 13.dp, color = dsColors.green)
+                DsStepState.Pending -> DsText(
+                    text = (index + 1).toString(),
+                    style = DsType.small.copy(lineHeight = 12.sp, fontWeight = FontWeight.SemiBold),
+                    color = dsColors.caption,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 稿子 `.prep-row`（14 的「需要准备」）：52 高、左右 16、5dp 灰点 + 16/22 正文。
+ * 不是可点的设置行，所以不使用 [DsSettingsRow]。
+ */
+@Composable
+fun DsPrepRow(text: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(DsDimens.prepRow)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(dsColors.dotMute),
+        )
+        DsText(
+            text = text,
+            style = DsType.row.copy(fontSize = 16.sp, lineHeight = 22.sp),
+            color = dsColors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

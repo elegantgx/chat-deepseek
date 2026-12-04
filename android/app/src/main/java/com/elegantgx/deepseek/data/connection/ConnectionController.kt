@@ -2,6 +2,7 @@ package com.elegantgx.deepseek.data.connection
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -92,8 +93,13 @@ class ConnectionController @Inject constructor(
                 dispatch(report)
             }
         }
-        // 过程屏不等用户：落上去就自己往前走一步（08 → 09）。
-        autoAdvance(_state.value)?.let { dispatch(it) }
+        // 过程屏不等用户：落上去就自己往前走一步（08 → 09）。走之前先把这一屏该被看见的
+        // 部分停够：08 的第三步对钩是在落屏之后才画上去的，立刻跳走等于没画（见 InitPacing）。
+        autoAdvance(_state.value)?.let { event ->
+            val dwell = InitPacing.autoAdvanceDwell(_state.value)
+            if (dwell > 0) delay(dwell)
+            dispatch(event)
+        }
     }
 
     /**
@@ -124,7 +130,20 @@ class ConnectionController @Inject constructor(
                 port.closeLocal()
                 null
             }
-            Effect.InitLocalData -> if (port.initLocalData()) UiEvent.InitFinished else UiEvent.InitFailed
+            // 初始化本身通常不到一秒；04 的三步卡需要「一步步推进」的可读时间（稿子画的是
+            // 过程中间态，不是一闪而过）。这里按最短展示时长兜一下，动画本身在
+            // [com.elegantgx.deepseek.ui.screens.ServerPreparingScreen] 里按同一个步长走。
+            Effect.InitLocalData -> {
+                val startedAt = System.nanoTime()
+                if (port.initLocalData()) {
+                    val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+                    val remaining = InitPacing.MIN_DISPLAY_MS - elapsedMs
+                    if (remaining > 0) delay(remaining)
+                    UiEvent.InitFinished
+                } else {
+                    UiEvent.InitFailed
+                }
+            }
             is Effect.CreateOwner -> when (val outcome = port.createOwner(effect.username, effect.password)) {
                 LoginOutcome.Ok -> UiEvent.AccountCreated
                 is LoginOutcome.Rejected -> UiEvent.InputRejected(outcome.message)

@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -192,11 +193,15 @@ fun ChatScreen(
     // 来源展开时输入卡的「+」要变成「×」，所以这个状态要在组合里读。
     val attachmentsOpen by picker.isOpen
 
-    val title = activeId
-        ?.let { id -> chat.sessions.firstOrNull { it.id == id }?.title }
-        ?.takeIf { it.isNotBlank() }
-        ?: session?.title?.takeIf { it.isNotBlank() }
-        ?: tr(R.string.untitled_chat)
+    // 11（还没有当前会话）的顶栏中间是空的——稿件 11 汉堡与静音之间没有标题；
+    // 「新对话」只是 37 里标题为空的会话兜底，不能用来填空态顶栏。
+    val title = if (activeId == null) {
+        ""
+    } else {
+        session?.title?.takeIf { it.isNotBlank() }
+            ?: chat.sessions.firstOrNull { it.id == activeId }?.title?.takeIf { it.isNotBlank() }
+            ?: tr(R.string.untitled_chat)
+    }
 
     // 缓存被淘汰或进程重建后只剩 activeId 时，把会话详情补读回来；读失败不自动重试。
     LaunchedEffect(activeId, store) {
@@ -1121,7 +1126,27 @@ private fun ChatInputBar(
                         .padding(start = 12.dp, end = 12.dp, top = 12.dp),
                 )
             }
-            Box(modifier = Modifier.fillMaxWidth()) {
+            // 输入为空且可语音时，这一块由下面的手势层接管（点一下聚焦 / 按住说话）；
+            // 其余时候整块可点：点中文字以外的留白也要能进入输入态，而不是只有光标那一小块。
+            val voiceOverlay = voiceEnabled && text.isEmpty() && draft.attachments.isEmpty()
+            val textInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (voiceOverlay) {
+                            Modifier
+                        } else {
+                            Modifier.clickable(
+                                interactionSource = textInteraction,
+                                indication = null,
+                            ) {
+                                focusRequester.requestFocus()
+                                keyboard?.show()
+                            }
+                        },
+                    ),
+            ) {
                 BasicTextField(
                     value = text,
                     onValueChange = onTextChange,
@@ -1149,7 +1174,7 @@ private fun ChatInputBar(
                 )
                 // 输入为空时盖一层透明手势层：点一下聚焦、按住说话。有文字时让位给输入框本身
                 // （长按是系统选词），所以这一层只在「空输入且没有待发附件」时存在。
-                if (voiceEnabled && text.isEmpty() && draft.attachments.isEmpty()) {
+                if (voiceOverlay) {
                     HoldToTalkGestureLayer(
                         modifier = Modifier.matchParentSize(),
                         onTap = {

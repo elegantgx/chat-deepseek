@@ -1,7 +1,6 @@
 package com.elegantgx.deepseek.ui.screens
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -16,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.admin.AccountRole
@@ -262,8 +260,8 @@ fun ServerAccountsAddScreen(
             }
         }
         FormError(error)
-        // 稿子：主按钮与角色组留 20dp（内容列 12 + 8），整宽胶囊（`.btn-block` + `.pill-submit`）。
-        Column(modifier = Modifier.padding(top = 8.dp)) {
+        // 稿子：角色组与主按钮留 28（`.form-content .settings-group + .pill-submit`，内容列 12 + 16）。
+        Column(modifier = Modifier.padding(top = 16.dp)) {
             DsPrimaryButton(
                 text = tr(R.string.android_create),
                 onClick = {
@@ -357,6 +355,8 @@ fun ServerBackupsScreen(
                 icon = R.drawable.ds_plus,
                 value = if (ui.localRunning) tr(R.string.android_stop_service_first) else null,
                 enabled = !ui.localRunning && !creating && ui.busy == Busy.None,
+                // 稿子 `.settings-row.is-muted`：服务运行时整行弱化。
+                muted = ui.localRunning,
                 showChevron = false,
                 onClick = {
                     creating = true
@@ -392,16 +392,6 @@ fun ServerBackupsScreen(
                             }
                         }
                     }
-                    // 当前备份目录是这一屏的真实数据（稿子没画，Android 上是绝对路径）；
-                    // 等宽小字单行省略，别把这张卡顶成两行。
-                    DsText(
-                        text = tr(R.string.android_backup_dir, "dir" to loaded.dir),
-                        modifier = Modifier.padding(start = 17.dp, top = 12.dp),
-                        style = DsType.monoSmall,
-                        color = dsColors.text3,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -416,6 +406,11 @@ fun BackupDetailScreen(
     ui: UiState,
     admin: LocalAdmin,
     onEvent: (UiEvent) -> Unit,
+    /**
+     * 24/25 在稿子里是「23 上盖一层」：底页必须还是 23 的样子，只是被遮罩压暗。
+     * 弹窗由调用方塞进来，底页只负责把读到的备份传出去（弹窗正文要用时间）。
+     */
+    dialog: (@Composable (BackupEntry?) -> Unit)? = null,
 ) {
     val file = ui.backupId
     val (backup, dir, error) = rememberBackup(admin, file)
@@ -433,6 +428,7 @@ fun BackupDetailScreen(
                 )
             }
         }
+        dialog?.invoke(backup)
     }
 }
 
@@ -442,10 +438,10 @@ private fun BackupFacts(backup: BackupEntry, dir: String) {
     DsSettingsGroup {
         DsSettingsRow(title = tr(R.string.android_fact_time), value = backup.timeLabel())
         // Android 上备份目录是绝对路径；值限宽 + 省略，不挤掉左侧标签。
+        // 稿子的「位置」值是普通 16/20 文字（`.s-value`），不是等宽；路径缩成 `files/...` 的写法。
         DsSettingsRow(
             title = tr(R.string.android_fact_location),
-            value = dir.ifBlank { backup.path },
-            monoValue = true,
+            value = relativeAppPath(dir.ifBlank { backup.path }),
         )
         DsSettingsRow(title = tr(R.string.android_fact_size), value = sizeLabel(backup.size))
     }
@@ -517,29 +513,19 @@ fun BackupRestoreConfirmScreen(
 ) {
     val scope = rememberCoroutineScope()
     val file = ui.backupId
-    val (backup, dir, loadError) = rememberBackup(admin, file)
     var working by remember { mutableStateOf(false) }
 
-    // 稿子 24 是「23 上盖一层确认弹窗」：底页仍是备份详情，弹窗只负责确认。
-    ScreenScaffold(tr(R.string.android_backup), ui, onEvent) {
-        if (backup == null) {
-            if (loadError == null) DsPlaceholder(tr(R.string.android_loading_backups))
-        } else {
-            BackupFacts(backup, dir)
-            Column(modifier = Modifier.padding(top = 18.dp)) {
-                // 弹窗打开时底页的动作卡只是稿子里的背景，不可点。
-                BackupActions(onRestore = null, onDelete = null)
-            }
-        }
+    // 稿子 24 是「23 上盖一层确认弹窗」：底页交给 [BackupDetailScreen] 画（与 23 同一份代码），
+    // 数据没读回来之前不弹窗——只有标题没有正文的半截弹窗比晚半秒打开更糟。
+    BackupDetailScreen(ui, admin, onEvent) { backup ->
+        if (backup == null) return@BackupDetailScreen
         DsConfirmDialog(
             title = tr(R.string.android_restore_title),
-            body = tr(
-                R.string.android_restore_body,
-                "time" to (backup?.timeLabel() ?: tr(R.string.android_this_backup)),
-            ),
+            // 稿子：「会用 2026-11-26 02:14 这个备份替换现在的数据，恢复后不能撤销。」
+            body = tr(R.string.android_restore_body, "time" to backup.timeLabel()),
             confirmText = tr(R.string.android_restore_and_restart),
             onConfirm = {
-                if (file == null || backup == null) return@DsConfirmDialog
+                if (file == null) return@DsConfirmDialog
                 working = true
                 scope.launch {
                     when (val result = runtime.restoreBackupAndRestart(file)) {
@@ -562,10 +548,10 @@ fun BackupRestoreConfirmScreen(
             onDismiss = { if (!working) onEvent(UiEvent.CancelDialog) },
             danger = true,
             working = working,
-            confirmEnabled = file != null && backup != null,
+            confirmEnabled = file != null,
             // 失败留在 24 时错误进 `UiState.error`（由状态机决定留不留）；弹窗盖住了页面顶部，
             // 所以同一句红字要在弹窗里再显示一次，否则用户看不到失败原因。
-            error = loadError?.text() ?: ui.error?.text(),
+            error = ui.error?.text(),
         )
     }
 }
@@ -580,20 +566,12 @@ fun BackupDeleteConfirmScreen(
 ) {
     val scope = rememberCoroutineScope()
     val file = ui.backupId
-    val (backup, dir, loadError) = rememberBackup(admin, file)
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<UiText?>(null) }
 
     // 稿子 25 同样是「23 上盖一层确认弹窗」。
-    ScreenScaffold(tr(R.string.android_backup), ui, onEvent) {
-        if (backup == null) {
-            if (loadError == null) DsPlaceholder(tr(R.string.android_loading_backups))
-        } else {
-            BackupFacts(backup, dir)
-            Column(modifier = Modifier.padding(top = 18.dp)) {
-                BackupActions(onRestore = null, onDelete = null)
-            }
-        }
+    BackupDetailScreen(ui, admin, onEvent) { backup ->
+        if (backup == null) return@BackupDetailScreen
         DsConfirmDialog(
             title = tr(R.string.android_delete_backup_title),
             body = tr(R.string.android_delete_backup_body),
@@ -616,7 +594,7 @@ fun BackupDeleteConfirmScreen(
             danger = true,
             working = working,
             confirmEnabled = file != null,
-            error = error?.text() ?: loadError?.text() ?: ui.error?.text(),
+            error = error?.text() ?: ui.error?.text(),
         )
     }
 }
@@ -675,7 +653,7 @@ fun ServerHostScreen(
             }
             DsFormCard {
                 DsField(
-                    value = current.dataDir.ifBlank { "—" },
+                    value = relativeAppPath(current.dataDir).ifBlank { "—" },
                     onValueChange = {},
                     label = tr(R.string.android_fact_data_dir),
                     hint = tr(R.string.android_data_dir_detail),
@@ -711,7 +689,6 @@ fun ServerHostScreen(
                     shape = DsShapes.pill,
                 )
             }
-            DsNote(tr(R.string.android_version_value, "version" to current.version))
         }
     }
 }
@@ -720,3 +697,12 @@ fun ServerHostScreen(
 @Composable
 private fun listenLabel(raw: String): String =
     if (raw.isBlank() || raw.endsWith(":0")) tr(R.string.android_service_not_running) else raw
+
+/**
+ * 只读展示用的路径：稿子把 App 私有目录写成 `files/data`、`data/backups` 这种相对路径，
+ * 这里把绝对路径缩回 `files/...`。可编辑字段（备份目录）仍用绝对路径，写回去不能变。
+ */
+private fun relativeAppPath(raw: String): String {
+    val marker = raw.indexOf("/files/")
+    return if (marker >= 0) raw.substring(marker + 1) else raw
+}

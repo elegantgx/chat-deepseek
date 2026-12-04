@@ -289,6 +289,72 @@ class ConnectionControllerTest {
     }
 
     @Test
+    fun 断开后_19_再连接_用已存凭据恢复会话落回_18() = runBlocking {
+        val port = FakePort(
+            bootOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
+            reconnectOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
+        )
+        val controller = controller(port)
+        controller.boot().join()
+        // 聊天 → 抽屉 → 设置 → 服务器详情 → 断开（19）。
+        controller.send(UiEvent.OpenDrawer).join()
+        controller.send(UiEvent.OpenSettings).join()
+        controller.send(UiEvent.OpenServerDetail).join()
+        controller.send(UiEvent.Disconnect).join()
+        assertEquals(Route.RemoteOffline(REMOTE), controller.state.value.route)
+
+        controller.send(UiEvent.Connect).join()
+
+        // 关键：连接走的是「恢复会话」（与 45 重连同一命令），不是只探 /healthz。
+        assertEquals(Route.RemoteDetail(REMOTE), controller.state.value.route)
+        assertEquals(Busy.None, controller.state.value.busy)
+        assertEquals(listOf("reconnectRemote:$REMOTE"), port.calls.filter { it.startsWith("reconnectRemote") })
+        assertTrue(port.calls.none { it.startsWith("probe:") })
+        Unit
+    }
+
+    @Test
+    fun 断开后_19_再连接_凭据失效去_16() = runBlocking {
+        val port = FakePort(
+            bootOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
+            reconnectOutcome = BootOutcome.AuthExpired(Server.Remote(REMOTE)),
+        )
+        val controller = controller(port)
+        controller.boot().join()
+        controller.send(UiEvent.OpenDrawer).join()
+        controller.send(UiEvent.OpenSettings).join()
+        controller.send(UiEvent.OpenServerDetail).join()
+        controller.send(UiEvent.Disconnect).join()
+
+        controller.send(UiEvent.Connect).join()
+
+        assertEquals(Route.RemoteLogin(REMOTE), controller.state.value.route)
+        assertNotNull(controller.state.value.error)
+        Unit
+    }
+
+    @Test
+    fun 断开后_19_再连接_网络失败留在_19_贴字且能再试() = runBlocking {
+        val port = FakePort(
+            bootOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
+            reconnectOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
+        )
+        val controller = controller(port)
+        controller.boot().join()
+        controller.send(UiEvent.OpenDrawer).join()
+        controller.send(UiEvent.OpenSettings).join()
+        controller.send(UiEvent.OpenServerDetail).join()
+        controller.send(UiEvent.Disconnect).join()
+
+        controller.send(UiEvent.Connect).join()
+
+        assertEquals(Route.RemoteOffline(REMOTE), controller.state.value.route)
+        assertEquals(Busy.None, controller.state.value.busy)
+        assertNotNull(controller.state.value.error)
+        Unit
+    }
+
+    @Test
     fun 退出登录回到启动屏并清掉选择() = runBlocking {
         val port = FakePort(bootOutcome = BootOutcome.Ready(Server.Remote(REMOTE)))
         val controller = controller(port)

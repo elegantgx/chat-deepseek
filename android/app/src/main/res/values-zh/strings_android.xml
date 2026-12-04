@@ -22,7 +22,6 @@
     <string name="android_api_address" formatted="false">"API 地址"</string>
     <string name="android_api_address_hint" formatted="false">"修改后需要重启本机服务才生效。"</string>
     <string name="android_api_address_invalid" formatted="false">"API 地址要以 http:// 或 https:// 开头"</string>
-    <string name="android_api_key_cleared" formatted="false">"已清除。"</string>
     <string name="android_api_key_invalid" formatted="false">"这个 Key 无效。"</string>
     <string name="android_api_key_none_body" formatted="false">"Key 只保存在服务端并加密存储，App 与网页都读不回来。"</string>
     <string name="android_api_key_saved_body" formatted="false">"服务端已经保存了一个 Key。要换就输入新的，旧的会在保存成功后失效。"</string>
@@ -32,6 +31,11 @@
     <string name="android_attachment_prefix" formatted="false">"附件：{name}"</string>
     <string name="android_attachment_read_failed" formatted="false">"读取附件失败"</string>
     <string name="android_auto_read" formatted="false">"自动朗诵"</string>
+    <string name="android_avatar_change" formatted="false">"更换头像"</string>
+    <string name="android_avatar_invalid" formatted="false">"无法读取这张图片，请换 PNG、JPEG 或 WebP 格式。"</string>
+    <string name="android_avatar_remove_body" formatted="false">"只清除服务器上保存的头像，不影响其它资料。"</string>
+    <string name="android_avatar_remove_title" formatted="false">"移除头像？"</string>
+    <string name="android_avatar_too_large" formatted="false">"图片不能超过 20MB。"</string>
     <string name="android_back" formatted="false">"返回"</string>
     <string name="android_backup" formatted="false">"备份"</string>
     <string name="android_backup_dir" formatted="false">"备份目录：{dir}"</string>
@@ -41,19 +45,9 @@
     <string name="android_backup_note" formatted="false">"备份会打包账户、会话、附件与设置。"</string>
     <string name="android_backup_restored_serve_failed" formatted="false">"备份已恢复，但服务没起来。"</string>
     <string name="android_builtin_backend" formatted="false">"内置后端"</string>
-    <string name="android_busy_bootstrapping" formatted="false">"正在读取本机数据…"</string>
-    <string name="android_busy_connecting" formatted="false">"正在连接…"</string>
-    <string name="android_busy_creating_account" formatted="false">"正在创建账户…"</string>
-    <string name="android_busy_initializing" formatted="false">"正在初始化…"</string>
-    <string name="android_busy_logging_in" formatted="false">"正在登录…"</string>
-    <string name="android_busy_probing" formatted="false">"正在检查连接…"</string>
-    <string name="android_busy_restarting" formatted="false">"正在重启服务…"</string>
-    <string name="android_busy_starting" formatted="false">"正在启动服务…"</string>
-    <string name="android_busy_stopping" formatted="false">"正在停止服务…"</string>
     <string name="android_cd_add_attachment" formatted="false">"添加附件"</string>
     <string name="android_cd_close_attachment_sources" formatted="false">"收起附件来源"</string>
     <string name="android_choose_server" formatted="false">"选择服务器"</string>
-    <string name="android_clear_api_key" formatted="false">"清除已保存的 Key"</string>
     <string name="android_collapse" formatted="false">"收起"</string>
     <string name="android_configured" formatted="false">"已配置"</string>
     <string name="android_confirm" formatted="false">"确认"</string>
@@ -85,7 +79,7 @@
     <string name="android_empty_chat_title" formatted="false">"嗨！今天想聊些什么？"</string>
     <string name="android_expand" formatted="false">"展开"</string>
     <string name="android_exported" formatted="false">"已导出 {name}"</string>
-    <string name="android_fact_account" formatted="false">"账号"</string>
+    <string name="android_fact_account" formatted="false">"账户"</string>
     <string name="android_fact_address" formatted="false">"地址"</string>
     <string name="android_fact_backup_dir" formatted="false">"备份目录"</string>
     <string name="android_fact_data_dir" formatted="false">"数据目录"</string>
@@ -109,7 +103,7 @@
     <string name="android_generation_stopped" formatted="false">"已停止生成"</string>
     <string name="android_group_account" formatted="false">"账户"</string>
     <string name="android_group_app" formatted="false">"应用"</string>
-    <string name="android_healthz_ok_body" formatted="false">"这个地址有服务在应答，接下来用账户登录。"</string>
+    <string name="android_healthz_ok_body" formatted="false">"连接成功，这台服务器可以登录。"</string>
     <string name="android_healthz_subtitle" formatted="false">"填服务器地址，先确认能连上再登录"</string>
     <string name="android_host_settings" formatted="false">"主机参数"</string>
     <string name="android_import" formatted="false">"导入"</string>
@@ -127,63 +121,42 @@
     <string name="android_launch_first_use" formatted="false">"在这台手机上跑一个自己的服务器，或者连上你已经有的那一台。"</string>
     <string name="android_launch_loading" formatted="false">"正在启动…"</string>
     <string name="android_launch_pick" formatted="false">"选择要连接的服务器。"</string>
-    <string name="android_license_footer" formatted="false">"完整的第三方说明见仓库根目录的 THIRD_PARTY_NOTICES.md（含字体、桌面端与 Web 端依赖）；本项目自身的许可全文见仓库根目录的 LICENSE。"</string>
     <string name="android_license_gpl_linking_exception" formatted="false">"GPL-2.0 + 链接例外"</string>
-    <string name="android_license_intro" formatted="false">"本 App 分发了以 GPL-2.0 + 链接例外发布的 JLaTeXMath（Android 移植），也在 WebView 内运行 Mermaid 等第三方组件。GPL-2.0 要求把许可信息随产物提供，所以这里按许可类型分组列出实际用到的组件；同一组内按名称排列。"</string>
+    <string name="android_license_gpl_note" formatted="false">"JLaTeXMath 以 GPL-2.0（附链接例外）发布：允许把它与独立模块链接并按自选许可分发；本应用未修改该库。"</string>
     <string name="android_license_name_commonmark_autolink" formatted="false">"commonmark-java autolink 扩展"</string>
     <string name="android_license_name_commonmark_gfm_tables" formatted="false">"commonmark-java gfm-tables 扩展"</string>
     <string name="android_license_name_commonmark_task_list" formatted="false">"commonmark-java task-list-items 扩展"</string>
     <string name="android_license_name_compose" formatted="false">"AndroidX Jetpack Compose（含 Material3）"</string>
-    <string name="android_license_name_go_deps" formatted="false">"Go 服务端依赖"</string>
     <string name="android_license_name_hilt" formatted="false">"Hilt（Dagger）"</string>
     <string name="android_license_name_jlatexmath" formatted="false">"JLaTeXMath（ru.noties:jlatexmath-android）"</string>
-    <string name="android_license_note_autolink" formatted="false">"把裸 URL 与邮箱地址自动识别成链接。"</string>
-    <string name="android_license_note_commonmark" formatted="false">"Markdown 解析器；同一发行版的三个语法扩展也分别列一条。"</string>
-    <string name="android_license_note_compose" formatted="false">"Compose BOM 为 2024.12.01；BOM 声明 UI/Foundation/Runtime 1.7.6、Material3 1.3.1，但 HaliLib alpha03 的传递依赖把 Compose 提到 1.8.2，APK 实际使用 Compose 1.8.2、Material3 1.3.2。"</string>
-    <string name="android_license_note_coroutines" formatted="false">"协程运行时；设置、连接与流式回复都靠它切线程。"</string>
-    <string name="android_license_note_gfm_tables" formatted="false">"GFM 表格语法。"</string>
-    <string name="android_license_note_go_deps" formatted="false">"APK 内嵌的 Go 本机服务端所依赖的模块：golang.org/x/crypto、golang.org/x/sys、golang.org/x/term 与 modernc.org/sqlite，许可均为 BSD-3-Clause；完整清单见仓库 go.mod。"</string>
-    <string name="android_license_note_halilib" formatted="false">"只用到 RichTextString、列表、表格这些排版原语，不启用它的整套渲染器。alpha04 起改用 Kotlin 2.3 编译，与本项目的 Kotlin 2.0.21 不兼容，所以锁在 alpha03。"</string>
-    <string name="android_license_note_hilt" formatted="false">"含 hilt-android 与 hilt-android-compiler（KSP 注解处理）。"</string>
-    <string name="android_license_note_jlatexmath" formatted="false">"copyleft：GPL-2.0 要求分发时随附可查的许可信息，本页正是为此存在。链接例外允许把库与独立模块链接后按自选许可分发，本项目因此仍以 MIT 发布、未修改库本身；AAR 内的 TeX 字体另有 OFL、Knuth、公有领域等许可。"</string>
-    <string name="android_license_note_kotlin" formatted="false">"语言、标准库与 Compose 编译器插件。"</string>
-    <string name="android_license_note_lucide" formatted="false">"输入卡「添加附件」的 circle-plus 图标（24×24 描边矢量）转成 Android vector drawable；只取 shape 路径，未引入图标包。"</string>
-    <string name="android_license_note_mermaid" formatted="false">"assets/mermaid/mermaid.min.js，原样拷贝自 Web 端 mermaid@11.10.1。bundle 内还含 dagre、d3 等上游依赖（MIT / Apache-2.0），许可见同目录 LICENSE.txt。"</string>
-    <string name="android_license_note_okhttp" formatted="false">"数据面 /api/v1 与 SSE 流式请求的 HTTP 客户端。"</string>
-    <string name="android_license_note_prism4j" formatted="false">"app.nekogram:prism4j 维护分支；语法定义移植自 Prism.js（MIT），用于代码块高亮。"</string>
-    <string name="android_license_note_project" formatted="false">"Copyright (c) 2026 DeepSeek。许可全文见仓库根目录的 LICENSE；本项目 fork 自 deepseek-ai/chat-demo，同样以 MIT 发布。"</string>
-    <string name="android_license_note_serialization" formatted="false">"JSON 序列化与对应的编译器插件。"</string>
-    <string name="android_license_note_task_list" formatted="false">"GFM 任务列表的勾选项。"</string>
-    <string name="android_license_prefix" formatted="false">"许可：{license}"</string>
-    <string name="android_license_section_copyleft" formatted="false">"copyleft 许可"</string>
-    <string name="android_license_section_permissive" formatted="false">"宽松许可"</string>
-    <string name="android_license_section_project" formatted="false">"本项目"</string>
+    <string name="android_license_version_line" formatted="false">"版本 {version}"</string>
     <string name="android_listen_detail" formatted="false">"只在本机可访问，不能修改。"</string>
     <string name="android_loading_accounts" formatted="false">"正在读取账户…"</string>
     <string name="android_loading_backups" formatted="false">"正在读取备份…"</string>
     <string name="android_loading_host" formatted="false">"正在读取主机参数…"</string>
+    <string name="android_loading_licenses" formatted="false">"正在读取许可…"</string>
     <string name="android_loading_sessions" formatted="false">"正在读取会话…"</string>
     <string name="android_local" formatted="false">"本机"</string>
     <string name="android_local_account_only" formatted="false">"账户只存在本机，密码不会上传到任何地方。"</string>
     <string name="android_local_accounts" formatted="false">"本机账户"</string>
     <string name="android_local_accounts_note" formatted="false">"账户只保存在本机，不会同步到远程服务器。"</string>
     <string name="android_local_backups" formatted="false">"本机备份"</string>
-    <string name="android_local_detail" formatted="false">"在这台手机上运行服务，数据只留在本机。"</string>
-    <string name="android_local_init_body" formatted="false">"初始化会在这台手机上建好数据目录与数据库，之后创建本机账户。"</string>
+    <string name="android_local_detail" formatted="false">"本机服务仅在 127.0.0.1 监听，不对外提供访问。"</string>
+    <string name="android_local_init_body" formatted="false">"初始化会创建本机账户，之后用它登录本机服务。"</string>
     <string name="android_local_init_needed" formatted="false">"需要先建数据目录和数据库"</string>
-    <string name="android_local_init_progress" formatted="false">"正在建数据目录与数据库，完成后会直接进入创建账户。"</string>
-    <string name="android_local_not_initialized" formatted="false">"本机还没初始化"</string>
+    <string name="android_local_init_progress" formatted="false">"初始化完成后就可以开始聊天。"</string>
+    <string name="android_local_not_initialized" formatted="false">"未初始化"</string>
     <string name="android_local_process_not_started" formatted="false">"本机的服务进程没有起来。"</string>
     <string name="android_local_service_no_response" formatted="false">"本机服务没响应，检查它是否还在运行。"</string>
     <string name="android_local_service_running" formatted="false">"本机服务正在运行。"</string>
-    <string name="android_local_service_running_title" formatted="false">"本机服务运行中"</string>
-    <string name="android_local_service_stopped" formatted="false">"本机服务已停止"</string>
-    <string name="android_local_service_stopped_body" formatted="false">"服务停着，数据都还在。启动后就能继续聊天。"</string>
+    <string name="android_local_service_running_title" formatted="false">"运行中"</string>
+    <string name="android_local_service_stopped" formatted="false">"已停止"</string>
+    <string name="android_local_service_stopped_body" formatted="false">"启动后就能登录本机服务聊天。"</string>
     <string name="android_local_service_unreachable" formatted="false">"连不上本机服务，检查服务是否在跑。"</string>
-    <string name="android_local_start_failed" formatted="false">"本机启动失败"</string>
+    <string name="android_local_start_failed" formatted="false">"初始化失败"</string>
     <string name="android_login_incorrect" formatted="false">"用户名或密码不对，再试一次。"</string>
     <string name="android_login_session_lost" formatted="false">"登录成功但会话立刻失效（cookie 没有存进 CookieJar）"</string>
-    <string name="android_logout_body" formatted="false">"只删除这台设备上的登录凭据；账户、会话与附件都不动。"</string>
+    <string name="android_logout_body" formatted="false">"只清除本机保存的登录凭据，账户、会话和附件都不会动。"</string>
     <string name="android_math_empty" formatted="false">"公式为空，已显示源码"</string>
     <string name="android_math_layout_error" formatted="false">"公式排版失败，已显示源码"</string>
     <string name="android_math_renderer_unavailable" formatted="false">"公式渲染器不可用，已显示源码"</string>
@@ -241,20 +214,20 @@
     <string name="android_release_to_cancel" formatted="false">"松开取消"</string>
     <string name="android_release_to_send" formatted="false">"松开发送"</string>
     <string name="android_remote" formatted="false">"远程"</string>
-    <string name="android_remote_detail" formatted="false">"连接你自己部署的服务器（https），只登录与聊天。"</string>
+    <string name="android_remote_detail" formatted="false">"远程服务器需要自行部署和维护。"</string>
     <string name="android_remote_failed_body" formatted="false">"连不上这台服务器。检查网络与地址，或换一台服务器。"</string>
-    <string name="android_remote_offline" formatted="false">"远程已断开"</string>
+    <string name="android_remote_offline" formatted="false">"连接断开"</string>
     <string name="android_remote_offline_body" formatted="false">"连接已经断开，登录凭据还在；重新连接不需要再输密码。"</string>
     <string name="android_remote_server" formatted="false">"远程服务器"</string>
-    <string name="android_remote_still_unreachable" formatted="false">"还是连不上这台服务器，检查网络后再试。"</string>
-    <string name="android_remote_unreachable" formatted="false">"连不上这台服务器，检查网络后再试。"</string>
+    <string name="android_remote_still_unreachable" formatted="false">"还是连不上这台服务器，检查网络后重试。"</string>
+    <string name="android_remote_unreachable" formatted="false">"连不上这台服务器，检查网络后重试。"</string>
     <string name="android_remove" formatted="false">"移除"</string>
     <string name="android_rename_chat" formatted="false">"重命名对话"</string>
     <string name="android_reply_failed" formatted="false">"回复失败"</string>
     <string name="android_replying" formatted="false">"正在回复…"</string>
     <string name="android_restart" formatted="false">"重启"</string>
     <string name="android_restore_and_restart" formatted="false">"恢复并重启"</string>
-    <string name="android_restore_body" formatted="false">"会用{time}替换现在的数据，恢复后不能撤销。"</string>
+    <string name="android_restore_body" formatted="false">"会用 {time} 这个备份替换现在的数据，恢复后不能撤销。"</string>
     <string name="android_restore_title" formatted="false">"恢复备份？"</string>
     <string name="android_role" formatted="false">"角色"</string>
     <string name="android_role_admin" formatted="false">"管理员"</string>
@@ -281,7 +254,7 @@
     <string name="android_session_save_failed" formatted="false">"会话保存失败，改动可能没有落盘。"</string>
     <string name="android_sessions" formatted="false">"会话"</string>
     <string name="android_settings" formatted="false">"设置"</string>
-    <string name="android_setup_complete" formatted="false">"准备完成"</string>
+    <string name="android_setup_complete" formatted="false">"初始化完成"</string>
     <string name="android_sign_in_and_chat" formatted="false">"登录并进入聊天"</string>
     <string name="android_slide_back_to_continue" formatted="false">"滑回中间可继续"</string>
     <string name="android_slide_up_to_cancel" formatted="false">"上滑取消"</string>
@@ -328,4 +301,32 @@
     <string name="android_voice_unclear" formatted="false">"没有听清，请重试"</string>
     <string name="android_web_page" formatted="false">"网页"</string>
     <string name="android_write_failed" formatted="false">"这个位置写不进去"</string>
+    <string name="android_current_badge" formatted="false">"当前"</string>
+    <string name="android_using_now" formatted="false">"当前使用中"</string>
+    <string name="android_local_option_desc" formatted="false">"App 自带后端，装好就能用，不对外提供访问"</string>
+    <string name="android_local_loopback" formatted="false">"127.0.0.1 · 调用模型需联网"</string>
+    <string name="android_remote_option_desc" formatted="false">"填地址登录，连你自己部署的服务器"</string>
+    <string name="android_picker_note" formatted="false">"远程服务器需要自行部署和维护。"</string>
+    <string name="android_status_preparing" formatted="false">"准备中"</string>
+    <string name="android_status_listen" formatted="false">"监听"</string>
+    <string name="android_connected" formatted="false">"已连接"</string>
+    <string name="android_local_init_failed" formatted="false">"初始化失败，检查存储空间后重试。"</string>
+    <string name="android_step_create_dir" formatted="false">"创建数据目录"</string>
+    <string name="android_step_init_db" formatted="false">"初始化数据库"</string>
+    <string name="android_step_create_account" formatted="false">"创建本机账户"</string>
+    <string name="android_ready_note" formatted="false">"三步都完成了，接下来启动服务就能聊天。"</string>
+    <string name="android_local_maintenance" formatted="false">"本机维护"</string>
+    <string name="android_accounts_summary" formatted="false">"{role} · 共 {count} 个"</string>
+    <string name="android_backups_summary" formatted="false">"{count} 个备份"</string>
+    <string name="android_no_backups_summary" formatted="false">"还没有备份"</string>
+    <string name="android_host_summary" formatted="false">"监听 · API 地址 · 目录"</string>
+    <string name="android_address_hint" formatted="false">"填完整地址，不要带 /api/v1"</string>
+    <string name="android_prep_title" formatted="false">"需要准备"</string>
+    <string name="android_prep_server" formatted="false">"一台部署好 chat-deepseek 的服务器"</string>
+    <string name="android_prep_credentials" formatted="false">"服务器上的用户名和密码"</string>
+    <string name="android_account_create_hint" formatted="false">"这个账户用来登录本机服务，密码至少 8 位。"</string>
+    <string name="android_login_note_remote" formatted="false">"用服务器上的账户登录，登录后直接进入聊天。"</string>
+    <string name="android_login_note_local" formatted="false">"用本机服务上的账户登录，登录后直接进入聊天。"</string>
+    <string name="android_logout_title" formatted="false">"退出登录？"</string>
+    <string name="android_api_key_placeholder" formatted="false">"输入 API Key"</string>
 </resources>

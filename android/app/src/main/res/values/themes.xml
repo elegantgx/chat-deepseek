@@ -1,4 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!--
+      Compose 弹窗（DsModalDialog）用的窗口主题。
+
+      平台 Dialog 默认按主题的 backgroundDimAmount 再压 60% 暗（android:Theme 的默认值），
+      与稿子 `.scrim` 的 32% 叠在一起会把下面那页压成近黑；而如果等弹窗显示后再改窗口属性，
+      会先闪一帧暗底。所以直接给它的 dialogTheme 把窗口暗度设成 0，遮罩只由 DsModalDialog
+      自己画的那一层（dsColors.scrim = 32%）负责。
+    -->
+    <style name="DsDialogWindowTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:dialogTheme">@style/DsDialogTheme</item>
+    </style>
+
+    <style name="DsDialogTheme" parent="android:Theme.Material.Light.Dialog">
+        <item name="android:backgroundDimAmount">0</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 </resources>

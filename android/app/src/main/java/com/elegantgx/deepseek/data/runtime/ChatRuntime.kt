@@ -441,6 +441,18 @@ class ChatRuntime @Inject constructor(
         }
 
     /**
+     * 换头像：`PUT /auth/avatar`。空串表示清除。
+     *
+     * 先等 API 成功再回填 [ConnectionInfo.avatar]——本机记账必须跟服务端一致；
+     * 失败把 [ApiException] 原样抛给界面（`avatar_too_large` / `invalid_avatar` 由界面翻成文案），
+     * 不在这里吞掉。回填走 StateFlow，27 的头像会立刻换成新图。
+     */
+    suspend fun updateAvatar(dataUrl: String) = withContext(Dispatchers.IO) {
+        requireApi().saveAvatar(dataUrl)
+        _info.value = _info.value.copy(avatar = dataUrl)
+    }
+
+    /**
      * 保存 API Key：**先让服务端拿它请求一次 DeepSeek**，通过才落库。
      *
      * 这和网页端 `useApiKeyForm` 的顺序一致。只存不验的话，输错一位也会显示「已配置」，
@@ -982,6 +994,8 @@ class ChatRuntime @Inject constructor(
         _info.value = ConnectionInfo(
             serverLabel = serverLabel,
             username = session.user.username,
+            // 本机与远程都从登录/`me()` 的 `user.avatar` 取真值：服务端存的是 data URL 原文。
+            avatar = session.user.avatar,
             groups = session.user.groups,
             hasApiKey = session.hasApiKey,
             settings = settings,

@@ -1,6 +1,7 @@
 package com.elegantgx.deepseek.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,7 @@ import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.data.state.ChatState
 import com.elegantgx.deepseek.ui.components.DsIcon
 import com.elegantgx.deepseek.ui.components.DsText
+import com.elegantgx.deepseek.ui.components.rememberAvatarBitmap
 import com.elegantgx.deepseek.ui.i18n.tr
 import com.elegantgx.deepseek.ui.theme.DsDimens
 import com.elegantgx.deepseek.ui.theme.DsShapes
@@ -85,6 +88,9 @@ fun DrawerScreen(
     var renamingId by remember { mutableStateOf<String?>(null) }
     var deletingId by remember { mutableStateOf<String?>(null) }
     var deletePending by remember { mutableStateOf(false) }
+    // 账户行的头像跟服务端走：有真头像画圆图，没有或解不出来才回退稿子的人像图标。
+    // 27 账号页用的是同一份解码（helper 内部按 data URL 缓存），这里只决定 36dp 小尺寸的画法。
+    val avatar = rememberAvatarBitmap(info.avatar)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -289,12 +295,25 @@ fun DrawerScreen(
                             .background(dsColors.fill3),
                         contentAlignment = Alignment.Center,
                     ) {
-                        DsIcon(
-                            icon = R.drawable.ds_user,
-                            contentDescription = null,
-                            size = 20.dp,
-                            tint = dsColors.text3,
-                        )
+                        if (avatar != null) {
+                            // Crop 保证任意比例的方形原图填满圆；不 clip 会盖出圆外。
+                            Image(
+                                bitmap = avatar,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            // 回退：稿子的通用占位（fill3 底 + ds_user 人像图标）。
+                            DsIcon(
+                                icon = R.drawable.ds_user,
+                                contentDescription = null,
+                                size = 20.dp,
+                                tint = dsColors.text3,
+                            )
+                        }
                     }
                     Spacer(Modifier.width(10.dp))
                     DsText(

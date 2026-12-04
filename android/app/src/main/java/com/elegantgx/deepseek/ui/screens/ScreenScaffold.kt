@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.Busy
@@ -35,10 +36,8 @@ import com.elegantgx.deepseek.ui.components.DsField
 import com.elegantgx.deepseek.ui.components.DsGhostButton
 import com.elegantgx.deepseek.ui.components.DsIcon
 import com.elegantgx.deepseek.ui.components.DsPrimaryButton
-import com.elegantgx.deepseek.ui.components.DsSpinner
 import com.elegantgx.deepseek.ui.components.DsText
 import com.elegantgx.deepseek.ui.i18n.text
-import com.elegantgx.deepseek.ui.i18n.tr
 import com.elegantgx.deepseek.ui.theme.DsDimens
 import com.elegantgx.deepseek.ui.theme.DsShapes
 import com.elegantgx.deepseek.ui.theme.DsType
@@ -60,7 +59,12 @@ fun ScreenScaffold(
     subtitle: String? = null,
     back: Boolean = true,
     topActions: @Composable RowScope.() -> Unit = {},
-    /** 贴底的页脚（13 的版本号/页脚说明）；内容区在上方滚动。 */
+    /**
+     * 是否把 `ui.error` 画在内容区最顶部（默认）。连接组把失败原因画在出问题的卡下面，
+     * 传 false 由屏自己内联，避免同一句红字出现两次或落在离现场很远的地方。
+     */
+    showError: Boolean = true,
+    /** 贴底的自适应页脚（34 的字号调节面板）；通栏由页脚自己决定，壳不再加内缩。 */
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -100,22 +104,34 @@ fun ScreenScaffold(
                         )
                     }
                 }
+                // 标题只占两个 34dp 圆钮之间的中列（稿子 `.settings-appbar` 的 `34px 1fr 34px`）：
+                // 不限制宽度时，长标题会压到左侧返回钮上（许可全文页的长组件名就是这么撞上去的）。
+                // 左右各留 34 + 8 的槽，居中轴仍然是屏幕中心；放不下就省略号，不再盖住返回键。
                 Column(
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = DsDimens.settingsAppbarSlot + 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     DsText(
                         text = title,
+                        modifier = Modifier.fillMaxWidth(),
                         style = DsType.pageTitle,
                         color = dsColors.text,
                         maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (subtitle != null) {
                         DsText(
                             text = subtitle,
+                            modifier = Modifier.fillMaxWidth(),
                             style = DsType.rowSub,
                             color = dsColors.text3,
                             maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -134,20 +150,11 @@ fun ScreenScaffold(
                     .padding(top = 2.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                BusyRow(ui.busy)
-                ErrorText(ui.error)
+                if (showError) ErrorText(ui.error)
                 content()
             }
             if (footer != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = DsDimens.settingsPadH)
-                        .padding(top = 12.dp, bottom = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    footer()
-                }
+                footer()
             }
         }
     }
@@ -172,42 +179,10 @@ fun PlainScreen(
                 .padding(horizontal = 24.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            BusyRow(ui.busy)
             ErrorText(ui.error)
             content()
         }
     }
-}
-
-@Composable
-fun BusyRow(busy: Busy) {
-    if (busy == Busy.None) return
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        DsSpinner(size = 14.dp, color = dsColors.brand)
-        DsText(
-            text = busyLabel(busy),
-            style = DsType.caption,
-            color = dsColors.text3,
-        )
-    }
-}
-
-@Composable
-fun busyLabel(busy: Busy): String = when (busy) {
-    Busy.None -> ""
-    Busy.Bootstrapping -> tr(R.string.android_busy_bootstrapping)
-    Busy.Probing -> tr(R.string.android_busy_probing)
-    Busy.Initializing -> tr(R.string.android_busy_initializing)
-    Busy.CreatingAccount -> tr(R.string.android_busy_creating_account)
-    Busy.Starting -> tr(R.string.android_busy_starting)
-    Busy.Stopping -> tr(R.string.android_busy_stopping)
-    Busy.Restarting -> tr(R.string.android_busy_restarting)
-    Busy.LoggingIn -> tr(R.string.android_busy_logging_in)
-    Busy.Connecting -> tr(R.string.android_busy_connecting)
 }
 
 @Composable
@@ -228,10 +203,12 @@ fun WideButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    // 整宽动作在稿子里都带 `.btn-block`（胶囊形）。
     DsPrimaryButton(
         text = text,
         onClick = onClick,
         enabled = enabled && ui.busy == Busy.None,
+        shape = DsShapes.pill,
     )
 }
 

@@ -371,7 +371,7 @@ private fun FileIconBlock(size: Dp, corner: Dp, iconSize: Dp) {
         contentAlignment = Alignment.Center,
     ) {
         DsIcon(
-            icon = R.drawable.ds_doc,
+            icon = R.drawable.ds_file,
             contentDescription = null,
             tint = dsColors.text3,
             size = iconSize,

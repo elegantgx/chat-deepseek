@@ -34,6 +34,8 @@ data class DsColors(
     val brandLine: Color,
     val border: Color,
     val borderSoft: Color,
+    /** 弹窗/选项卡里的 1px 分隔线：稿子 `.modal-actions`/`.modal-list` 的 rgba(0,0,0,.08)。 */
+    val divider: Color,
     val danger: Color,
     val green: Color,
     val fill: Color,
@@ -75,6 +77,7 @@ data class DsColors(
             brandLine = Color(0xFFB7C8FE),
             border = Color(0x1A000000),
             borderSoft = Color(0x0A000000),
+            divider = Color(0x14000000),
             danger = Color(0xFFEC1313),
             green = Color(0xFF22C55E),
             fill = Color(0xFFF1F2F4),
@@ -112,6 +115,8 @@ data class DsColors(
             brandLine = Color(0xFF34415B),
             border = Color(0x1FFFFFFF),
             borderSoft = Color(0x0FFFFFFF),
+            // 稿子在暗色块里没有覆盖这条线，仍是硬编码的黑 8%（在深色卡上是更暗的一线）。
+            divider = Color(0x14000000),
             danger = Color(0xFFF25A5A),
             green = Color(0xFF22C55E),
             fill = Color(0xFF353638),
@@ -192,10 +197,36 @@ object DsType {
     val modalTitle = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
     val modalBody = TextStyle(fontSize = 14.sp, lineHeight = 21.sp)
     val modalAction = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+    /**
+     * 许可全文这种「长段、要能读」的正文：14/21。
+     *
+     * 不复用 [modalBody]：那个的语义是弹窗里的一句说明，改弹窗行高会碰到所有确认框；
+     * 也不复用 [body]（16/26）：整页英文法条 16sp 太散，扫起来累。
+     */
+    val legal = TextStyle(fontSize = 14.sp, lineHeight = 21.sp)
     /** 状态胶囊（稿子 .pill）：12sp。 */
     val pill = TextStyle(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
     /** 登录/单输入页的主按钮字：17/22 Medium（稿子 .pill-submit）。 */
     val buttonLarge = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+    /** 登录页大标题：25/32 SemiBold、-0.25 字距（稿子 `.auth-title`）。 */
+    val authTitle = TextStyle(
+        fontSize = 25.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.25).sp,
+    )
+    /** 27 的头像下用户名：20/26 SemiBold（稿子 `.profile-name`）。 */
+    val profileName = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
+    /** 34 的预览说明：17/28（稿子 `.fontpreview .preview-text`）。 */
+    val previewText = TextStyle(fontSize = 17.sp, lineHeight = 28.sp)
+    /** 34 的预览气泡：17/24（与聊天用户气泡同字号）。 */
+    val previewBubble = TextStyle(fontSize = 17.sp, lineHeight = 24.sp)
+    /** 02 卡片头右侧的「运行中 / 已连接」：12/16（稿子 `.opt-status`）。 */
+    val optionStatus = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+    /** 16/46 服务器条里的地址：等宽 15/20（稿子 `.login-server-name`）。 */
+    val loginServerName = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontFamily = FontFamily.Monospace)
+    /** 16/46 服务器条右侧的状态：12.5/16（稿子 `.login-server-status`）。 */
+    val loginStatus = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp)
     val cite = TextStyle(
         fontSize = 10.sp,
         lineHeight = 10.sp,
@@ -304,6 +335,8 @@ object DsDimens {
     val drawerBottom = 68.dp
 
     val settingsAppbar = 56.dp
+    /** 返回栏左右两个 34dp 槽（稿子 `.settings-appbar` 的 `34px 1fr 34px` 网格）。 */
+    val settingsAppbarSlot = 34.dp
 
     // 连接/管理/设置三组共用控制件：按钮 44/48、表单 48、胶囊输入 56、状态胶囊 24。
     val button = 44.dp
@@ -316,6 +349,14 @@ object DsDimens {
     val settingsRow = 52.dp
     val settingsRowDouble = 64.dp
     val settingsPadH = 18.dp
+    /** 02 服务器卡的动作按钮：46 高（稿子 `.server-option .opt-actions .btn`）。 */
+    val serverOptionAction = 46.dp
+    /** 居中单选弹窗里的选项行：56 高（稿子 `.modal-option`）。 */
+    val choiceRow = 56.dp
+    /** 初始化步骤行：56 高（稿子 `.step`）。 */
+    val stepRow = 56.dp
+    /** 14 的「需要准备」行：52 高（稿子 `.prep-row`）。 */
+    val prepRow = 52.dp
     /** 设置组之间的间距 24、独立卡（退出登录等）30。 */
     val settingsGroupGap = 24.dp
     val settingsStandaloneGap = 30.dp

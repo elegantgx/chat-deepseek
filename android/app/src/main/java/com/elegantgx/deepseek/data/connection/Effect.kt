@@ -124,7 +124,9 @@ fun effects(state: UiState, event: UiEvent): List<Effect> = when (val route = st
     }
 
     is Route.RemoteOffline -> when (event) {
-        UiEvent.Connect -> listOf(Effect.Probe(route.origin))
+        // 19 的「连接」和 45 的「重连」是同一件事：用档案里已存的凭据恢复会话。
+        // 只探 `/healthz` 会假「已连接」——`_info`（用户名/头像/分组/偏好）和 store 都没重建。
+        UiEvent.Connect -> listOf(Effect.ReconnectRemote(route.origin))
         else -> emptyList()
     }
 

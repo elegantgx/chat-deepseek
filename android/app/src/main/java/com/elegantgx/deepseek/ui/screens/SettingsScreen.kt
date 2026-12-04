@@ -17,7 +17,6 @@ import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
-import com.elegantgx.deepseek.ui.components.DsSettingsDivider
 import com.elegantgx.deepseek.ui.components.DsSettingsGroup
 import com.elegantgx.deepseek.ui.components.DsSettingsRow
 import com.elegantgx.deepseek.ui.components.DsText
@@ -32,7 +31,9 @@ import com.elegantgx.deepseek.ui.theme.dsColors
  * 语言、外观、字体大小、开源许可、退出登录。**没有**「关于我们」「检查更新」这类没有后端的按钮。
  *
  * 结构照稿：四组带标题的卡（服务器 / 账户 / 应用 / 关于）、一张独立卡（退出登录）、
- * 贴底页脚两行小字（走 [ScreenScaffold] 的 `footer` 槽，内容区滚动时页脚不动）。
+ * 最后是两行页脚小字。**页脚是长页面的一部分**（跟着内容滚、滚到底才看到），不是贴底浮层：
+ * 设置页在真机上装不下时，声明必须留在最底部而不是一直压在屏幕上。
+ * 稿子的设置卡**行与行之间没有分隔线**，这里也不画。
  * 行左侧一律是稿子的手抄图标（`res/drawable/ds_*.xml`），右侧值与箭头交给共享的
  * [DsSettingsRow]；组间距用 [DsDimens.settingsGroupGap] / [DsDimens.settingsStandaloneGap]。
  *
@@ -49,7 +50,6 @@ fun SettingsScreen(
         title = stringResource(R.string.android_settings),
         ui = ui,
         onEvent = onEvent,
-        footer = { SettingsFooter() },
     ) {
         // 单列自管组间距：壳固定按 12 排，而稿子的组间距是 24、独立卡 30。
         Column(verticalArrangement = Arrangement.spacedBy(DsDimens.settingsGroupGap)) {
@@ -67,7 +67,6 @@ fun SettingsScreen(
                     icon = R.drawable.ds_user,
                     onClick = { onEvent(UiEvent.OpenAccountManage) },
                 )
-                DsSettingsDivider()
                 DsSettingsRow(
                     title = stringResource(R.string.android_data_manage),
                     icon = R.drawable.ds_data,
@@ -78,18 +77,16 @@ fun SettingsScreen(
             DsSettingsGroup(title = stringResource(R.string.android_group_app)) {
                 DsSettingsRow(
                     title = stringResource(R.string.settings_locale_preference),
-                    icon = R.drawable.ds_globe,
+                    icon = R.drawable.ds_globe_line,
                     value = languageLabel(info.preferences.locale),
                     onClick = { onEvent(UiEvent.OpenLanguage) },
                 )
-                DsSettingsDivider()
                 DsSettingsRow(
                     title = stringResource(R.string.android_appearance),
                     icon = R.drawable.ds_sun,
                     value = themeLabel(info.preferences.themePreference),
                     onClick = { onEvent(UiEvent.OpenAppearance) },
                 )
-                DsSettingsDivider()
                 DsSettingsRow(
                     title = stringResource(R.string.android_font_size),
                     leading = { FontSizeGlyph() },
@@ -104,7 +101,6 @@ fun SettingsScreen(
                     value = BuildConfig.VERSION_NAME,
                     monoValue = true,
                 )
-                DsSettingsDivider()
                 DsSettingsRow(
                     title = stringResource(R.string.android_open_source_licenses),
                     icon = R.drawable.ds_doc,
@@ -129,6 +125,9 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            // 稿子 `.settings-footer`：长页面的最后一块（内容滚到底才看到），居中两行小字。
+            SettingsFooter()
         }
     }
     dialog?.invoke()

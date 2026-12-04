@@ -19,6 +19,11 @@ data class ConnectionInfo(
     /** 显示用：本机（资源文案）或远程主机名（[UiText.Raw]）；没连上为 null。 */
     val serverLabel: UiText? = null,
     val username: String = "",
+    /**
+     * 服务端保存的头像（`data:image/...;base64,...` 的 data URL；空串表示没设）。
+     * 27 直接显示它；改头像成功后 [ChatRuntime.updateAvatar] 会把新值回填到这里。
+     */
+    val avatar: String = "",
     /** HTTP 数据面账户的组；本机管理面只允许 Admin/Owner。 */
     val groups: List<String> = emptyList(),
     val hasApiKey: Boolean = false,

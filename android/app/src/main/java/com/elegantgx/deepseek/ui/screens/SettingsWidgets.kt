@@ -1,9 +1,6 @@
 package com.elegantgx.deepseek.ui.screens
 
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.history.ArchiveException
 import com.elegantgx.deepseek.data.history.ArchiveLimitException
@@ -11,82 +8,18 @@ import com.elegantgx.deepseek.data.history.BackupException
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.data.text.UiTextException
-import com.elegantgx.deepseek.ui.components.DsChoiceRow
 import com.elegantgx.deepseek.ui.components.DsConfirmDialog
-import com.elegantgx.deepseek.ui.components.DsField
 import com.elegantgx.deepseek.ui.components.DsFormMessage
 import com.elegantgx.deepseek.ui.components.DsMessageTone
-import com.elegantgx.deepseek.ui.components.DsSettingsDivider
-import com.elegantgx.deepseek.ui.components.DsSettingsGroup
-import com.elegantgx.deepseek.ui.components.DsSettingsRow
 import com.elegantgx.deepseek.ui.i18n.text
 
 /**
- * 设置这一组（13、27–36、47）共用的控件：分组卡、可点行、表单、对话框。
+ * 设置 / 管理组还留着的几个薄包装：同屏红字、同屏绿字、确认弹窗，
+ * 以及把异常翻成一句用户能看懂的话的工具函数。
  *
- * 2026-12-02 换装后只剩「把数据传给 `ui/components/DsForms.kt`」这一层：
- * 视觉只在 DsForms 里实现一次，这里保持旧函数签名，页面里的事件与读到的字段都不动。
+ * 2026-12-05 换装收尾时删掉了已经没人用的 `SettingsGroup`/`SettingsRow`/`SettingsDivider`/
+ * `FormField`/`ChoiceRow`——控件都在 `ui/components/DsForms.kt` 里实现一次，别留两套入口。
  */
-
-/** 一组带标题的设置卡；行之间由调用方插 [SettingsDivider]。 */
-@Composable
-fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    DsSettingsGroup(title = title, content = content)
-}
-
-/**
- * 一行设置。[onClick] 为 null 时是纯展示行（版本号那种），画不出箭头。
- * [danger] 只改文字颜色，不另造一种按钮——删除最终还要过一次确认对话框。
- */
-@Composable
-fun SettingsRow(
-    title: String,
-    value: String? = null,
-    detail: String? = null,
-    danger: Boolean = false,
-    enabled: Boolean = true,
-    onClick: (() -> Unit)? = null,
-) {
-    DsSettingsRow(
-        title = title,
-        subtitle = detail,
-        value = value,
-        danger = danger,
-        enabled = enabled,
-        onClick = onClick,
-    )
-}
-
-@Composable
-fun SettingsDivider() {
-    DsSettingsDivider()
-}
-
-/** 表单里的单行输入。密码一律用密码掩码，且不放进 saved state。 */
-@Composable
-fun FormField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    enabled: Boolean = true,
-    hint: String? = null,
-    placeholder: String? = null,
-    password: Boolean = false,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
-) {
-    DsField(
-        value = value,
-        onValueChange = onValueChange,
-        label = label,
-        placeholder = placeholder,
-        hint = hint,
-        enabled = enabled,
-        password = password,
-        keyboardType = keyboardType,
-        modifier = modifier,
-    )
-}
 
 /** 同屏红字。与 [ScreenScaffold] 顶部的 `ui.error` 分开：那一条是状态机的，这一条是本次操作的。 */
 @Composable
@@ -98,17 +31,6 @@ fun FormError(message: UiText?) {
 @Composable
 fun FormNotice(message: UiText?) {
     DsFormMessage(text = message?.text(), tone = DsMessageTone.Success)
-}
-
-/** 一个单选项。[onSelect] 只改本地选择，确认前不写服务端。 */
-@Composable
-fun ChoiceRow(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean = true,
-    onSelect: () -> Unit,
-) {
-    DsChoiceRow(label = label, selected = selected, onSelect = onSelect, enabled = enabled)
 }
 
 /**

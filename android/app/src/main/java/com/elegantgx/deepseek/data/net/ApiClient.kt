@@ -151,6 +151,22 @@ class ApiClient(
     }
 
     /**
+     * 保存头像（`PUT /auth/avatar`）：body `{"avatar": dataUrl}`，空串表示清除。
+     *
+     * dataUrl 必须是服务端 `validateAvatar` 认的三种前缀之一
+     * （`data:image/png|jpeg|webp;base64,`），且解码后 ≤256KB、请求串 ≤512KB；
+     * 服务端成功返回 204，没有响应体。失败信封与其它接口一致（413 `avatar_too_large`、
+     * 400 `invalid_avatar`），统一在 [send] 里归一成 [ApiException]。
+     */
+    suspend fun saveAvatar(dataUrl: String) {
+        execute(
+            "PUT",
+            "/api/v1/auth/avatar",
+            buildJsonObject { put("avatar", dataUrl) },
+        )
+    }
+
+    /**
      * 传输层入口：只负责鉴权、CSRF、错误归一，**不含任何业务语义**。
      *
      * 放在这里而不是让每个调用方自己拼 Request：Cookie 与 CSRF 是账号级的，

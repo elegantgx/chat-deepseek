@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,17 +29,14 @@ import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.ui.components.DsNote
 import com.elegantgx.deepseek.ui.components.DsPillField
 import com.elegantgx.deepseek.ui.components.DsPrimaryButton
-import com.elegantgx.deepseek.ui.components.DsSettingsDivider
 import com.elegantgx.deepseek.ui.components.DsSettingsGroup
 import com.elegantgx.deepseek.ui.components.DsSettingsRow
-import com.elegantgx.deepseek.ui.components.DsText
 import com.elegantgx.deepseek.ui.i18n.resolve
 import com.elegantgx.deepseek.ui.i18n.text
 import com.elegantgx.deepseek.ui.i18n.tr
 import com.elegantgx.deepseek.ui.theme.DsDimens
 import com.elegantgx.deepseek.ui.theme.DsShapes
 import com.elegantgx.deepseek.ui.theme.DsType
-import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -130,7 +126,6 @@ fun DataManageScreen(
                     enabled = !working,
                     onClick = { export.launch(exportFileName()) },
                 )
-                DsSettingsDivider()
                 DsSettingsRow(
                     title = stringResource(R.string.history_import),
                     icon = R.drawable.ds_import,
@@ -147,6 +142,8 @@ fun DataManageScreen(
                     icon = R.drawable.ds_trash,
                     danger = true,
                     enabled = !working,
+                    // 稿子这张危险卡只有一行红字 + 垃圾桶，没有箭头。
+                    showChevron = false,
                     onClick = { onEvent(UiEvent.OpenDeleteAll) },
                 )
             }
@@ -164,42 +161,30 @@ fun DataManageScreen(
 }
 
 /**
- * 31 API Key。服务端永远不返回明文，所以输入框**从空开始**，已保存时只显示状态；
+ * 31 API Key。服务端永远不返回明文，所以输入框**从空开始**；
  * 保存前先让服务端拿它请求一次 DeepSeek（与网页端一致），验不过就不落库。
  *
- * 稿子 `data-apikey` 是单输入页（胶囊输入 + 整宽确认），所以这里不再放说明段落，
- * 只把「已配置 / 未配置」放在输入框上方，让状态看得见。
+ * 稿子 `data-apikey` 只有「胶囊输入 + 整宽确认」两件东西——没有状态行、没有清除按钮、
+ * 没有说明段落。换 Key 就是再输一次；已保存与否由 30 的 API Key 行负责说明。
  */
 @Composable
 fun DataApiKeyScreen(
     ui: UiState,
-    info: ConnectionInfo,
     runtime: ChatRuntime,
     onEvent: (UiEvent) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     var key by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<UiText?>(null) }
-    var notice by remember { mutableStateOf<UiText?>(null) }
 
     ScreenScaffold(title = "API Key", ui = ui, onEvent = onEvent) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            DsText(
-                text = if (info.hasApiKey) {
-                    stringResource(R.string.android_configured)
-                } else {
-                    stringResource(R.string.android_not_configured)
-                },
-                style = DsType.fieldHint,
-                color = dsColors.text3,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            // 稿子 `data-apikey` 只有「胶囊输入 + 确认」；已保存与否由 30 的 API Key 行说明。
             DsPillField(
                 value = key,
-                onValueChange = { key = it; error = null; notice = null },
-                placeholder = "sk-…",
+                onValueChange = { key = it; error = null },
+                placeholder = tr(R.string.android_api_key_placeholder),
                 enabled = !working,
                 error = error != null,
                 password = true,
@@ -209,17 +194,12 @@ fun DataApiKeyScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 FormError(error)
             }
-            if (notice != null) {
-                Spacer(modifier = Modifier.height(12.dp))
-                FormNotice(notice)
-            }
             Spacer(modifier = Modifier.height(20.dp))
             DsPrimaryButton(
                 text = tr(R.string.android_confirm),
                 onClick = {
                 working = true
                 error = null
-                notice = null
                 scope.launch {
                     try {
                         runtime.saveApiKey(key.trim())
@@ -245,31 +225,6 @@ fun DataApiKeyScreen(
                 shape = DsShapes.pill,
                 textStyle = DsType.buttonLarge,
             )
-            if (info.hasApiKey) {
-                Spacer(modifier = Modifier.height(12.dp))
-                WideOutlinedButton(text = tr(R.string.android_clear_api_key), ui = ui, enabled = !working) {
-                    working = true
-                    error = null
-                    notice = null
-                    scope.launch {
-                        try {
-                            runtime.clearApiKey()
-                            key = ""
-                            notice = UiText.res(R.string.android_api_key_cleared)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Throwable) {
-                            if (e is ApiException && e.isSessionExpired()) {
-                                onEvent(UiEvent.AuthExpired)
-                            } else {
-                                error = e.failureText()
-                            }
-                        } finally {
-                            working = false
-                        }
-                    }
-                }
-            }
         }
     }
 }

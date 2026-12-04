@@ -22,7 +22,6 @@
     <string name="android_api_address" formatted="false">"API address"</string>
     <string name="android_api_address_hint" formatted="false">"Takes effect after restarting the local service."</string>
     <string name="android_api_address_invalid" formatted="false">"API address must start with http:// or https://"</string>
-    <string name="android_api_key_cleared" formatted="false">"Cleared."</string>
     <string name="android_api_key_invalid" formatted="false">"This Key is invalid."</string>
     <string name="android_api_key_none_body" formatted="false">"The Key is stored encrypted on the server only; neither the app nor the web UI can read it back."</string>
     <string name="android_api_key_saved_body" formatted="false">"A Key is already saved on the server. Enter a new one to replace it; the old one stops working once the new one is saved."</string>
@@ -32,6 +31,11 @@
     <string name="android_attachment_prefix" formatted="false">"Attachment: {name}"</string>
     <string name="android_attachment_read_failed" formatted="false">"Unable to read the attachment"</string>
     <string name="android_auto_read" formatted="false">"Auto read-aloud"</string>
+    <string name="android_avatar_change" formatted="false">"Change avatar"</string>
+    <string name="android_avatar_invalid" formatted="false">"Could not read that image. Choose a PNG, JPEG or WebP file."</string>
+    <string name="android_avatar_remove_body" formatted="false">"Only clears the avatar saved on the server. Other profile data is not affected."</string>
+    <string name="android_avatar_remove_title" formatted="false">"Remove avatar?"</string>
+    <string name="android_avatar_too_large" formatted="false">"Image is larger than 20 MB."</string>
     <string name="android_back" formatted="false">"Back"</string>
     <string name="android_backup" formatted="false">"Backup"</string>
     <string name="android_backup_dir" formatted="false">"Backup directory: {dir}"</string>
@@ -41,19 +45,9 @@
     <string name="android_backup_note" formatted="false">"A backup packs accounts, chats, attachments and settings."</string>
     <string name="android_backup_restored_serve_failed" formatted="false">"The backup was restored, but the service did not start."</string>
     <string name="android_builtin_backend" formatted="false">"Built-in backend"</string>
-    <string name="android_busy_bootstrapping" formatted="false">"Loading local data…"</string>
-    <string name="android_busy_connecting" formatted="false">"Connecting…"</string>
-    <string name="android_busy_creating_account" formatted="false">"Creating account…"</string>
-    <string name="android_busy_initializing" formatted="false">"Initializing…"</string>
-    <string name="android_busy_logging_in" formatted="false">"Signing in…"</string>
-    <string name="android_busy_probing" formatted="false">"Checking connection…"</string>
-    <string name="android_busy_restarting" formatted="false">"Restarting service…"</string>
-    <string name="android_busy_starting" formatted="false">"Starting service…"</string>
-    <string name="android_busy_stopping" formatted="false">"Stopping service…"</string>
     <string name="android_cd_add_attachment" formatted="false">"Add attachment"</string>
     <string name="android_cd_close_attachment_sources" formatted="false">"Close attachment sources"</string>
     <string name="android_choose_server" formatted="false">"Choose server"</string>
-    <string name="android_clear_api_key" formatted="false">"Clear saved Key"</string>
     <string name="android_collapse" formatted="false">"Collapse"</string>
     <string name="android_configured" formatted="false">"Configured"</string>
     <string name="android_confirm" formatted="false">"Confirm"</string>
@@ -109,7 +103,7 @@
     <string name="android_generation_stopped" formatted="false">"Generation stopped"</string>
     <string name="android_group_account" formatted="false">"Account"</string>
     <string name="android_group_app" formatted="false">"App"</string>
-    <string name="android_healthz_ok_body" formatted="false">"Something is responding at this address. Sign in with your account next."</string>
+    <string name="android_healthz_ok_body" formatted="false">"Connected. You can sign in to this server."</string>
     <string name="android_healthz_subtitle" formatted="false">"Enter the server address and make sure it is reachable before signing in"</string>
     <string name="android_host_settings" formatted="false">"Host settings"</string>
     <string name="android_import" formatted="false">"Import"</string>
@@ -127,63 +121,42 @@
     <string name="android_launch_first_use" formatted="false">"Run your own server on this phone, or connect to one you already have."</string>
     <string name="android_launch_loading" formatted="false">"Starting…"</string>
     <string name="android_launch_pick" formatted="false">"Choose the server to connect to."</string>
-    <string name="android_license_footer" formatted="false">"Full third-party notices are in THIRD_PARTY_NOTICES.md at the repository root (including fonts, desktop and web dependencies); the project\'s own license is in LICENSE."</string>
     <string name="android_license_gpl_linking_exception" formatted="false">"GPL-2.0 with linking exception"</string>
-    <string name="android_license_intro" formatted="false">"This app distributes JLaTeXMath (Android port) under GPL-2.0 with the linking exception, and runs third-party components such as Mermaid inside a WebView. GPL-2.0 requires license information to ship with the product, so components actually used are listed here grouped by license type and sorted by name within each group."</string>
+    <string name="android_license_gpl_note" formatted="false">"JLaTeXMath is released under GPL-2.0 with a linking exception: it may be linked with independent modules and distributed under a license of your choice. This app does not modify the library."</string>
     <string name="android_license_name_commonmark_autolink" formatted="false">"commonmark-java autolink extension"</string>
     <string name="android_license_name_commonmark_gfm_tables" formatted="false">"commonmark-java gfm-tables extension"</string>
     <string name="android_license_name_commonmark_task_list" formatted="false">"commonmark-java task-list-items extension"</string>
     <string name="android_license_name_compose" formatted="false">"AndroidX Jetpack Compose (with Material3)"</string>
-    <string name="android_license_name_go_deps" formatted="false">"Go server dependencies"</string>
     <string name="android_license_name_hilt" formatted="false">"Hilt (Dagger)"</string>
     <string name="android_license_name_jlatexmath" formatted="false">"JLaTeXMath (ru.noties:jlatexmath-android)"</string>
-    <string name="android_license_note_autolink" formatted="false">"Detects bare URLs and email addresses as links."</string>
-    <string name="android_license_note_commonmark" formatted="false">"Markdown parser; the three syntax extensions from the same release are listed separately."</string>
-    <string name="android_license_note_compose" formatted="false">"The Compose BOM is 2024.12.01. The BOM declares UI/Foundation/Runtime 1.7.6 and Material3 1.3.1, but HaliLib alpha03 pulls Compose up to 1.8.2; the APK actually ships Compose 1.8.2 and Material3 1.3.2."</string>
-    <string name="android_license_note_coroutines" formatted="false">"Coroutine runtime; settings, connection and streaming rely on it for threading."</string>
-    <string name="android_license_note_gfm_tables" formatted="false">"GFM table syntax."</string>
-    <string name="android_license_note_go_deps" formatted="false">"Modules used by the embedded Go server: golang.org/x/crypto, golang.org/x/sys, golang.org/x/term and modernc.org/sqlite, all BSD-3-Clause; the full list is in go.mod at the repository root."</string>
-    <string name="android_license_note_halilib" formatted="false">"Only RichTextString, lists and tables are used; its full renderer is not enabled. From alpha04 on it is compiled with Kotlin 2.3, which is incompatible with this project’s Kotlin 2.0.21, so it is pinned to alpha03."</string>
-    <string name="android_license_note_hilt" formatted="false">"Includes hilt-android and hilt-android-compiler (KSP annotation processing)."</string>
-    <string name="android_license_note_jlatexmath" formatted="false">"Copyleft: GPL-2.0 requires searchable license information to ship with the distribution, which is why this page exists. The linking exception allows the library to be linked with independent modules and distributed under a license of one’s choice; this project therefore stays MIT and does not modify the library. The TeX fonts bundled in the AAR carry separate OFL, Knuth and public-domain licenses."</string>
-    <string name="android_license_note_kotlin" formatted="false">"Language, standard library and the Compose compiler plugin."</string>
-    <string name="android_license_note_lucide" formatted="false">"The circle-plus icon (24x24 stroked vector) for the input card’s \"Add attachment\" was converted to an Android vector drawable; only the shape path is used, no icon pack was added."</string>
-    <string name="android_license_note_mermaid" formatted="false">"assets/mermaid/mermaid.min.js, copied verbatim from the web client’s mermaid@11.10.1. The bundle also contains upstream dependencies such as dagre and d3 (MIT / Apache-2.0); see LICENSE.txt in the same directory."</string>
-    <string name="android_license_note_okhttp" formatted="false">"HTTP client for the /api/v1 data plane and SSE streaming requests."</string>
-    <string name="android_license_note_prism4j" formatted="false">"The app.nekogram:prism4j maintenance branch; grammar definitions are ported from Prism.js (MIT) and used for code block highlighting."</string>
-    <string name="android_license_note_project" formatted="false">"Copyright (c) 2026 DeepSeek. The full license text is in LICENSE at the repository root; this project is a fork of deepseek-ai/chat-demo and is also released under MIT."</string>
-    <string name="android_license_note_serialization" formatted="false">"JSON serialization and its compiler plugin."</string>
-    <string name="android_license_note_task_list" formatted="false">"Checkboxes for GFM task lists."</string>
-    <string name="android_license_prefix" formatted="false">"License: {license}"</string>
-    <string name="android_license_section_copyleft" formatted="false">"Copyleft licenses"</string>
-    <string name="android_license_section_permissive" formatted="false">"Permissive licenses"</string>
-    <string name="android_license_section_project" formatted="false">"This project"</string>
+    <string name="android_license_version_line" formatted="false">"Version {version}"</string>
     <string name="android_listen_detail" formatted="false">"Only reachable from this device; cannot be changed."</string>
     <string name="android_loading_accounts" formatted="false">"Loading accounts…"</string>
     <string name="android_loading_backups" formatted="false">"Loading backups…"</string>
     <string name="android_loading_host" formatted="false">"Loading host settings…"</string>
+    <string name="android_loading_licenses" formatted="false">"Loading license…"</string>
     <string name="android_loading_sessions" formatted="false">"Loading chats…"</string>
     <string name="android_local" formatted="false">"This device"</string>
     <string name="android_local_account_only" formatted="false">"Accounts exist only on this device; passwords are never uploaded anywhere."</string>
     <string name="android_local_accounts" formatted="false">"Local accounts"</string>
     <string name="android_local_accounts_note" formatted="false">"Accounts are stored only on this device and are not synced to remote servers."</string>
     <string name="android_local_backups" formatted="false">"Local backups"</string>
-    <string name="android_local_detail" formatted="false">"Run the service on this phone; data stays on this device."</string>
-    <string name="android_local_init_body" formatted="false">"Setup creates the data directory and database on this phone, then you create the local account."</string>
+    <string name="android_local_detail" formatted="false">"The local service listens on 127.0.0.1 only and is not reachable from other devices."</string>
+    <string name="android_local_init_body" formatted="false">"Setup creates the local account, which you then use to sign in to the local service."</string>
     <string name="android_local_init_needed" formatted="false">"A data directory and database are needed first"</string>
-    <string name="android_local_init_progress" formatted="false">"Creating the data directory and database; the account setup follows."</string>
-    <string name="android_local_not_initialized" formatted="false">"This device is not set up yet"</string>
+    <string name="android_local_init_progress" formatted="false">"When setup finishes you can start chatting."</string>
+    <string name="android_local_not_initialized" formatted="false">"Not initialized"</string>
     <string name="android_local_process_not_started" formatted="false">"The local service process did not start."</string>
     <string name="android_local_service_no_response" formatted="false">"The local service did not respond. Check that it is still running."</string>
     <string name="android_local_service_running" formatted="false">"The local service is running."</string>
-    <string name="android_local_service_running_title" formatted="false">"Local service running"</string>
-    <string name="android_local_service_stopped" formatted="false">"Local service stopped"</string>
-    <string name="android_local_service_stopped_body" formatted="false">"The service is stopped; all data is still here. Start it to keep chatting."</string>
+    <string name="android_local_service_running_title" formatted="false">"Running"</string>
+    <string name="android_local_service_stopped" formatted="false">"Stopped"</string>
+    <string name="android_local_service_stopped_body" formatted="false">"Start it and sign in to the local service to chat."</string>
     <string name="android_local_service_unreachable" formatted="false">"Cannot reach the local service. Check that it is running."</string>
-    <string name="android_local_start_failed" formatted="false">"Local startup failed"</string>
+    <string name="android_local_start_failed" formatted="false">"Initialization failed"</string>
     <string name="android_login_incorrect" formatted="false">"Incorrect username or password. Try again."</string>
     <string name="android_login_session_lost" formatted="false">"Signed in, but the session was lost immediately (the cookie was not saved)."</string>
-    <string name="android_logout_body" formatted="false">"Only the sign-in credentials on this device are removed; accounts, chats and attachments are untouched."</string>
+    <string name="android_logout_body" formatted="false">"Only the sign-in credentials saved on this device are cleared, and accounts, chats and attachments stay."</string>
     <string name="android_math_empty" formatted="false">"Formula is empty; showing the source"</string>
     <string name="android_math_layout_error" formatted="false">"Formula layout failed; showing the source"</string>
     <string name="android_math_renderer_unavailable" formatted="false">"Formula renderer unavailable; showing the source"</string>
@@ -241,9 +214,9 @@
     <string name="android_release_to_cancel" formatted="false">"Release to cancel"</string>
     <string name="android_release_to_send" formatted="false">"Release to send"</string>
     <string name="android_remote" formatted="false">"Remote"</string>
-    <string name="android_remote_detail" formatted="false">"Connect to your own server (https) for sign-in and chat only."</string>
+    <string name="android_remote_detail" formatted="false">"You deploy and maintain the remote server yourself."</string>
     <string name="android_remote_failed_body" formatted="false">"Cannot reach this server. Check the network and address, or try another server."</string>
-    <string name="android_remote_offline" formatted="false">"Remote disconnected"</string>
+    <string name="android_remote_offline" formatted="false">"Connection lost"</string>
     <string name="android_remote_offline_body" formatted="false">"The connection is closed but credentials are kept; reconnecting does not need the password."</string>
     <string name="android_remote_server" formatted="false">"Remote server"</string>
     <string name="android_remote_still_unreachable" formatted="false">"Still cannot reach this server. Check your network and try again."</string>
@@ -254,7 +227,7 @@
     <string name="android_replying" formatted="false">"Replying…"</string>
     <string name="android_restart" formatted="false">"Restart"</string>
     <string name="android_restore_and_restart" formatted="false">"Restore and restart"</string>
-    <string name="android_restore_body" formatted="false">"Replaces the current data with {time}; this cannot be undone."</string>
+    <string name="android_restore_body" formatted="false">"This backup from {time} replaces the current data. This cannot be undone."</string>
     <string name="android_restore_title" formatted="false">"Restore backup?"</string>
     <string name="android_role" formatted="false">"Role"</string>
     <string name="android_role_admin" formatted="false">"Administrator"</string>
@@ -281,7 +254,7 @@
     <string name="android_session_save_failed" formatted="false">"This chat could not be saved; changes may not be persisted."</string>
     <string name="android_sessions" formatted="false">"Chats"</string>
     <string name="android_settings" formatted="false">"Settings"</string>
-    <string name="android_setup_complete" formatted="false">"Setup complete"</string>
+    <string name="android_setup_complete" formatted="false">"Initialization complete"</string>
     <string name="android_sign_in_and_chat" formatted="false">"Sign in and start chatting"</string>
     <string name="android_slide_back_to_continue" formatted="false">"Slide back to continue"</string>
     <string name="android_slide_up_to_cancel" formatted="false">"Slide up to cancel"</string>
@@ -328,4 +301,32 @@
     <string name="android_voice_unclear" formatted="false">"Didn\'t catch that. Please try again."</string>
     <string name="android_web_page" formatted="false">"web page"</string>
     <string name="android_write_failed" formatted="false">"Cannot write to this location"</string>
+    <string name="android_current_badge" formatted="false">"Current"</string>
+    <string name="android_using_now" formatted="false">"In use"</string>
+    <string name="android_local_option_desc" formatted="false">"Backend included. Works out of the box, not reachable from other devices."</string>
+    <string name="android_local_loopback" formatted="false">"127.0.0.1 · model calls need internet"</string>
+    <string name="android_remote_option_desc" formatted="false">"Enter an address to sign in to your own server."</string>
+    <string name="android_picker_note" formatted="false">"You deploy and maintain the remote server yourself."</string>
+    <string name="android_status_preparing" formatted="false">"Preparing"</string>
+    <string name="android_status_listen" formatted="false">"Listen"</string>
+    <string name="android_connected" formatted="false">"Connected"</string>
+    <string name="android_local_init_failed" formatted="false">"Initialization failed. Check storage and try again."</string>
+    <string name="android_step_create_dir" formatted="false">"Create data directory"</string>
+    <string name="android_step_init_db" formatted="false">"Initialize database"</string>
+    <string name="android_step_create_account" formatted="false">"Create local account"</string>
+    <string name="android_ready_note" formatted="false">"All three steps are done. Start the service and chat."</string>
+    <string name="android_local_maintenance" formatted="false">"Local maintenance"</string>
+    <string name="android_accounts_summary" formatted="false">"{role} · {count} total"</string>
+    <string name="android_backups_summary" formatted="false">"{count} backups"</string>
+    <string name="android_no_backups_summary" formatted="false">"No backups yet"</string>
+    <string name="android_host_summary" formatted="false">"Listen · API · directory"</string>
+    <string name="android_address_hint" formatted="false">"Enter the full address without /api/v1"</string>
+    <string name="android_prep_title" formatted="false">"Before you start"</string>
+    <string name="android_prep_server" formatted="false">"A server with chat-deepseek deployed"</string>
+    <string name="android_prep_credentials" formatted="false">"The username and password on that server"</string>
+    <string name="android_account_create_hint" formatted="false">"This account signs in to the local service. Use at least 8 characters."</string>
+    <string name="android_login_note_remote" formatted="false">"Sign in with the account on that server; you go straight to chat."</string>
+    <string name="android_login_note_local" formatted="false">"Sign in with the account on the local service; you go straight to chat."</string>
+    <string name="android_logout_title" formatted="false">"Log out?"</string>
+    <string name="android_api_key_placeholder" formatted="false">"Enter API Key"</string>
 </resources>

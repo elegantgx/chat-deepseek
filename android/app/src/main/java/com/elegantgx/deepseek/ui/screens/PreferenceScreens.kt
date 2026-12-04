@@ -50,6 +50,7 @@ import com.elegantgx.deepseek.ui.components.DsChoiceRow
 import com.elegantgx.deepseek.ui.components.DsFormMessage
 import com.elegantgx.deepseek.ui.components.DsIcon
 import com.elegantgx.deepseek.ui.components.DsMessageTone
+import com.elegantgx.deepseek.ui.components.DsModalDialog
 import com.elegantgx.deepseek.ui.components.DsText
 import com.elegantgx.deepseek.ui.i18n.text
 import com.elegantgx.deepseek.ui.i18n.tr
@@ -158,7 +159,7 @@ fun FontSizeScreen(
                 ) {
                     DsText(
                         text = tr(R.string.android_font_preview_title),
-                        style = DsType.row,
+                        style = DsType.previewBubble,
                         color = dsColors.text,
                     )
                 }
@@ -166,13 +167,13 @@ fun FontSizeScreen(
             DsText(
                 text = tr(R.string.android_font_preview_body1),
                 modifier = Modifier.padding(top = 26.dp),
-                style = DsType.body,
+                style = DsType.previewText,
                 color = dsColors.text,
             )
             DsText(
                 text = tr(R.string.android_font_preview_body2),
                 modifier = Modifier.padding(top = 26.dp),
-                style = DsType.body,
+                style = DsType.previewText,
                 color = dsColors.text,
             )
         }
@@ -251,13 +252,6 @@ private fun FontSizePanel(
                 enabled = !follow && enabled,
                 onChange = onStep,
                 onChangeFinished = onStepFinished,
-            )
-            // 「跟随系统时这些档位不生效」：滑块禁用时唯一的解释，留在面板里不抢视觉。
-            DsText(
-                text = tr(R.string.android_font_follow_note),
-                modifier = Modifier.padding(top = 8.dp),
-                style = DsType.small,
-                color = dsColors.text3,
             )
         }
     }
@@ -365,7 +359,7 @@ private fun FontSizeSliderTrack(
                     .align(Alignment.CenterStart)
                     .offset(x = width * f - 0.75.dp)
                     .size(width = 1.5.dp, height = 12.dp)
-                    .background(if (enabled) dsColors.tick else dsColors.tick.copy(alpha = 0.45f)),
+                    .background(dsColors.tick),
             )
         }
         Box(
@@ -375,7 +369,7 @@ private fun FontSizeSliderTrack(
                 .size(26.dp)
                 .then(if (LocalDarkTheme.current) Modifier else Modifier.shadow(2.dp, CircleShape))
                 .clip(CircleShape)
-                .background(if (enabled) dsColors.card else dsColors.fill),
+                .background(dsColors.card),
         )
     }
 }
@@ -472,18 +466,24 @@ fun AppearanceDialogScreen(
                 selected = choice == "system",
                 onSelect = { choice = "system" },
                 enabled = !working,
+                rowHeight = DsDimens.choiceRow,
+                paddingH = 22.dp,
             )
             DsChoiceRow(
                 label = stringResource(R.string.avatar_menu_settings_dialog_theme_select_light_option),
                 selected = choice == "light",
                 onSelect = { choice = "light" },
                 enabled = !working,
+                rowHeight = DsDimens.choiceRow,
+                paddingH = 22.dp,
             )
             DsChoiceRow(
                 label = stringResource(R.string.avatar_menu_settings_dialog_theme_select_dark_option),
                 selected = choice == "dark",
                 onSelect = { choice = "dark" },
                 enabled = !working,
+                rowHeight = DsDimens.choiceRow,
+                paddingH = 22.dp,
             )
         }
     }
@@ -530,7 +530,7 @@ fun LanguageDialogScreen(
     SettingsScreen(ui, info, onEvent) {
         PreferenceChoiceDialog(
             title = stringResource(R.string.settings_locale_preference),
-            icon = R.drawable.ds_globe,
+            icon = R.drawable.ds_globe_line,
             working = working,
             error = error,
             onConfirm = ::save,
@@ -541,18 +541,24 @@ fun LanguageDialogScreen(
                 selected = choice == "system",
                 onSelect = { choice = "system" },
                 enabled = !working,
+                rowHeight = DsDimens.choiceRow,
+                paddingH = 22.dp,
             )
             DsChoiceRow(
                 label = stringResource(R.string.android_language_zh),
                 selected = choice == "zh-CN",
                 onSelect = { choice = "zh-CN" },
                 enabled = !working,
+                rowHeight = DsDimens.choiceRow,
+                paddingH = 22.dp,
             )
             DsChoiceRow(
                 label = "English",
                 selected = choice == "en-US",
                 onSelect = { choice = "en-US" },
                 enabled = !working,
+                rowHeight = DsDimens.choiceRow,
+                paddingH = 22.dp,
             )
         }
     }
@@ -576,11 +582,9 @@ private fun PreferenceChoiceDialog(
     @DrawableRes icon: Int? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = { if (!working) onDismiss() },
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false,
-        ),
+    DsModalDialog(
+        onDismissRequest = onDismiss,
+        dismissEnabled = !working,
     ) {
         Box(
             modifier = Modifier
@@ -608,11 +612,14 @@ private fun PreferenceChoiceDialog(
                 }
                 DsText(
                     text = title,
-                    modifier = Modifier.padding(
-                        start = 20.dp,
-                        end = 20.dp,
-                        top = if (icon != null) 8.dp else 22.dp,
-                    ),
+                    // 同 DsConfirmDialog：块级居中要 fillMaxWidth，否则 wrap 宽度的 textAlign 不生效。
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = if (icon != null) 8.dp else 22.dp,
+                        ),
                     style = DsType.modalTitle,
                     color = dsColors.text,
                     textAlign = TextAlign.Center,
@@ -623,7 +630,7 @@ private fun PreferenceChoiceDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(dsColors.borderSoft),
+                            .background(dsColors.divider),
                     )
                     content()
                 }
@@ -638,7 +645,7 @@ private fun PreferenceChoiceDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(dsColors.borderSoft),
+                        .background(dsColors.divider),
                 )
                 Box(
                     modifier = Modifier

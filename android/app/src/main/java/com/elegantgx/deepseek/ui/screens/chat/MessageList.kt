@@ -482,6 +482,15 @@ private fun AssistantMessageRow(
             )
         }
         if (!streaming && !message.isPending) {
+            // 稿件 chat-main-stopped：已停止生成 → 继续生成 → 复制/朗读/重新生成 → 分支行。
+            // 所以继续生成是操作行**上面**的独立按钮，不再塞在操作行下面。
+            if (canContinueReply(message) && !busy) {
+                DsSmallOutlineButton(
+                    text = stringResource(R.string.continue_generating),
+                    onClick = { onContinue(message.id) },
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
             // 来源条在正文下面、操作行上面（稿子里就是这一层）：点开才是 42 来源卡。
             SourceBar(message = message, onOpenSources = { id -> onOpenSources(id, null) })
             ReplyActions(
@@ -493,7 +502,6 @@ private fun AssistantMessageRow(
                 onCopy = onCopy,
                 onSpeak = onSpeak,
                 onRegenerate = onRegenerate,
-                onContinue = onContinue,
             )
             BranchSwitcher(versions = versions, busy = busy, onSelectVersion = onSelectVersion)
         }
@@ -569,6 +577,10 @@ private fun ThinkingArea(
     onToggle: () -> Unit,
 ) {
     val title = thinkingTitle(reply, now) ?: return
+    // 稿件给了两种箭头：思考进行中（5 行窗口）是竖向双箭头 i-expand（表示窗口内还能上下滚），
+    // 思考结束后展开全文才是向下的单箭头；收起态用 chevron-right。之前两种都用右侧箭头转 90°，
+    // 进行中的那一屏对不上。
+    val thinking = isThinkingInProgress(reply)
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -599,11 +611,12 @@ private fun ThinkingArea(
                 overflow = TextOverflow.Ellipsis,
             )
             DsIcon(
-                icon = R.drawable.ds_chevron_right,
+                icon = if (expanded && thinking) R.drawable.ds_expand else R.drawable.ds_chevron_right,
                 contentDescription = null,
                 size = 14.dp,
                 tint = dsColors.text3,
-                modifier = Modifier.rotate(if (expanded) 90f else 0f),
+                // 双箭头本身就是上下方向；单箭头展开后转 90° 变成向下的箭头。
+                modifier = Modifier.rotate(if (expanded && !thinking) 90f else 0f),
             )
         }
         if (expanded) {
@@ -611,7 +624,6 @@ private fun ThinkingArea(
             // 整段消失，边想边搜看起来就像思考断成了两截（2026-12-01 真机发现的缺口）。
             val steps = remember(reply.raw) { replySteps(reply) }
             val contentColor = dsColors.text3
-            val thinking = isThinkingInProgress(reply)
             if (thinking) {
                 // 思考进行中：固定 5 行窗口，内容贴底、自动跟到最新；用户摸过就停。
                 val scrollState = rememberScrollState()
@@ -696,7 +708,6 @@ private fun ReplyActions(
     onCopy: (String) -> Unit,
     onSpeak: (Message.Assistant) -> Unit,
     onRegenerate: (String) -> Unit,
-    onContinue: (String) -> Unit,
 ) {
     Column(modifier = Modifier.padding(top = 10.dp)) {
         Row(
@@ -733,13 +744,6 @@ private fun ReplyActions(
                 buttonSize = DsDimens.actionButton,
                 iconSize = DsDimens.actionIcon,
                 tint = dsColors.text3,
-            )
-        }
-        if (canContinueReply(message) && !busy) {
-            DsSmallOutlineButton(
-                text = stringResource(R.string.continue_generating),
-                onClick = { onContinue(message.id) },
-                modifier = Modifier.padding(top = 10.dp),
             )
         }
     }

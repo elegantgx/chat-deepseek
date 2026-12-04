@@ -1,5 +1,8 @@
 package com.elegantgx.deepseek.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,15 +40,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.elegantgx.deepseek.BuildConfig
 import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.admin.AdminResult
+import com.elegantgx.deepseek.data.admin.AccountRole
+import com.elegantgx.deepseek.data.admin.LocalAccount
+import com.elegantgx.deepseek.data.admin.LocalAdmin
 import com.elegantgx.deepseek.data.connection.Busy
+import com.elegantgx.deepseek.data.connection.InitPacing
 import com.elegantgx.deepseek.data.connection.Route
+import com.elegantgx.deepseek.data.connection.Server
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.connection.displayOrigin
-import com.elegantgx.deepseek.data.connection.label
-import com.elegantgx.deepseek.data.net.ServerTarget
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.ui.components.DsBadge
 import com.elegantgx.deepseek.ui.components.DsConfirmDialog
@@ -59,10 +68,16 @@ import com.elegantgx.deepseek.ui.components.DsNote
 import com.elegantgx.deepseek.ui.components.DsPill
 import com.elegantgx.deepseek.ui.components.DsPillField
 import com.elegantgx.deepseek.ui.components.DsPillTone
+import com.elegantgx.deepseek.ui.components.DsPrepRow
 import com.elegantgx.deepseek.ui.components.DsPrimaryButton
 import com.elegantgx.deepseek.ui.components.DsSecondaryButton
 import com.elegantgx.deepseek.ui.components.DsSettingsGroup
 import com.elegantgx.deepseek.ui.components.DsSettingsRow
+import com.elegantgx.deepseek.ui.components.DsSpinner
+import com.elegantgx.deepseek.ui.components.DsStep
+import com.elegantgx.deepseek.ui.components.DsStepState
+import com.elegantgx.deepseek.ui.components.DsStepsProgressCard
+import com.elegantgx.deepseek.ui.components.DsStepsCard
 import com.elegantgx.deepseek.ui.components.DsText
 import com.elegantgx.deepseek.ui.i18n.text
 import com.elegantgx.deepseek.ui.i18n.tr
@@ -70,73 +85,60 @@ import com.elegantgx.deepseek.ui.theme.DsDimens
 import com.elegantgx.deepseek.ui.theme.DsShapes
 import com.elegantgx.deepseek.ui.theme.DsType
 import com.elegantgx.deepseek.ui.theme.dsColors
+import kotlinx.coroutines.delay
 
 /**
- * 连接链（01–06、08–10、14/44、16/46、18/19/45、47）的换装表现层。
+ * 连接链（01–06、08–10、14/15、16/17、18/19、44/45、46、47）的换装表现层。
  *
- * 结构、层次、信息密度按 `docs/android/mockups/screens/{launch,server-*}.html` 与
- * `mockup.css`；颜色/字号/圆角/关键尺寸一律走 `DsColors`/`DsType`/`DsShapes`/`DsDimens`
- * 与共享组件（`DsForms`/`DsComponents`/`ScreenScaffold`）。
+ * 事实源是 `docs/android/mockups/screens/{launch,server-*,account-create*}.html` 与 `mockup.css`：
+ * 这一轮按稿逐屏核对了结构、间距、按钮形状、错误位置与文案（2026-12-05），不再用
+ * 「语义相近的旧文案/旧间距」凑。几处稿件里写死的规矩：
  *
- * **交互不动**：事件名、按钮数量、读到的字段与函数签名都保持 3a-1 的样子
- *（`AppRoot` 直接调用这些函数），这里只换皮。
+ * - 02 有两套画法（`UiState.firstUse`）：首次只有两个**描边胶囊**动作；日常给当前那台
+ *   加「当前」徽章 + 状态，动作用 46 高的**灰底禁用胶囊**「当前使用中」。主按钮在这里是错的。
+ * - 整宽动作都是 `.btn-block`（胶囊形），状态卡里的并排按钮才是 12 圆角。
+ * - 失败原因（`.loop-note.is-danger`）画在出问题的那张卡下面，不放到页面顶部。
+ * - 03/04/05/08 的 `.steps-card` 是三步竖条：数据目录（DI 建好）→ 数据库（ipc 打开）→
+ *   本机账户（06 那张表）；09/10 的「本机维护」是三行 64 高的双行设置行。
  *
- * 用到的稿件结构（`mockup.css` 的类）在本文件的一对一落点：
- * - `.status-card`/`.status-head`/`.status-dot`/`.status-text`/`.kv-list`/`.kv`
- *   → [SystemStatusCard] + [KvRow]；
- * - `.settings-group`/`.settings-card`/`.settings-row` → `DsSettingsGroup`/`DsSettingsRow`；
- * - `.server-option`/`.opt-*` → [ServerOptionCard]；
- * - `.form-card`/`.field-label`/`.field`/`.field-hint` → `DsFormCard` + `DsField`；
- * - `.loop-note` → `DsNote`；`.pill-field` → `DsPillField`；`.modal` → `DsConfirmDialog`；
- * - `.login-page`/`.auth-appbar`/`.login-body`/`.login-server` → [AuthPage]。
- *
- * 稿子里有、但当前数据层/文案层还拿不到的东西（版本号以外的服务端元数据、维护行副标题、
- * 初始化步骤文案等）统一在交付汇报里列缺口，不在屏里自造。
+ * 交互不动：事件名、按钮数量、读到的字段与函数签名保持 3a-1 的样子（`AppRoot` 直接调用）。
  */
-
 // ---------- 01 首次启动 ----------
 
 @Composable
 fun LaunchScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
     // 冷启动期间还不知道该去哪一屏（Bootstrapping）：只画品牌鲸鱼，不给一个「可能点错」的入口。
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(dsColors.bg),
-        contentAlignment = Alignment.Center,
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            // 稿子 `.launch-whale`：132dp、brand 色；`.launch-center` 与按钮同组垂直居中、间距 44。
-            DsIcon(
-                icon = R.drawable.ds_whale,
-                contentDescription = null,
-                size = 132.dp,
-                tint = dsColors.brand,
+        // 稿子 `.launch-whale`：132dp、brand 色；`.launch-center` 与按钮同组垂直居中、间距 44。
+        DsIcon(
+            icon = R.drawable.ds_whale,
+            contentDescription = null,
+            size = 132.dp,
+            tint = dsColors.brand,
+        )
+        if (ui.busy == Busy.Bootstrapping) {
+            DsText(
+                text = tr(R.string.android_launch_loading),
+                modifier = Modifier.padding(top = 44.dp),
+                style = DsType.caption,
+                color = dsColors.text3,
             )
-            if (ui.busy == Busy.Bootstrapping) {
-                DsText(
-                    text = tr(R.string.android_launch_loading),
-                    modifier = Modifier.padding(top = 44.dp),
-                    style = DsType.caption,
-                    color = dsColors.text3,
-                )
-            } else {
-                Spacer(Modifier.height(44.dp))
-                DsPrimaryButton(
-                    text = tr(R.string.android_choose_server),
-                    onClick = { onEvent(UiEvent.OpenPicker) },
-                    height = DsDimens.buttonLarge,
-                    shape = DsShapes.pill,
-                    textStyle = DsType.buttonLarge,
-                )
-            }
+        } else {
+            Spacer(Modifier.height(44.dp))
+            DsPrimaryButton(
+                text = tr(R.string.android_choose_server),
+                onClick = { onEvent(UiEvent.OpenPicker) },
+                height = DsDimens.buttonLarge,
+                shape = DsShapes.pill,
+                textStyle = DsType.buttonLarge,
+            )
         }
     }
 }
@@ -144,48 +146,85 @@ fun LaunchScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
 // ---------- 02 切换或添加服务器 ----------
 
 @Composable
-fun PickerScreen(ui: UiState, info: ConnectionInfo, onEvent: (UiEvent) -> Unit) {
-    val target = info.target
-    val localCurrent = target is ServerTarget.Local
-    val remote = target as? ServerTarget.Remote
-    // 稿子的「当前」徽章只说站的是哪台：显示名来自 ConnectionInfo，不额外读路由。
-    val currentLabel = info.serverLabel?.let { tr(R.string.android_current_server, "server" to it.text()) }
+fun PickerScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
+    // 「现在站在哪台」以路由为准：02 自己的 current 是切走前的服务器，不另读一份可能过期的 info。
+    val current = (ui.route as? Route.Picker)?.current
+    val localCurrent = current is Server.Local
+    val remoteCurrent = current as? Server.Remote
+    val showCurrent = !ui.firstUse && current != null
     ScreenScaffold(tr(R.string.android_server), ui, onEvent) {
-        ServerOptionCard(
-            title = tr(R.string.android_local),
-            icon = R.drawable.ds_phone,
-            desc = tr(R.string.android_local_detail),
-            // 稿子的 `.opt-mono` 是「127.0.0.1 · 无需网络」；「无需网络」这半句还没有文案，
-            // 先只在确实连着本机时显示真实监听地址。
-            mono = (target as? ServerTarget.Local)?.listen,
-            badge = if (localCurrent) currentLabel else null,
-            current = localCurrent,
-        ) {
-            DsPrimaryButton(
-                text = tr(R.string.android_connect_local),
-                onClick = { onEvent(UiEvent.PickLocal) },
-                enabled = ui.busy == Busy.None,
-            )
-        }
-        ServerOptionCard(
-            title = tr(R.string.android_remote),
-            icon = R.drawable.ds_globe,
-            desc = tr(R.string.android_remote_detail),
-            mono = remote?.origin,
-            badge = if (remote != null) currentLabel else null,
-            current = remote != null,
-        ) {
-            DsGhostButton(
-                text = tr(R.string.android_connect_remote),
-                onClick = { onEvent(UiEvent.PickRemote) },
-                enabled = ui.busy == Busy.None,
-            )
-        }
-        // 稿子 `.picker-notes`：远程维护提示还没有文案；本机在跑时用它自己的状态句代替。
-        if (ui.localRunning) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ServerOptionCard(
+                title = tr(R.string.android_local),
+                icon = R.drawable.ds_phone,
+                desc = tr(R.string.android_local_option_desc),
+                mono = tr(R.string.android_local_loopback),
+                badge = if (showCurrent && localCurrent) tr(R.string.android_current_badge) else null,
+                status = if (showCurrent && localCurrent) {
+                    if (ui.localRunning) {
+                        tr(R.string.android_local_service_running_title) to dsColors.green
+                    } else {
+                        tr(R.string.android_local_service_stopped) to dsColors.dotMute
+                    }
+                } else {
+                    null
+                },
+                current = showCurrent && localCurrent,
+            ) {
+                if (showCurrent && localCurrent) {
+                    // 稿子 `.btn.is-disabled`：fill 底 + ink-3 字、46 高胶囊，不是主按钮。
+                    DsSecondaryButton(
+                        text = tr(R.string.android_using_now),
+                        onClick = {},
+                        enabled = false,
+                        height = DsDimens.serverOptionAction,
+                        shape = DsShapes.pill,
+                    )
+                } else {
+                    DsGhostButton(
+                        text = tr(R.string.android_connect_local),
+                        onClick = { onEvent(UiEvent.PickLocal) },
+                        enabled = ui.busy == Busy.None,
+                        height = DsDimens.serverOptionAction,
+                        shape = DsShapes.pill,
+                    )
+                }
+            }
+            ServerOptionCard(
+                title = tr(R.string.android_remote),
+                icon = R.drawable.ds_globe_line,
+                desc = tr(R.string.android_remote_option_desc),
+                mono = remoteCurrent?.origin,
+                badge = if (showCurrent && remoteCurrent != null) tr(R.string.android_current_badge) else null,
+                status = if (showCurrent && remoteCurrent != null) {
+                    tr(R.string.android_connected) to dsColors.green
+                } else {
+                    null
+                },
+                current = showCurrent && remoteCurrent != null,
+            ) {
+                if (showCurrent && remoteCurrent != null) {
+                    DsSecondaryButton(
+                        text = tr(R.string.android_using_now),
+                        onClick = {},
+                        enabled = false,
+                        height = DsDimens.serverOptionAction,
+                        shape = DsShapes.pill,
+                    )
+                } else {
+                    DsGhostButton(
+                        text = tr(R.string.android_connect_remote),
+                        onClick = { onEvent(UiEvent.PickRemote) },
+                        enabled = ui.busy == Busy.None,
+                        height = DsDimens.serverOptionAction,
+                        shape = DsShapes.pill,
+                    )
+                }
+            }
+            // `.picker-notes`：与上一张卡 24、左缩进 20（内容列已缩进 18）。
             DsText(
-                text = tr(R.string.android_local_service_running),
-                modifier = Modifier.padding(start = 20.dp),
+                text = tr(R.string.android_picker_note),
+                modifier = Modifier.padding(start = 2.dp, top = 8.dp),
                 style = DsType.small,
                 color = dsColors.text3,
             )
@@ -196,13 +235,14 @@ fun PickerScreen(ui: UiState, info: ConnectionInfo, onEvent: (UiEvent) -> Unit) 
 // ---------- 03 本机未初始化 ----------
 
 @Composable
-fun ServerUninitScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold(tr(R.string.android_local), ui, onEvent) {
+fun ServerUninitScreen(ui: UiState, admin: LocalAdmin, onEvent: (UiEvent) -> Unit) {
+    val facts = rememberLocalFacts(admin, reloadKey = ui.busy)
+    ScreenScaffold(tr(R.string.android_local), ui, onEvent, showError = false) {
         SystemStatusCard(
             status = tr(R.string.android_local_not_initialized),
             dot = dsColors.dotMute,
             pill = tr(R.string.android_builtin_backend),
-            rows = localServerRows(null),
+            rows = localServerRows(facts),
         ) {
             DsPrimaryButton(
                 text = tr(R.string.android_initialize),
@@ -219,14 +259,33 @@ fun ServerUninitScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
 // ---------- 04 本机准备中 ----------
 
 @Composable
-fun ServerPreparingScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    // 忙碌条由壳画；这一屏本身只说明「正在初始化、不要走开」，动作按钮按稿变灰。
-    ScreenScaffold(tr(R.string.android_local), ui, onEvent) {
+fun ServerPreparingScreen(ui: UiState, admin: LocalAdmin, onEvent: (UiEvent) -> Unit) {
+    val facts = rememberLocalFacts(admin, reloadKey = ui.busy)
+    // 04 只负责前两步（第三步就是 06 那张表）：进度从 0 匀速推到 2，绿色竖线一路平滑长过去；
+    // 到整数时当前步的转圈交叉淡成对钩、下一步开始转圈，最后第三步进入「进行中」并交棒给 06。
+    // 真实初始化可能比动画快：执行器会按 InitPacing.MIN_DISPLAY_MS 兜住停留时长。
+    val initProgress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        initProgress.animateTo(
+            targetValue = 2f,
+            animationSpec = tween(
+                durationMillis = (InitPacing.STEP_MS * 2).toInt(),
+                easing = LinearEasing,
+            ),
+        )
+    }
+
+    ScreenScaffold(
+        tr(R.string.android_local),
+        ui,
+        onEvent,
+        showError = false,
+    ) {
         SystemStatusCard(
-            status = tr(R.string.android_initializing),
+            status = tr(R.string.android_status_preparing),
             dot = dsColors.brand,
             pill = tr(R.string.android_builtin_backend),
-            rows = localServerRows(null),
+            rows = localServerRows(facts),
         ) {
             // 稿子 `.btn.is-disabled` 是灰底灰字（不是主按钮的半透明蓝），用禁用的次要按钮表达。
             DsSecondaryButton(
@@ -236,21 +295,46 @@ fun ServerPreparingScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
                 enabled = false,
             )
         }
+        Box(Modifier.padding(top = 12.dp)) {
+            // 进度的读取收在这个小 composable 里：动画每帧只重绘这张步骤卡，
+            // 不让整屏（状态卡、事实行）跟着 60fps 重组。
+            InitStepsCard(initProgress)
+        }
         DsNote(tr(R.string.android_local_init_progress))
     }
+}
+
+/** 04/08 共用的步骤卡：进度每帧从 [Animatable] 读一次，重组范围只限这张卡。 */
+@Composable
+private fun InitStepsCard(progress: Animatable<Float, *>) {
+    DsStepsProgressCard(
+        labels = listOf(
+            tr(R.string.android_step_create_dir),
+            tr(R.string.android_step_init_db),
+            tr(R.string.android_step_create_account),
+        ),
+        progress = progress.value,
+    )
 }
 
 // ---------- 05 本机初始化失败 ----------
 
 @Composable
-fun ServerFailedScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    // 失败原因（稿子 `.loop-note.is-danger`）由壳顶部的错误行承担，避免同一句红字出现两次。
-    ScreenScaffold(tr(R.string.android_local), ui, onEvent) {
+fun ServerFailedScreen(ui: UiState, admin: LocalAdmin, onEvent: (UiEvent) -> Unit) {
+    val facts = rememberLocalFacts(admin, reloadKey = ui.busy)
+    // 05 只有「初始化失败」这一个事实，ipc 不报失败发生在哪一步；按稿把失败落在第一步
+    //（数据目录），并在 `docs/android-visual.md` 的已知偏差里记这一点。
+    val steps = listOf(
+        DsStep(tr(R.string.android_step_create_dir), DsStepState.Failed),
+        DsStep(tr(R.string.android_step_init_db), DsStepState.Pending),
+        DsStep(tr(R.string.android_step_create_account), DsStepState.Pending),
+    )
+    ScreenScaffold(tr(R.string.android_local), ui, onEvent, showError = false) {
         SystemStatusCard(
             status = tr(R.string.android_local_start_failed),
             dot = dsColors.danger,
             pill = tr(R.string.android_builtin_backend),
-            rows = localServerRows(null),
+            rows = localServerRows(facts),
         ) {
             DsPrimaryButton(
                 text = tr(R.string.retry),
@@ -259,6 +343,9 @@ fun ServerFailedScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
                 enabled = ui.busy == Busy.None,
             )
         }
+        // 稿子 `.loop-note.is-danger`：失败原因紧贴状态卡下面。
+        ui.error?.let { DsNote(it.text(), tone = DsMessageTone.Error) }
+        Box(Modifier.padding(top = 12.dp)) { DsStepsCard(steps) }
         SwitchServerRow(onEvent)
     }
 }
@@ -274,7 +361,7 @@ fun AccountCreateScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
     // 提交的仍然是 UiEvent.SubmitAccount(user, pass)，不新增事件。
     val mismatch = confirm.isNotEmpty() && confirm != pass
     val filled = user.isNotBlank() && pass.isNotEmpty() && confirm == pass
-    ScreenScaffold(tr(R.string.android_create_local_account), ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_create_local_account), ui, onEvent, showError = false) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DsPillField(
                 value = user,
@@ -284,6 +371,13 @@ fun AccountCreateScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
                 // 07 的字段错误渲染：用户名框红描边（服务端只回「创建失败」，指不出是哪一个）。
                 error = ui.error != null,
             )
+            // 稿子 07：`.form-error` 紧贴出错的用户名框（12/18 红字、左缩进 4）。
+            ui.error?.let {
+                DsFormMessage(
+                    text = it.text(),
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
             DsPillField(
                 value = pass,
                 onValueChange = { pass = it },
@@ -300,22 +394,23 @@ fun AccountCreateScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
                 password = true,
                 keyboardType = KeyboardType.Password,
             )
+            if (mismatch) {
+                DsFormMessage(
+                    text = tr(R.string.android_password_mismatch),
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+            // 稿子 `.pill-hint`：没有错误时才出现（07 的错误态里这行让位给红字）。
+            if (ui.error == null && !mismatch) {
+                DsText(
+                    text = tr(R.string.android_account_create_hint),
+                    modifier = Modifier.padding(start = 4.dp),
+                    style = DsType.fieldHint,
+                    color = dsColors.text3,
+                )
+            }
         }
-        if (mismatch) {
-            DsFormMessage(
-                text = tr(R.string.android_password_mismatch),
-                modifier = Modifier.padding(start = 4.dp),
-            )
-        }
-        // 稿子 `.pill-hint`：「这个账户用来登录本机服务，密码至少 8 位。」还没有文案，
-        // 先用现有的「账户只存在本机」这句（同一段说明的位置）。
-        DsText(
-            text = tr(R.string.android_local_account_only),
-            modifier = Modifier.padding(start = 4.dp),
-            style = DsType.small,
-            color = dsColors.text3,
-        )
-        // 07 就是这一屏的字段错误渲染：按钮禁用，而不是按下去才说不行。
+        // 稿子 `.pill-submit`：与提示 20（内容列 12 + 8）。
         Box(Modifier.padding(top = 8.dp)) {
             DsPrimaryButton(
                 text = tr(R.string.android_create),
@@ -329,19 +424,34 @@ fun AccountCreateScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
     }
 }
 
-// ---------- 08 初始化完成（不停留，自动进 09） ----------
+// ---------- 08 初始化完成（停几秒，自动进 09） ----------
 
 @Composable
-fun ServerReadyScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    // 08 不停留：落上来就自动进 09，所以按 3a-1 的约定不给返回入口（壳的 back=false）。
-    ScreenScaffold(tr(R.string.android_local), ui, onEvent, back = false) {
+fun ServerReadyScreen(ui: UiState, admin: LocalAdmin, onEvent: (UiEvent) -> Unit) {
+    val facts = rememberLocalFacts(admin, reloadKey = ui.busy)
+    // 08 落屏时账户刚创建完：第三步从「进行中」补成对钩，绿色竖线一路长过去。
+    // 停留时长由执行器按 InitPacing.READY_DISPLAY_MS 兜住——对钩画上去就被看见，
+    // 不是落屏即跳走（以前 08 是画完立刻 swap 09，第三颗对钩等于没出现）。
+    val doneProgress = remember { Animatable(2f) }
+    LaunchedEffect(Unit) {
+        // 先让第三步的转圈露一下脸，再交叉淡成对钩：账户是真的刚创建完，
+        // 直接「啪」一下满屏对钩看起来像页面本来就是静态的。
+        delay(300)
+        doneProgress.animateTo(
+            targetValue = 3f,
+            animationSpec = tween(durationMillis = 600),
+        )
+    }
+    // 08 会自动离开，所以按 3a-1 的约定不给返回入口（壳的 back=false）。
+    ScreenScaffold(tr(R.string.android_local), ui, onEvent, back = false, showError = false) {
         SystemStatusCard(
             status = tr(R.string.android_setup_complete),
             dot = dsColors.green,
             pill = tr(R.string.android_builtin_backend),
-            rows = localServerRows(null),
+            rows = localServerRows(facts),
         )
-        DsNote(tr(R.string.android_account_created_starting))
+        Box(Modifier.padding(top = 12.dp)) { InitStepsCard(doneProgress) }
+        DsNote(tr(R.string.android_ready_note))
     }
 }
 
@@ -350,15 +460,16 @@ fun ServerReadyScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
 @Composable
 fun ServerStoppedScreen(
     ui: UiState,
-    info: ConnectionInfo,
+    admin: LocalAdmin,
     onEvent: (UiEvent) -> Unit,
 ) {
-    ScreenScaffold(tr(R.string.android_local), ui, onEvent) {
+    val facts = rememberLocalFacts(admin, overview = true, reloadKey = ui.busy)
+    ScreenScaffold(tr(R.string.android_local), ui, onEvent, showError = false) {
         SystemStatusCard(
             status = tr(R.string.android_local_service_stopped),
-            dot = dsColors.dotMute,
+            dot = statusIndicator(ui, dsColors.dotMute),
             pill = tr(R.string.android_builtin_backend),
-            rows = localServerRows(info),
+            rows = localServerRows(facts),
         ) {
             DsPrimaryButton(
                 text = tr(R.string.android_start_service),
@@ -367,9 +478,9 @@ fun ServerStoppedScreen(
                 enabled = ui.busy == Busy.None,
             )
         }
+        ui.error?.let { DsNote(it.text(), tone = DsMessageTone.Error) }
         DsNote(tr(R.string.android_local_service_stopped_body))
-        // 09/10 上的三个本机管理入口：出口表里有，界面不能缺，否则 20–26 点不进去。
-        MaintenanceRows(onEvent)
+        MaintenanceRows(facts, onEvent)
         SwitchServerRow(onEvent)
     }
 }
@@ -379,15 +490,16 @@ fun ServerStoppedScreen(
 @Composable
 fun ServerLocalScreen(
     ui: UiState,
-    info: ConnectionInfo,
+    admin: LocalAdmin,
     onEvent: (UiEvent) -> Unit,
 ) {
-    ScreenScaffold(tr(R.string.android_local), ui, onEvent) {
+    val facts = rememberLocalFacts(admin, overview = true, reloadKey = ui.busy)
+    ScreenScaffold(tr(R.string.android_local), ui, onEvent, showError = false) {
         SystemStatusCard(
             status = tr(R.string.android_local_service_running_title),
-            dot = dsColors.green,
+            dot = statusIndicator(ui, dsColors.green),
             pill = tr(R.string.android_builtin_backend),
-            rows = localServerRows(info),
+            rows = localServerRows(facts),
         ) {
             // 稿子是并排两个 44dp 按钮：重启（fill 底）+ 停止服务（danger 描边）。
             DsSecondaryButton(
@@ -403,7 +515,9 @@ fun ServerLocalScreen(
                 enabled = ui.busy == Busy.None,
             )
         }
-        MaintenanceRows(onEvent)
+        ui.error?.let { DsNote(it.text(), tone = DsMessageTone.Error) }
+        // 稿子 10 的「本机维护」组与状态卡留 28（内容列 12 + 16）。
+        MaintenanceRows(facts, onEvent, topExtra = 16.dp)
         SwitchServerRow(onEvent)
         DsNote(tr(R.string.android_local_detail))
     }
@@ -414,24 +528,46 @@ fun ServerLocalScreen(
 @Composable
 fun HealthzScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
     var origin by rememberSaveable { mutableStateOf(ui.server.displayOrigin().orEmpty()) }
-    ScreenScaffold(tr(R.string.android_remote), ui, onEvent) {
+    // 探活中的转圈画在地址框内部右侧、轮廓用品牌色表示「正在处理」，
+    // 不再另起一行忙碌提示（那一行会把「正在连接」和输入框拆成两处）。
+    val probing = ui.busy == Busy.Probing
+    ScreenScaffold(tr(R.string.android_remote), ui, onEvent, showError = false) {
         DsFormCard {
             DsField(
                 value = origin,
                 onValueChange = { origin = it },
                 label = tr(R.string.android_server_address),
                 placeholder = "https://chat.example.com",
-                // 稿子 `.field-hint` 是「填完整地址，不要带 /api/v1」，这句还没有文案，
-                // 先用现有的探活说明占同一个位置。
-                hint = tr(R.string.android_healthz_subtitle),
+                // 15 的错误渲染：普通提示保留，红色原因再占一行，输入框同时描危险色。
+                hint = tr(R.string.android_address_hint),
+                error = ui.error?.text(),
                 enabled = ui.busy == Busy.None,
                 keyboardType = KeyboardType.Uri,
+                highlight = probing,
+                trailing = if (probing) {
+                    {
+                        DsSpinner(
+                            modifier = Modifier.padding(end = 2.dp),
+                            size = 16.dp,
+                            color = dsColors.brand,
+                        )
+                    }
+                } else {
+                    null
+                },
             )
         }
-        // 15 就是这一屏的错误渲染：红字在壳顶部，地址框原地改，再测一次。
+        // `.form-submit`：与表单卡 16（内容列 12 + 4）。
         Box(Modifier.padding(top = 4.dp)) {
             WideButton(tr(R.string.android_test_connection), ui, enabled = origin.isNotBlank()) {
                 onEvent(UiEvent.SubmitOrigin(origin))
+            }
+        }
+        // `.form-content .settings-group`：与提交按钮 28（内容列 12 + 16）。
+        Box(Modifier.padding(top = 16.dp)) {
+            DsSettingsGroup(title = tr(R.string.android_prep_title)) {
+                DsPrepRow(tr(R.string.android_prep_server))
+                DsPrepRow(tr(R.string.android_prep_credentials))
             }
         }
     }
@@ -441,7 +577,7 @@ fun HealthzScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
 
 @Composable
 fun HealthzOkScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold(tr(R.string.android_remote), ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_remote), ui, onEvent, showError = false) {
         DsFormCard {
             // 只读地址：稿子 `.field` 是展示用的等宽行，DsField 的 readOnly 就是它。
             DsField(
@@ -450,9 +586,11 @@ fun HealthzOkScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
                 label = tr(R.string.android_server_address),
                 readOnly = true,
             )
+            // `.loop-note.is-ok`：卡内、与字段 24、左缩进 17（卡自身 16 内边距）。
             DsNote(
                 text = tr(R.string.android_healthz_ok_body),
                 tone = DsMessageTone.Success,
+                topPadding = 24.dp,
             )
         }
         Box(Modifier.padding(top = 4.dp)) {
@@ -469,7 +607,8 @@ fun RemoteLoginScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
         ui = ui,
         onEvent = onEvent,
         server = ui.server.displayOrigin() ?: tr(R.string.android_remote_server),
-        serverIcon = R.drawable.ds_globe,
+        serverIcon = R.drawable.ds_globe_line,
+        note = R.string.android_login_note_remote,
     )
 }
 
@@ -481,6 +620,7 @@ fun LocalLoginScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
         onEvent = onEvent,
         server = tr(R.string.android_builtin_backend),
         serverIcon = R.drawable.ds_server,
+        note = R.string.android_login_note_local,
     )
 }
 
@@ -490,22 +630,23 @@ private fun LoginBody(
     onEvent: (UiEvent) -> Unit,
     server: String,
     serverIcon: Int,
+    note: Int,
 ) {
     var user by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     val filled = user.isNotBlank() && pass.isNotEmpty()
     AuthPage(onEvent) {
-        // 稿子 `.auth-title`：25/32 SemiBold 居中；字号 token 只有 24/30 的 status。
+        // 稿子 `.auth-title`：25/32 SemiBold 居中。
         DsText(
             text = tr(R.string.login_action),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 44.dp),
-            style = DsType.status,
+            style = DsType.authTitle,
             color = dsColors.text,
             textAlign = TextAlign.Center,
         )
-        // 稿子 `.login-server`：56 高胶囊、fill2 底、图标 + 等宽地址 + 绿点「已连接」。
+        // `.login-server`：56 高胶囊、fill2 底；地址 15 等宽 + 右侧「绿点 + 已连接」。
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -517,20 +658,20 @@ private fun LoginBody(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // 稿子 `.login-server-icon`：20dp 的品牌栏图标（远程地球 / 本机服务器）。
             DsIcon(icon = serverIcon, contentDescription = null, size = 20.dp, tint = dsColors.text)
             DsText(
                 text = server,
                 modifier = Modifier.weight(1f),
-                style = DsType.mono,
+                style = DsType.loginServerName,
                 color = dsColors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             StatusDot(color = dsColors.green, size = 6.dp)
-            // 稿子是「已连接」，这句短文案还没有；先用「连接成功」占位。
             DsText(
-                text = tr(R.string.android_connect_success),
-                style = DsType.small,
+                text = tr(R.string.android_connected),
+                style = DsType.loginStatus,
                 color = dsColors.text3,
             )
         }
@@ -563,6 +704,7 @@ private fun LoginBody(
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp),
             )
         }
+        // `.login-submit`：与字段 40；有错误行时 28（`.form-error + .login-submit`）。
         Box(Modifier.padding(top = if (ui.error != null) 28.dp else 40.dp)) {
             DsPrimaryButton(
                 text = tr(R.string.android_sign_in_and_chat),
@@ -573,8 +715,16 @@ private fun LoginBody(
                 textStyle = DsType.buttonLarge,
             )
         }
-        // 忙碌时壳的忙碌行在别的屏顶部；登录页没有壳，贴在按钮下面给同样的反馈。
-        Box(Modifier.padding(top = 12.dp)) { BusyRow(ui.busy) }
+        // `.login-note`：12/18 居中、与按钮 20。
+        DsText(
+            text = tr(note),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 20.dp),
+            style = DsType.small,
+            color = dsColors.text3,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -642,9 +792,9 @@ fun RemoteDetailScreen(
     info: ConnectionInfo,
     onEvent: (UiEvent) -> Unit,
 ) {
-    ScreenScaffold(tr(R.string.android_remote), ui, onEvent) {
+    ScreenScaffold(tr(R.string.android_remote), ui, onEvent, showError = false) {
         SystemStatusCard(
-            status = tr(R.string.android_connect_success),
+            status = tr(R.string.android_connected),
             dot = dsColors.green,
             pill = tr(R.string.android_remote),
             rows = remoteServerRows(info.target?.baseUrl, info),
@@ -664,14 +814,19 @@ fun RemoteDetailScreen(
 // ---------- 19 远程已断开 ----------
 
 @Composable
-fun RemoteOfflineScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold(tr(R.string.android_remote), ui, onEvent) {
+fun RemoteOfflineScreen(
+    ui: UiState,
+    /** 断开前最后一份已连接身份：`_info` 在断开时清空，用它在 19 上补「账户」行。 */
+    lastKnown: ConnectionInfo?,
+    onEvent: (UiEvent) -> Unit,
+) {
+    ScreenScaffold(tr(R.string.android_remote), ui, onEvent, showError = false) {
         SystemStatusCard(
             status = tr(R.string.android_remote_offline),
-            dot = dsColors.danger,
+            dot = statusIndicator(ui, dsColors.danger),
             pill = tr(R.string.android_remote),
-            // 19 的函数签名只拿得到 UiState：地址从路由取，账户行没有数据来源。
-            rows = remoteServerRows(ui.server.displayOrigin(), null),
+            // 地址从路由取；账户行用断开前的最后一份身份（同一台服务器才用）。
+            rows = remoteServerRows(ui.server.displayOrigin(), lastKnown.forOrigin(ui.server.displayOrigin())),
         ) {
             DsPrimaryButton(
                 text = tr(R.string.android_connect),
@@ -680,6 +835,7 @@ fun RemoteOfflineScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
                 enabled = ui.busy == Busy.None,
             )
         }
+        ui.error?.let { DsNote(it.text(), tone = DsMessageTone.Error) }
         SwitchServerRow(onEvent)
         DsNote(tr(R.string.android_remote_detail))
     }
@@ -688,14 +844,18 @@ fun RemoteOfflineScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
 // ---------- 45 远程重连失败 ----------
 
 @Composable
-fun RemoteFailedScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
-    // 稿子的失败原因行（`.loop-note.is-danger`）由壳顶部错误行承担，避免同一句红字出现两次。
-    ScreenScaffold(tr(R.string.android_remote), ui, onEvent) {
+fun RemoteFailedScreen(
+    ui: UiState,
+    /** 同上：45 的「账户」行用最后一次连上时的用户名（只认同 origin）。 */
+    lastKnown: ConnectionInfo?,
+    onEvent: (UiEvent) -> Unit,
+) {
+    ScreenScaffold(tr(R.string.android_remote), ui, onEvent, showError = false) {
         SystemStatusCard(
-            status = tr(R.string.android_connect_failed),
-            dot = dsColors.danger,
+            status = tr(R.string.android_remote_offline),
+            dot = statusIndicator(ui, dsColors.danger),
             pill = tr(R.string.android_remote),
-            rows = remoteServerRows(ui.server.displayOrigin(), null),
+            rows = remoteServerRows(ui.server.displayOrigin(), lastKnown.forOrigin(ui.server.displayOrigin())),
         ) {
             DsPrimaryButton(
                 text = tr(R.string.android_reconnect),
@@ -704,6 +864,8 @@ fun RemoteFailedScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
                 enabled = ui.busy == Busy.None,
             )
         }
+        // 稿子 45：失败原因在状态卡下面、切换服务器卡上面。
+        ui.error?.let { DsNote(it.text(), tone = DsMessageTone.Error) }
         SwitchServerRow(onEvent)
         DsNote(tr(R.string.android_remote_detail))
     }
@@ -714,7 +876,7 @@ fun RemoteFailedScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
 @Composable
 fun LogoutDialog(ui: UiState, onEvent: (UiEvent) -> Unit) {
     DsConfirmDialog(
-        title = tr(R.string.logout),
+        title = tr(R.string.android_logout_title),
         body = tr(R.string.android_logout_body),
         confirmText = tr(R.string.logout),
         onConfirm = { onEvent(UiEvent.ConfirmLogout) },
@@ -723,40 +885,111 @@ fun LogoutDialog(ui: UiState, onEvent: (UiEvent) -> Unit) {
     )
 }
 
-/**
- * 还没接的页面。**只有从界面上点不到的路由才会落在这里**：接了哪屏就从
- * [com.elegantgx.deepseek.ui.AppRoot] 里拿走一条分支。它存在的意义是不让
- * 「点了没反应」变成默认行为——真落进来了，至少能一眼看出是哪一屏没做。
- *
- * 2026-12-02 起 45 个路由都有界面，**没有任何路由会落在这里**；保留它是给以后新增路由
- * 留一个「先能进、再补界面」的过渡位（`AppRoot` 的 when 没有 else，新路由不加分支编不过）。
- */
-@Composable
-fun TodoScreen(route: Route, ui: UiState, onEvent: (UiEvent) -> Unit) {
-    ScreenScaffold(route.label(), ui, onEvent) {
-        DsText(
-            text = tr(R.string.android_todo_unimplemented, "route" to route.label()),
-            style = DsType.body,
-            color = dsColors.text,
-        )
-    }
-}
-
 // =================================================================================================
 // 稿件里的共同块（只在连接组用，所以留在本文件；跨组复用时再提到 ui/components）
 // =================================================================================================
 
+/** 稿子 `.kv` 的一行；[mono] 为 false 时用 UI 字体（账户名那种纯文字值）。 */
+private data class KvLine(val label: String, val value: String, val mono: Boolean = true)
+
+/**
+ * 本机状态卡要读的三件事：监听地址、数据目录、版本。都来自 ipc 的 `config.get`
+ * （数据目录/版本）与 `system.status`（真实监听地址），关闭服务时监听地址会回落到「服务未运行」。
+ * 页面退出/切屏就重新拉一次，不做缓存。
+ */
+private data class LocalFacts(
+    val listen: String = "",
+    val dataDir: String = "",
+    val version: String = "",
+    val accounts: List<LocalAccount>? = null,
+    val backupCount: Int? = null,
+)
+
+@Composable
+private fun rememberLocalFacts(
+    admin: LocalAdmin,
+    overview: Boolean = false,
+    /** 跨屏保留的状态（忙碌态）：动作结束后重新读一次，重启服务换了端口也不会停在旧值上。 */
+    reloadKey: Any? = null,
+): LocalFacts {
+    var facts by remember { mutableStateOf(LocalFacts()) }
+    LaunchedEffect(overview, reloadKey) {
+        var next = LocalFacts()
+        when (val host = admin.host()) {
+            is AdminResult.Ok -> next = next.copy(
+                listen = host.value.listen,
+                dataDir = host.value.dataDir,
+                version = host.value.version,
+            )
+            is AdminResult.Failed -> Unit
+        }
+        if (overview) {
+            when (val accounts = admin.accounts()) {
+                is AdminResult.Ok -> next = next.copy(accounts = accounts.value)
+                is AdminResult.Failed -> Unit
+            }
+            when (val backups = admin.backups()) {
+                is AdminResult.Ok -> next = next.copy(backupCount = backups.value.backups.size)
+                is AdminResult.Failed -> Unit
+            }
+        }
+        facts = next
+    }
+    return facts
+}
+
+/** 本机状态卡的三个事实行：监听 / 版本 / 数据目录（数据目录按稿显示 `files/data` 这类相对路径）。 */
+@Composable
+private fun localServerRows(facts: LocalFacts): List<KvLine> {
+    val listen = facts.listen.takeIf { it.isNotBlank() && !it.endsWith(":0") }
+    val rows = mutableListOf(
+        KvLine(tr(R.string.android_status_listen), listen ?: tr(R.string.android_service_not_running)),
+        KvLine(
+            tr(R.string.android_version),
+            facts.version.ifBlank { BuildConfig.VERSION_NAME },
+        ),
+    )
+    if (facts.dataDir.isNotBlank()) {
+        rows += KvLine(tr(R.string.android_fact_data_dir), dataDirLabel(facts.dataDir))
+    }
+    return rows
+}
+
+/** 绝对路径按稿缩成相对 App 私有目录的写法：`…/files/data` → `files/data`。 */
+private fun dataDirLabel(raw: String): String {
+    val marker = raw.indexOf("/files/")
+    return if (marker >= 0) raw.substring(marker + 1) else raw
+}
+
+/**
+ * 断开/失败时 `_info` 已经被清空；只有「同一个 origin 的最后一份身份」才拿来补账户行，
+ * 避免换到别的服务器后还挂着上一台的用户名。
+ */
+private fun ConnectionInfo?.forOrigin(origin: String?): ConnectionInfo? =
+    this?.takeIf { origin != null && it.target?.baseUrl == origin }
+
+/** 远程状态卡：地址 + 账户（没有身份时只剩地址）。版本号服务端没暴露给 App，不画。 */
+@Composable
+private fun remoteServerRows(address: String?, info: ConnectionInfo?): List<KvLine> {
+    val rows = mutableListOf(KvLine(tr(R.string.android_fact_address), address ?: "-"))
+    val account = info?.username?.takeIf { it.isNotBlank() }
+    if (account != null) {
+        rows += KvLine(tr(R.string.android_fact_account), account, mono = false)
+    }
+    return rows
+}
+
 /**
  * 稿子 `.status-card`：白卡 16 圆角、内边距 16/17；首行 = 10dp 状态点 + 24/30 状态字 + 右侧
- * 状态胶囊；下面是 `.kv-list`（label 13/18 text3 左、值 12.5 等宽右对齐、行距 10），
- * 底部可选一行等宽按钮（间距 10）。
+ * 状态胶囊；下面是 `.kv-list`（label 13/18 text3、值 12.5 等宽右对齐、行距 10），
+ * 底部可选一行按钮（间距 10）。
  */
 @Composable
 private fun SystemStatusCard(
     status: String,
     dot: Color,
     pill: String? = null,
-    rows: List<Pair<String, String>> = emptyList(),
+    rows: List<KvLine> = emptyList(),
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Column(
@@ -788,7 +1021,7 @@ private fun SystemStatusCard(
                 modifier = Modifier.padding(top = 15.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                rows.forEach { (label, value) -> KvRow(label = label, value = value) }
+                rows.forEach { row -> KvRow(row) }
             }
         }
         if (actions != null) {
@@ -804,24 +1037,24 @@ private fun SystemStatusCard(
     }
 }
 
-/** 稿子 `.kv` 一行：左侧 label、右侧省略的等保值。 */
+/** 稿子 `.kv` 一行：左侧 label、右侧省略的值。 */
 @Composable
-private fun KvRow(label: String, value: String, mono: Boolean = true) {
+private fun KvRow(line: KvLine) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         DsText(
-            text = label,
+            text = line.label,
             style = DsType.fieldLabel,
             color = dsColors.text3,
             maxLines = 1,
         )
         DsText(
-            text = value,
+            text = line.value,
             modifier = Modifier.weight(1f),
-            style = if (mono) DsType.mono else DsType.fieldLabel,
+            style = if (line.mono) DsType.mono else DsType.fieldLabel,
             color = dsColors.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -830,33 +1063,15 @@ private fun KvRow(label: String, value: String, mono: Boolean = true) {
     }
 }
 
-/** 本机状态卡的「事实」行：监听地址 + 版本（服务端版本与 App 同源，取 BuildConfig）。 */
+/**
+ * 状态卡的指示灯：动作进行中换成品牌色（稿子 `.status-dot.is-busy` 就是这个语义）。
+ *
+ * 启动/停止/重连这种一次性动作**不加忙碌行、不转圈**：真机反馈那一行是凭空多出来的，
+ * 改成「只有指示灯变色」，按钮保持禁用。
+ */
 @Composable
-private fun localServerRows(info: ConnectionInfo?): List<Pair<String, String>> {
-    val listen = (info?.target as? ServerTarget.Local)?.listen ?: tr(R.string.android_not_started)
-    return listOf(
-        tr(R.string.android_fact_listen) to listen,
-        tr(R.string.android_version) to BuildConfig.VERSION_NAME,
-    )
-}
-
-/** 远程状态卡的「事实」行：地址、账户、API Key（19/45 拿不到 info 时只剩地址）。 */
-@Composable
-private fun remoteServerRows(address: String?, info: ConnectionInfo?): List<Pair<String, String>> {
-    val rows = mutableListOf(tr(R.string.android_fact_address) to (address ?: "-"))
-    val account = info?.username?.takeIf { it.isNotBlank() }
-    if (account != null) {
-        rows += tr(R.string.android_fact_account) to account
-    }
-    if (info != null) {
-        rows += "API Key" to if (info.hasApiKey) {
-            tr(R.string.android_configured)
-        } else {
-            tr(R.string.android_not_configured)
-        }
-    }
-    return rows
-}
+private fun statusIndicator(ui: UiState, idle: Color): Color =
+    if (ui.busy == Busy.None) idle else dsColors.brand
 
 /** 稿子 `.status-head` 前那颗圆点：运行/完成绿、未初始化/停止灰、进行中品牌色、失败红。 */
 @Composable
@@ -871,7 +1086,7 @@ private fun StatusDot(color: Color, size: Dp = 10.dp) {
 
 /**
  * 稿子 `.server-option`（02 的两张服务器入口卡）：20 内边距、16 圆角；
- * 头部 40dp 图标块（12 圆角、fill 底）+ 17/24 标题 + 可选「当前」徽章（DsBadge）；
+ * 头部 40dp 图标块（12 圆角、fill 底）+ 17/24 标题 + 可选「当前」徽章 + 右侧状态；
  * 下面是说明、等宽地址与整宽动作按钮。当前项只多一圈 1px brand-line。
  */
 @Composable
@@ -881,6 +1096,7 @@ private fun ServerOptionCard(
     desc: String,
     mono: String?,
     badge: String? = null,
+    status: Pair<String, Color>? = null,
     current: Boolean = false,
     action: @Composable () -> Unit,
 ) {
@@ -914,7 +1130,6 @@ private fun ServerOptionCard(
             }
             DsText(
                 text = title,
-                modifier = Modifier.weight(1f, fill = false),
                 style = DsType.pageTitle,
                 color = dsColors.text,
                 maxLines = 1,
@@ -923,11 +1138,25 @@ private fun ServerOptionCard(
             if (badge != null) {
                 DsBadge(text = badge)
             }
+            Spacer(Modifier.weight(1f))
+            if (status != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    StatusDot(color = status.second, size = 6.dp)
+                    DsText(
+                        text = status.first,
+                        style = DsType.optionStatus,
+                        color = dsColors.text3,
+                    )
+                }
+            }
         }
         DsText(
             text = desc,
             modifier = Modifier.padding(top = 12.dp),
-            style = DsType.caption,
+            style = DsType.caption.copy(lineHeight = 20.sp),
             color = dsColors.text2,
         )
         if (mono != null) {
@@ -945,34 +1174,67 @@ private fun ServerOptionCard(
 }
 
 /**
- * 09/10 的「本机维护」组。组标题（稿子「本机维护」）与每行副标题（所有者人数、备份数、
- * 监听 · API 地址 · 目录）都还没有文案/数据来源，先只画标题行；缺的东西在汇报里列出。
+ * 09/10 的「本机维护」组：组标题 + 三行 64 高的双行行（账户 / 备份 / 主机参数）。
+ * 副标题来自 ipc 的真实数据；拿不到时（普通 User 撞管理面、ipc 未登录）不编数字，行退化成单行。
  */
 @Composable
 private fun MaintenanceRows(
+    facts: LocalFacts,
     onEvent: (UiEvent) -> Unit,
-    topPadding: Dp = DsDimens.settingsGroupGap - 12.dp,
+    topExtra: Dp = 12.dp,
 ) {
-    Box(Modifier.padding(top = topPadding)) {
-        DsSettingsGroup {
-            // 09/10 上的三个本机管理入口：出口表里有，界面不能缺，否则 20–26 点不进去。
+    val accounts = facts.accounts
+    val accountSubtitle = accounts?.let { list ->
+        val owner = list.firstOrNull { it.role == AccountRole.OWNER } ?: list.firstOrNull()
+        if (owner == null) {
+            null
+        } else {
+            tr(
+                R.string.android_accounts_summary,
+                "role" to roleLabel(owner.role),
+                "count" to list.size,
+            )
+        }
+    }
+    val backupSubtitle = facts.backupCount?.let { count ->
+        if (count == 0) {
+            tr(R.string.android_no_backups_summary)
+        } else {
+            tr(R.string.android_backups_summary, "count" to count)
+        }
+    }
+    Box(Modifier.padding(top = topExtra)) {
+        DsSettingsGroup(title = tr(R.string.android_local_maintenance)) {
             DsSettingsRow(
                 title = tr(R.string.android_local_accounts),
+                subtitle = accountSubtitle,
                 icon = R.drawable.ds_user,
+                doubleLine = accountSubtitle != null,
                 onClick = { onEvent(UiEvent.OpenServerAccounts) },
             )
             DsSettingsRow(
                 title = tr(R.string.android_local_backups),
+                subtitle = backupSubtitle,
                 icon = R.drawable.ds_archive,
+                doubleLine = backupSubtitle != null,
                 onClick = { onEvent(UiEvent.OpenBackups) },
             )
             DsSettingsRow(
                 title = tr(R.string.android_host_settings),
+                subtitle = tr(R.string.android_host_summary),
                 icon = R.drawable.ds_sliders,
+                doubleLine = true,
                 onClick = { onEvent(UiEvent.OpenHost) },
             )
         }
     }
+}
+
+@Composable
+private fun roleLabel(role: AccountRole): String = when (role) {
+    AccountRole.OWNER -> tr(R.string.android_role_owner)
+    AccountRole.ADMIN -> tr(R.string.android_role_admin)
+    AccountRole.USER -> tr(R.string.android_role_user)
 }
 
 /** 切换或添加服务器（稿子 `.settings-card.is-standalone`，与上方卡留 30）。 */

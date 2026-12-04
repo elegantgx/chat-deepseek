@@ -1,6 +1,7 @@
 package com.elegantgx.deepseek.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
@@ -467,7 +469,18 @@ fun DsSpinner(
     size: Dp = 14.dp,
     color: Color = Color.White,
 ) {
-    androidx.compose.foundation.Canvas(modifier.size(size)) {
+    // 静态弧看不出「在转」：给 900ms 一圈的匀速旋转。旋转只失效绘制，不触发重组。
+    val transition = rememberInfiniteTransition(label = "ds-spinner")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "ds-spinner-angle",
+    )
+    androidx.compose.foundation.Canvas(modifier.size(size).rotate(angle)) {
         drawArc(
             color = color,
             startAngle = -90f,
