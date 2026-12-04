@@ -1,10 +1,7 @@
 node_modules/
 dist/
 build/
-# 例外：桌面端的打包资源（图标）必须进版本库，否则 CI 打包找不到图标
-!/desktop/build/
-# 例外里的例外：Go 二进制由 scripts/build-desktop-backend.mjs 现场构建
-/desktop/build/backend/
+# 桌面端图标在 desktop/assets/icons/（提交）；desktop/build/ 只放生成的 Go 后端。
 .pnpm-store/
 .cache/
 *.log

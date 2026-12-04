@@ -2,10 +2,10 @@
 
 ## DeepSeek 鲸鱼标志
 
-`src/components/base/WhaleLogo.tsx`、`src/assets/favicon.svg`，以及 `desktop/build/whale.svg` 和由它渲染的 `desktop/build/whale.png`、`desktop/build/whale.ico`、`desktop/build/whale.icns` 中的鲸鱼路径来自
+`src/components/base/WhaleLogo.tsx`、`src/assets/favicon.svg`，以及 `desktop/assets/icons/whale.svg` 和由它渲染的 `desktop/assets/icons/whale.png`、`desktop/assets/icons/whale.ico`、`desktop/assets/icons/whale.icns` 中的鲸鱼路径来自
 [Simple Icons 的 deepseek 图标](https://github.com/simple-icons/simple-icons/blob/develop/icons/deepseek.svg)。
 
-- `desktop/build/` 下的图标文件由 `gui/assets/` 迁移而来，与已删除的 PySide6 外壳使用同一份 CC0 素材。
+- `desktop/assets/icons/` 下的图标文件由 `gui/assets/` 迁移而来，与已删除的 PySide6 外壳使用同一份 CC0 素材。
 - Simple Icons 以 [CC0-1.0](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md) 发布。
 - DeepSeek 名称和鲸鱼标志是 DeepSeek 的商标/品牌资产；本项目仅用其标识与 DeepSeek 服务的兼容性，与 DeepSeek 官方无隶属关系。
 

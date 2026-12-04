@@ -27,7 +27,8 @@ desktop/
     ui/              设计系统：token、按钮、卡片、表格、对话框、Toast 等
     gallery/         组件总览页（单独入口，验收视觉用）
   dist/              构建产物（根 .gitignore 已忽略）
-  build/             图标 whale.{png,ico,icns}；backend/bin 是生成的 Go 二进制（不提交）
+  assets/icons/      图标 whale.{png,ico,icns,svg}（提交）
+  build/             生成的 Go 后端 backend/bin（不提交）
 ```
 
 `desktop/package.json` 里的 `"type": "commonjs"` 是必需的，不是笔误：根 `package.json` 是
