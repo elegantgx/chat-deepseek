@@ -1,6 +1,8 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
 import android.Manifest
+import android.graphics.BlurMaskFilter
+import android.graphics.RectF
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,12 +58,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -1098,19 +1104,10 @@ private fun ChatInputBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    // 稿子 `.composer` 的 --shadow-composer：浅色下有一圈很淡的投影把输入卡托起来，
-                    // 深色下是 none。elevation 取小值，只求「卡片浮在正文上」这一层，不做厚重投影。
-                    if (darkTheme) {
-                        Modifier
-                    } else {
-                        Modifier.shadow(
-                            elevation = 3.dp,
-                            shape = DsShapes.composer,
-                            clip = false,
-                            ambientColor = Color.Black,
-                            spotColor = Color.Black,
-                        )
-                    },
+                    // 稿子 `.composer` 的 --shadow-composer 是很淡的三层投影（不透明度 1–3%），
+                    // 深色下是 none。平台的 elevation 阴影偏「实」，3dp 已经比稿子重，改用
+                    // 按 CSS 参数自绘的模糊层（见 [composerShadow]）。
+                    if (darkTheme) Modifier else Modifier.composerShadow(),
                 )
                 .clip(DsShapes.composer)
                 .background(dsColors.bg)
@@ -1428,4 +1425,37 @@ private fun VoiceHoldOverlay(cancelling: Boolean) {
             }
         }
     }
+}
+
+/**
+ * 输入卡投影（稿子 `mockup.css` 的 `--shadow-composer`）。
+ *
+ * 为什么不用 `Modifier.shadow`：平台 elevation 阴影是按高度算不透明度的实心黑，3dp 就比稿子重
+ * （真机反馈「阴影偏重」）。稿子给的是三层极淡的投影，直接按 CSS 参数自绘：
+ * `0 4px 12px rgba(0,0,0,.02)`、`0 2px 2px rgba(72,104,178,.01)`、`0 30px 60px rgba(72,104,178,.03)`。
+ * CSS blur ≈ 2×sigma，所以 BlurMaskFilter 的 radius 取 blur/2；深色主题稿子是 none，调用方不挂。
+ */
+private fun Modifier.composerShadow(): Modifier = drawBehind {
+    // 与 DsShapes.composer 的 24dp 圆角一致。
+    val radius = 24.dp.toPx()
+
+    fun layer(offsetY: Float, blur: Float, color: Color) {
+        val paint = android.graphics.Paint().apply {
+            this.color = color.toArgb()
+            isAntiAlias = true
+            maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+        }
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawRoundRect(
+                RectF(0f, offsetY, size.width, size.height + offsetY),
+                radius,
+                radius,
+                paint,
+            )
+        }
+    }
+
+    layer(offsetY = 4.dp.toPx(), blur = 6.dp.toPx(), color = Color.Black.copy(alpha = 0.02f))
+    layer(offsetY = 2.dp.toPx(), blur = 1.dp.toPx(), color = Color(0xFF4868B2).copy(alpha = 0.01f))
+    layer(offsetY = 30.dp.toPx(), blur = 30.dp.toPx(), color = Color(0xFF4868B2).copy(alpha = 0.03f))
 }
