@@ -123,14 +123,9 @@ fun LaunchScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
             size = 132.dp,
             tint = dsColors.brand,
         )
-        if (ui.busy == Busy.Bootstrapping) {
-            DsText(
-                text = tr(R.string.android_launch_loading),
-                modifier = Modifier.padding(top = 44.dp),
-                style = DsType.caption,
-                color = dsColors.text3,
-            )
-        } else {
+        // 冷启动只画鲸鱼：稿子没有「正在启动…」这行字（真机反馈也嫌它多余），
+        // 期间也不给「选择服务器」入口，避免盲点。
+        if (ui.busy != Busy.Bootstrapping) {
             Spacer(Modifier.height(44.dp))
             DsPrimaryButton(
                 text = tr(R.string.android_choose_server),
@@ -221,13 +216,6 @@ fun PickerScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
                     )
                 }
             }
-            // `.picker-notes`：与上一张卡 24、左缩进 20（内容列已缩进 18）。
-            DsText(
-                text = tr(R.string.android_picker_note),
-                modifier = Modifier.padding(start = 2.dp, top = 8.dp),
-                style = DsType.small,
-                color = dsColors.text3,
-            )
         }
     }
 }

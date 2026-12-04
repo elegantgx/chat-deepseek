@@ -119,7 +119,6 @@
     <string name="android_invalid_url" formatted="false">"Invalid web address; cannot open in the app"</string>
     <string name="android_language_zh" formatted="false">"Chinese"</string>
     <string name="android_launch_first_use" formatted="false">"Run your own server on this phone, or connect to one you already have."</string>
-    <string name="android_launch_loading" formatted="false">"Starting…"</string>
     <string name="android_launch_pick" formatted="false">"Choose the server to connect to."</string>
     <string name="android_license_gpl_linking_exception" formatted="false">"GPL-2.0 with linking exception"</string>
     <string name="android_license_gpl_note" formatted="false">"JLaTeXMath is released under GPL-2.0 with a linking exception: it may be linked with independent modules and distributed under a license of your choice. This app does not modify the library."</string>
@@ -306,7 +305,6 @@
     <string name="android_local_option_desc" formatted="false">"Backend included. Works out of the box, not reachable from other devices."</string>
     <string name="android_local_loopback" formatted="false">"127.0.0.1 · model calls need internet"</string>
     <string name="android_remote_option_desc" formatted="false">"Enter an address to sign in to your own server."</string>
-    <string name="android_picker_note" formatted="false">"You deploy and maintain the remote server yourself."</string>
     <string name="android_status_preparing" formatted="false">"Preparing"</string>
     <string name="android_status_listen" formatted="false">"Listen"</string>
     <string name="android_connected" formatted="false">"Connected"</string>

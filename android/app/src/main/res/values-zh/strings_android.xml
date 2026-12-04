@@ -119,7 +119,6 @@
     <string name="android_invalid_url" formatted="false">"网页地址无效，无法在站内打开"</string>
     <string name="android_language_zh" formatted="false">"中文"</string>
     <string name="android_launch_first_use" formatted="false">"在这台手机上跑一个自己的服务器，或者连上你已经有的那一台。"</string>
-    <string name="android_launch_loading" formatted="false">"正在启动…"</string>
     <string name="android_launch_pick" formatted="false">"选择要连接的服务器。"</string>
     <string name="android_license_gpl_linking_exception" formatted="false">"GPL-2.0 + 链接例外"</string>
     <string name="android_license_gpl_note" formatted="false">"JLaTeXMath 以 GPL-2.0（附链接例外）发布：允许把它与独立模块链接并按自选许可分发；本应用未修改该库。"</string>
@@ -306,7 +305,6 @@
     <string name="android_local_option_desc" formatted="false">"App 自带后端，装好就能用，不对外提供访问"</string>
     <string name="android_local_loopback" formatted="false">"127.0.0.1 · 调用模型需联网"</string>
     <string name="android_remote_option_desc" formatted="false">"填地址登录，连你自己部署的服务器"</string>
-    <string name="android_picker_note" formatted="false">"远程服务器需要自行部署和维护。"</string>
     <string name="android_status_preparing" formatted="false">"准备中"</string>
     <string name="android_status_listen" formatted="false">"监听"</string>
     <string name="android_connected" formatted="false">"已连接"</string>
