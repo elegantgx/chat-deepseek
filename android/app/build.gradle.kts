@@ -43,6 +43,41 @@ val genAndroidStrings = tasks.register<Exec>("genAndroidStrings") {
 // 生成资源必须先于资源合并与编译：clean build 时 res/ 里还没有这两个文件。
 tasks.named("preBuild") { dependsOn(genAndroidStrings) }
 
+// ---------------------------------------------------------------------------
+// 发布版本与签名
+//
+// versionName 与 Go 二进制同源，都取仓库根的 package.json；versionCode 在文档公式
+// `major*10000 + minor*100 + patch` 的基础上乘 100，再加 `-officialA.B.C` 的 patch 号：
+// `0.1.5-official0.1.4` -> (105)*100+4 = 10504。
+// 跟进上游时即使自己的代码没改，official patch（或我们的版本号）也会变，升级不会被
+// Android 判成降级。上游 patch 超过 99 时构建失败，提醒换公式。
+//
+// 签名只从环境变量读：CI 在 Releases 环境注入；本地缺变量时出 unsigned 包，由 CI 的
+// apksigner 校验兜底，避免误发未签名包。
+// ---------------------------------------------------------------------------
+val packageJson = repoRoot.resolve("package.json")
+val releaseVersion: String = run {
+    val pkg = groovy.json.JsonSlurper().parse(packageJson) as Map<*, *>
+    pkg["version"] as? String ?: error("package.json 缺少 version：$packageJson")
+}
+val releaseVersionMatch = Regex("""^(\d+)\.(\d+)\.(\d+)-official\d+\.\d+\.(\d+)$""")
+    .matchEntire(releaseVersion)
+    ?: error("package.json 的 version 必须形如 X.Y.Z-officialA.B.C：$releaseVersion")
+val (major, minor, patch, officialPatch) = releaseVersionMatch.destructured
+val officialPatchNumber = officialPatch.toInt()
+check(officialPatchNumber < 100) { "上游 patch 号必须小于 100：$releaseVersion" }
+val computedVersionCode = (major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()) * 100 +
+    officialPatchNumber
+
+val signingEnv = listOf(
+    "ANDROID_KEYSTORE_PATH",
+    "ANDROID_KEYSTORE_PASSWORD",
+    "ANDROID_KEY_ALIAS",
+    "ANDROID_KEY_PASSWORD",
+)
+val providedSigningEnv = signingEnv.filter { providers.environmentVariable(it).isPresent }
+val releaseStoreType = providers.environmentVariable("ANDROID_KEYSTORE_TYPE").orNull
+    ?.takeIf { it.isNotBlank() } ?: "PKCS12"
 
 android {
     namespace = "com.elegantgx.deepseek"
@@ -52,8 +87,8 @@ android {
         applicationId = "com.elegantgx.deepseek"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.5-official0.1.4"
+        versionCode = computedVersionCode
+        versionName = releaseVersion
         // 只出 arm64；Go 后端和 WebView 都不需要 32 位。
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -63,9 +98,34 @@ android {
         compose = true
     }
 
+    signingConfigs {
+        if (providedSigningEnv.size == signingEnv.size) {
+            create("release") {
+                storeFile = file(providers.environmentVariable("ANDROID_KEYSTORE_PATH").get())
+                storeType = releaseStoreType
+                storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").get()
+            }
+        } else if (providedSigningEnv.isNotEmpty()) {
+            error(
+                "release 签名环境变量不完整：已有 ${providedSigningEnv.joinToString()}，" +
+                    "还需要 ${signingEnv - providedSigningEnv.toSet()}",
+            )
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8：删无用代码 + 混淆 + 资源裁剪。WebView 的 @JavascriptInterface 和
+            // JLaTeXMath 的反射点见 proguard-rules.pro。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

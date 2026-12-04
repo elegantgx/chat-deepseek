@@ -27,7 +27,7 @@
 ## 3. 目录速查
 
 ```text
-.github/workflows/       手动发布（Linux/Windows/macOS 各自独立）
+.github/workflows/       手动发布（Linux/Windows/macOS/Android 各自独立）
 src/                     React 前端
   app/                   外壳、主题、视口、全局样式
   components/            base、chatInput、messages、markdown、search、auth、session、settings、sider、files
@@ -312,7 +312,8 @@ go test ./... && go vet ./...
   设置页脚随内容滚动、无分隔线、步骤卡、按钮胶囊/描边等，见 `docs/android-visual.md` §7）。
   四组仍待真机验收；复刻判据/组件 API/并行写权见 `docs/android-visual.md`。
   视觉阶段补来源条圆标、思考窗口顶边渐隐/竖向双箭头、等待三点、流式淡入、语音波形。
-  发布收尾（debug 签名/`versionCode`/Android CI/升级迁移）等 debug 功能与视觉完成后再排期。
+  发布流水线已接（2026-12-05）：release 签名、versionCode、Android CI、R8；升级迁移仍待
+  （P1.5 之前的旧档案不兼容）。
   引用角标可点、TTS AudioFocus、发送后揭示/下箭头、i18n、图片缩放已补，真机已验。
   切到远程时停掉本机 `serve` 已由 `Effect.CloseLocal` 接上（停 serve → 关 ipc → 关连接），2026-12-01 真机复验通过。
   状态层照搬 `src/` 语义，不改 `src/`，保上游可合并。

@@ -161,7 +161,7 @@ private fun SettingsFooter() {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         DsText(
-            text = "chat-deepseek ${BuildConfig.VERSION_NAME}",
+            text = stringResource(R.string.app_name) + " ${BuildConfig.VERSION_NAME}",
             style = DsType.monoSmall,
             color = dsColors.caption,
             textAlign = TextAlign.Center,

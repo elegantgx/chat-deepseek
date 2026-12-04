@@ -1,0 +1,167 @@
+name: Release Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build android-arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # 签名密钥放在这个 environment 的 secrets 里：仓库 Settings → Environments → Releases。
+    environment: Releases
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK and NDK
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          # 与 docs/operations.md 里本机验证过的版本一致；仓库没有提交 gradlew。
+          gradle-version: 8.10.2
+      - name: Check release version
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          version_code=$(node -p "(() => { const m = /^(\d+)\.(\d+)\.(\d+)-official\d+\.\d+\.(\d+)$/.exec(require('./package.json').version); if (!m) throw new Error('bad version'); return ((+m[1] * 10000 + +m[2] * 100 + +m[3]) * 100 + +m[4]).toString() })()")
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${version_code}" >> "$GITHUB_ENV"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "v${version}" ]]; then
+            echo "tag ${GITHUB_REF_NAME} 与 package.json 的 v${version} 不一致" >&2
+            exit 1
+          fi
+      - name: Test Go
+        run: |
+          set -euo pipefail
+          go test ./...
+          go vet ./...
+      - name: Build Android Go backend
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          export ANDROID_NDK_HOME="$sdk_root/ndk/27.2.12479018"
+          ./scripts/build-android-native.sh
+          so=android/app/src/main/jniLibs/arm64-v8a/libchatd.so
+          test -f "$so"
+          ls -lh "$so"
+          # Android 版不嵌 Web UI；体积和标记都对不上就别往下走。
+          test "$(stat -c%s "$so")" -lt 15000000
+          if strings "$so" | grep -q 'dist/index.html'; then
+            echo "libchatd.so 仍包含 Web UI 产物" >&2
+            exit 1
+          fi
+      - name: Decode keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          test -s "$RUNNER_TEMP/release.p12"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_TYPE: ${{ secrets.ANDROID_KEYSTORE_TYPE }}
+        run: |
+          set -euo pipefail
+          gradle testDebugUnitTest assembleRelease
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          tools="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/35.0.0"
+
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/apksigner" verify --verbose "$apk" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+
+          badging=$("$tools/aapt2" dump badging "$apk")
+          echo "$badging" | grep -q "package: name='com.elegantgx.deepseek'"
+          echo "$badging" | grep -Fq "versionCode='${VERSION_CODE}'"
+          echo "$badging" | grep -Fq "versionName='${VERSION}'"
+          echo "$badging" | grep -q "application-label:'Chat Deepseek'"
+          echo "$badging" | grep -q "minSdkVersion:'26'"
+          echo "$badging" | grep -q "targetSdkVersion:'35'"
+          echo "$badging" | grep -q "native-code: 'arm64-v8a'"
+
+          # Go 后端必须是不带 Web UI 的版本；顺带确认 16KB 页对齐。
+          unzip -p "$apk" lib/arm64-v8a/libchatd.so > "$RUNNER_TEMP/libchatd.so"
+          test "$(stat -c%s "$RUNNER_TEMP/libchatd.so")" -lt 15000000
+          if strings "$RUNNER_TEMP/libchatd.so" | grep -q 'dist/index.html'; then
+            echo "APK 里的 libchatd.so 仍包含 Web UI 产物" >&2
+            exit 1
+          fi
+          test "$(readelf -lW "$RUNNER_TEMP/libchatd.so" | awk '/LOAD/ {print $NF}' | sort -u)" = "0x4000"
+          ls -lh "$apk"
+      - name: Stage release assets
+        run: |
+          set -euo pipefail
+          mkdir -p release/android
+          apk="release/android/chat-deepseek-${VERSION}-android-arm64.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          # R8 混淆后的 mapping 不进 Release 资产，留给 CI artifact 做 retrace。
+          gzip -9 -c android/app/build/outputs/mapping/release/mapping.txt \
+            > "release/android/chat-deepseek-${VERSION}-android-mapping.txt.gz"
+          ls -lh release/android
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-android-arm64
+          path: |
+            release/android/chat-deepseek-*-android-arm64.apk
+            release/android/chat-deepseek-*-android-mapping.txt.gz
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          apk=$(ls release/android/chat-deepseek-*-android-arm64.apk)
+          test -f "$apk"
+          # 四个 workflow 可能同时打到同一个 tag：创建/上传都按竞态重试。
+          for attempt in 1 2 3 4 5 6; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              if gh release upload "$tag" "$apk" --clobber; then
+                exit 0
+              fi
+            elif gh release create "$tag" "$apk" --title "$tag" --generate-notes; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "failed to publish $tag" >&2
+          exit 1

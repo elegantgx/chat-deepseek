@@ -78,11 +78,19 @@ pnpm dev
 - 打包会按需下载 Electron、NSIS 与 7zip 工具集：首次运行需要网络；Windows 用 electron-builder 自带的 NSIS，不需要额外 Python/PyInstaller。
 - Windows setup 未签名；macOS zip 未签名、无公证。
 - `internal/webui/dist/*` 是生成物，不提交；只提交 `.gitkeep`。忘记 `pnpm build` 会得到占位页。
+- Android 是独立的 `.github/workflows/release-android.yml`，同样只手动触发，job 带 `environment: Releases`；签名密钥放这个 environment 的 **secrets**（不是 Actions variables）。
+- Android 步骤：checkout → JDK 21 / Node 24 / Go 1.27 → Android SDK 35 + NDK 27.2.12479018 → Gradle 8.10.2（`setup-gradle`，仓库不提交 gradlew）→ 校验 tag 与 `package.json` → `go test ./...` → `scripts/build-android-native.sh` → 解 keystore → `gradle testDebugUnitTest assembleRelease` → `apksigner`/`aapt2`/`.so` 校验 → artifact/Release。不跑 pnpm。
+- Android 的 Go 二进制不嵌 Web UI：`internal/webui/webui.go` 是 `//go:build !android`，`webui_android.go` 返回 404；`libchatd.so` 约 13MB（带 Web UI 约 17.6MB）。workflow 断言 `.so` 不含 `dist/index.html`、体积小于 15MB、LOAD 段 16KB 对齐。
+- Android release 开 R8 + resource shrink；`android/app/proguard-rules.pro` 只补 WebView JS 桥与 JLaTeXMath 的反射点。`mapping.txt` 压缩后作为 CI artifact（不进 Release 资产），崩溃时用 `retrace`。APK 资产名 `chat-deepseek-<version>-android-arm64.apk`。
+- Android 签名 secrets（`Releases` 环境）：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`；可选 `ANDROID_KEYSTORE_TYPE`（默认 PKCS12）。keystore 用 keytool 生成 PKCS12，`base64 -w0` 后贴入 `ANDROID_KEYSTORE_BASE64`。
+- Android 版 `versionName` 取 `package.json`，`versionCode = (major*10000 + minor*100 + patch)*100 + officialPatch`（`0.1.5-official0.1.4` → 10504）；tag 必须等于 `v<version>`，否则 workflow 直接失败。只出 `arm64-v8a`。
+- CI 跑不了 arm64 APK：签名、R8、资源裁剪、`.so` 都是静态校验；发布前要在真机做一轮冒烟（清单见 `docs/android-product.md` §7/§12）。
 
 ## 5. 版本与 tag
 
 - `package.json` 版本 `0.1.5-official0.1.4`；major 跟随上游，带 `official` 后缀。它是合法的 semver 预发布版本，排序在 `0.1.4` 之前，不替代正式版。
 - 自己的发布 tag 带 `v`：`v<版本>-official<上游版本>`，例如 `v0.1.5-official0.1.4`，与上游 `vX.Y.Z` 不混用。
+- Android `versionCode` 由 `android/app/build.gradle.kts` 从同一版本号计算：`(major*10000 + minor*100 + patch)*100 + officialPatch`，`0.1.5-official0.1.4` → `10504`；上游 patch 必须小于 100。
 - 未明确要求时不要改版本、不要提交 `dist/`。
 
 ## 6. 环境限制

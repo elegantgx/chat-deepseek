@@ -1,3 +1,5 @@
+//go:build !android
+
 // Package webui 嵌入构建后的 React 客户端；未构建时退回服务端占位页。
 package webui
 

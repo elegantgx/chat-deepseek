@@ -682,8 +682,18 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
   - **生成文件是构建产物**（当前落在 `src/main/res/values*/strings_web.xml`，未跟踪）；是否改到
     `build/generated` 或提交生成物，等分发/CI 需要时再定。
 - **版本号**：`versionName` 取自 `package.json`（与 Go 二进制同源），
-  `versionCode = major*10000 + minor*100 + patch`。
-- **签名与 CI 延后**：v1 用 debug 签名本地出包；正式 keystore 与 GitHub Actions 等要分发时再做。
+  `versionCode = (major*10000 + minor*100 + patch)*100 + officialPatch`
+  （`0.1.5-official0.1.4` → `10504`；跟进上游时即使自己的代码没改，official patch 也会让
+  versionCode 递增）。tag 必须等于 `v<version>`。
+- **签名与 CI**：release 只从环境变量读 keystore；CI 是 `.github/workflows/release-android.yml`，
+  job 用 `environment: Releases`，密钥名见 `docs/operations.md` §4。本地缺变量时出 unsigned 包，
+  CI 用 `apksigner` 兜底，不会发未签名包。JDK 21、Android SDK 35、NDK 27.2.12479018、Gradle 8.10.2，
+  只出 arm64 APK。
+- **R8**：release 开 `isMinifyEnabled` + `isShrinkResources`；keep 规则只在
+  `android/app/proguard-rules.pro`（WebView 的 `@JavascriptInterface`、JLaTeXMath 的
+  `\newcommand` 反射点）。`mapping.txt` 作为 CI artifact 保留，用于 retrace。
+- **Android 不嵌 Web UI**：`internal/webui` 在 `GOOS=android` 下是空实现（`Available=false`），
+  `libchatd.so` 比带 Web UI 时小约 4.3MB；Android 构建不需要 `pnpm build`。
 - **测试不过度**：JVM 单测跑纯逻辑（解析、WAV、序列化兼容），界面靠真机手测；
   仅 arm64，不做 instrumented test。渲染 golden 语料**延后**，理由见渲染文档。
 - **真机自检已于 2026-12-02 整体移除**：它是开发期脚手架（验证「壳 ↔ 后端」链路本身），
@@ -742,7 +752,7 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
 
 > 状态：功能与设计稿统一已完成；2026-12-02 全部批次已提交并推送、**真机验收通过**；
 > 562 条 JVM 单测 + `assembleDebug` 通过。视觉阶段（一次性换装）尚未开始，等用户批准。
-> 发布收尾（debug 签名 / `versionCode` / Android CI / 升级迁移）等 debug 功能与视觉全部完成后再排期。
+> 发布流水线已接（2026-12-05：release 签名、versionCode、Android CI、R8）；升级迁移仍待。
 > 仓库约定：不 commit 由新 session 自行判断；视觉要等用户明确批准。
 > 39 选区：稿件与实现都是「底部抽屉 + 系统选区/浮条、无『复制整条』」（2026-12-02，未提交）。
 
@@ -804,7 +814,8 @@ cookie 只留在内存，紧接着 `openStore` 的 `GET /settings` 就成了匿�
 - [ ] 语音波形/音量（需要 `AudioRecord` 采集幅度）。
 - [x] 引用角标命中区与 38 长按手势竞争：真机验过、按可用处理，不做自绘手柄/改命中区（2026-12-02）。
 - [ ] 服务日志页（产品未定）；分享（未来形态）。
-- [ ] 发布收尾（debug 签名、`versionCode`、Android CI、升级迁移）：等 debug 功能与视觉完成后再排期。
+- [x] 发布流水线（release 签名、versionCode、Android CI、R8）（2026-12-05）；升级迁移仍待
+  （P1.5 之前的旧档案不兼容）。
 
 ### 12.4 工程/文档
 
