@@ -2,7 +2,9 @@
 
 只记录本分支相对 [chat-demo](https://github.com/deepseek-ai/chat-demo) 的变化；上游已有的聊天界面功能不重复。
 
-## 0.1.5-official0.1.4 - 2026-11-27
+## 0.1.5-official0.1.4 - 2026-12-05
+
+本版新增原生 Android 客户端，并补齐桌面端与服务端的发布流水线。
 
 ### 桌面端
 
@@ -11,6 +13,15 @@
 - 服务页、账户页、备份页、设置页全部接真实 `ipc`；纯浏览器里由同一份契约的后端替身驱动，方便验收与截图，不另写 fixtures。
 - 视觉定稿见 `docs/desktop-visual.md`：中性色阶、发丝线、语义色、亮暗两套主题；对话框改用独立表面色，不再借用玻璃底色。
 - 移除 Wayland 下切 Ozone 平台的启动开关：`appendSwitch` 只影响子进程，会让 GPU 在混合平台上崩溃；无 GPU 环境退回软件合成。
+
+### Android
+
+- 新增原生 Kotlin + Compose 客户端（应用名 DeepChat，包名 `com.elegantgx.deepseek`，minSdk 26，仅 `arm64-v8a`）：本机服务或远程自建服务器二选一；本机由 App 拉起/停止 Go 服务，远程只登录和聊天。
+- 聊天：多会话、消息分支、流式回复、停止/继续/重新生成、深度思考、智能搜索、来源角标与来源卡、站内浏览；正文支持 Markdown、代码高亮、KaTeX 公式与 Mermaid 图。
+- 附件与语音：图片/文件选择、拍照、待发附件预览与取消、已发送图片缩略图/文件卡、全屏大图（双指缩放）；语音输入走服务端 ASR，回复支持朗读与全局自动朗诵开关。
+- 数据：历史导入/导出/清空、草稿、附件补传、删除会话时清理本地原件。
+- 设置与账号：用户名/密码/头像、API Key 校验后保存、语言/外观/字号；本机管理面支持账户、备份、主机参数与恢复。
+- 体验：中英双语、明暗主题、来源条/来源卡显示真实站点图标、聊天顶边渐隐与消息间距调整、启动图标。
 
 ### 服务
 
@@ -24,6 +35,7 @@
 - 桌面端用 electron-builder 打包：Linux/macOS 出便携 zip（`-linux-amd64` / `-macos-arm64`），Windows 出内含单文件 NSIS 安装包的 zip（`-windows-amd64.zip`），不再出 dmg/tar.gz；Go 后端（也是 CLI）随包放在 `resources/bin/`。
 - 服务端只保留 Linux 的 headless ZIP（`-linux-server-amd64`，仅二进制与三份文档）；macOS/Windows 的纯服务端包并入桌面端包。
 - 三条发布流水线去掉 PyInstaller/PySide6，改为「Web 构建 → Go 二进制 → 桌面端构建 → electron-builder → 发布」。
+- 新增 Android 发布流水线：`.github/workflows/release-android.yml` 在 `Releases` 环境用 keystore 签名，出 `chat-deepseek-<version>-android-arm64.apk`；`versionName`/`versionCode` 从 `package.json` 计算，tag 必须为 `v<version>`。release 开 R8 与资源裁剪，Go 后端在 Android 构建中不再内嵌 Web UI（`libchatd.so` 约少 4.3MB）。
 
 ### 其它
 
