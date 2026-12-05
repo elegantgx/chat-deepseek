@@ -115,6 +115,7 @@ import com.elegantgx.deepseek.ui.components.DsSheet
 import com.elegantgx.deepseek.ui.components.DsSheetHeader
 import com.elegantgx.deepseek.ui.components.DsText
 import com.elegantgx.deepseek.ui.components.DsTopBar
+import com.elegantgx.deepseek.ui.components.SiteIcon
 import com.elegantgx.deepseek.ui.i18n.resolve
 import com.elegantgx.deepseek.ui.i18n.text
 import com.elegantgx.deepseek.ui.i18n.tr
@@ -829,18 +830,24 @@ private fun SourceItem(source: CitationSource, onOpen: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Box(
+            SiteIcon(
+                url = source.siteIcon,
                 modifier = Modifier
                     .size(18.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(logoColor),
-                contentAlignment = Alignment.Center,
+                    .clip(RoundedCornerShape(5.dp)),
             ) {
-                DsText(
-                    text = logoText,
-                    style = DsType.cite.copy(fontSize = 10.sp, lineHeight = 10.sp),
-                    color = Color.White,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(logoColor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DsText(
+                        text = logoText,
+                        style = DsType.cite.copy(fontSize = 10.sp, lineHeight = 10.sp),
+                        color = Color.White,
+                    )
+                }
             }
             DsText(
                 text = source.siteName.ifBlank { source.url },

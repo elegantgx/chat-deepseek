@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -126,7 +127,7 @@ fun DsIconButton(
 }
 
 /**
- * 聊天顶栏：66dp，左侧抽屉、中间单行标题、右侧动作；与稿子 `.appbar.is-chat` 一致。
+ * 聊天顶栏：62dp，左侧抽屉、中间单行标题、右侧动作；比稿子的 66dp 略低。
  * 返回类页面用另一套 56dp 的返回栏，不和这里混。
  */
 @Composable
@@ -251,6 +252,7 @@ fun DsSheetHeader(
 @Composable
 fun DsSourceBar(
     label: String,
+    iconUrls: List<String?>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -264,27 +266,39 @@ fun DsSourceBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        SourceDots()
+        SourceDots(iconUrls)
         DsText(text = label, style = DsType.caption, color = dsColors.text2)
     }
 }
 
 @Composable
-private fun SourceDots() {
-    Box(modifier = Modifier.width(36.dp).height(DsDimens.sourceDot)) {
-        listOf(
-            0.dp to dsColors.brandLine,
-            10.dp to dsColors.fill3,
-            20.dp to dsColors.dotMute,
-        ).forEach { (x, color) ->
+private fun SourceDots(iconUrls: List<String?>) {
+    val urls = iconUrls.take(3)
+    // 来源条只在实际有站点时被调用；空列表保留原来的三个默认圆点。
+    val dots = if (urls.isEmpty()) List(3) { null } else urls
+    val colors = listOf(dsColors.brandLine, dsColors.fill3, dsColors.dotMute)
+    Box(
+        modifier = Modifier
+            .width(DsDimens.sourceDot + 10.dp * (dots.size - 1))
+            .height(DsDimens.sourceDot),
+    ) {
+        dots.forEachIndexed { index, url ->
             Box(
                 modifier = Modifier
-                    .offset(x = x)
+                    .offset(x = (10 * index).dp)
                     .size(DsDimens.sourceDot)
                     .clip(CircleShape)
-                    .background(color)
+                    .background(colors[index % colors.size])
                     .border(1.5.dp, dsColors.bg, CircleShape),
-            )
+            ) {
+                SiteIcon(
+                    url = url,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape),
+                    fallback = {},
+                )
+            }
         }
     }
 }

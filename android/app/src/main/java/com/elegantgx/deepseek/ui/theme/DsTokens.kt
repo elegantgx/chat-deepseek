@@ -273,7 +273,7 @@ object DsShapes {
 
 /** 稿子里的关键尺寸；写在这里，不散落到各屏。 */
 object DsDimens {
-    val appbarHeight = 66.dp
+    val appbarHeight = 62.dp
     val iconButton = 44.dp
 
     val chatHorizontal = 24.dp

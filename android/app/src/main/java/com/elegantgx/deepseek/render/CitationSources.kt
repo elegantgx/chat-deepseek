@@ -13,7 +13,7 @@ import java.net.URI
  * `src/services/chat/view.ts` 的 `SourceRegistry` 一致；两边打开同一条会话时角标数字必须相同。
  *
  * 编号之外还带上 42 来源卡要用的元数据（站点、日期、摘要、图标）：搜索结果块里本来就有这些
- * 字段，渲染时再拼一遍只会漏。3a-1 不加载图标，先原样存着，视觉阶段直接用。
+ * 字段，渲染时再拼一遍只会漏。`siteIcon` 由 UI 的 `SiteIcon` 异步加载，失败回退站点首字。
  */
 data class CitationSource(
     val index: Int,
@@ -26,7 +26,7 @@ data class CitationSource(
     val publishedAt: String? = null,
     /** 明文摘要；阅读链接没有摘要时为 null。 */
     val snippet: String? = null,
-    /** 站点图标地址；3a-1 不加载图片，只保留数据。 */
+    /** 站点图标地址；UI 异步加载，失败/缺失时回退站点首字。 */
     val siteIcon: String? = null,
 )
 

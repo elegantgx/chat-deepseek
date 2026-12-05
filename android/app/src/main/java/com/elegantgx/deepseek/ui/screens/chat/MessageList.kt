@@ -546,7 +546,8 @@ private fun SourceBar(message: Message.Assistant, onOpenSources: (String) -> Uni
     }
     // 计数与 42 来源卡用同一份完整来源表（含 deep_search 读过的网页），
     // 否则「N 个网页」会和卡片条目数对不上。
-    val count = remember(message.raw) { ReplyMarkdown.prepare(message).sources.size }
+    val sources = remember(message.raw) { ReplyMarkdown.prepare(message).sources }
+    val count = sources.size
     if (count == 0) {
         return
     }
@@ -558,6 +559,7 @@ private fun SourceBar(message: Message.Assistant, onOpenSources: (String) -> Uni
     }
     DsSourceBar(
         label = label,
+        iconUrls = sources.map { it.siteIcon },
         onClick = { onOpenSources(message.id) },
         modifier = Modifier.padding(top = 16.dp),
     )
