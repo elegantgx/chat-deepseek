@@ -17,6 +17,8 @@ import androidx.compose.ui.layout.ContentScale
 import com.elegantgx.deepseek.data.history.isWebUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -70,17 +72,36 @@ private object SiteIconLoader {
             if (connection.responseCode !in 200..299) {
                 null
             } else {
-                val bytes = connection.inputStream.use { it.readBytes(MAX_ICON_BYTES + 1) }
-                if (bytes.size > MAX_ICON_BYTES) {
-                    null
-                } else {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }
+                val bytes = connection.inputStream.use { readLimited(it, MAX_ICON_BYTES) }
+                bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             }
         } finally {
             connection.disconnect()
         }
     }
+}
+
+
+/**
+ * 按上限读响应体。Kotlin 2.0 的 `InputStream.readBytes(estimatedSize)` 已弃用，
+ * 而 `readBytes()` 没有上限；自己读既能保留 2MB 保护，也不会碰弃用 API。
+ */
+private fun readLimited(input: InputStream, limit: Int): ByteArray? {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) {
+            break
+        }
+        total += count
+        if (total > limit) {
+            return null
+        }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
 }
 
 /**
