@@ -265,6 +265,11 @@ internal fun ChatMessageList(
         derivedStateOf { !revealing && listState.canScrollForward }
     }
 
+    // 列表滚动后顶边会切出半行字；官方 App 用淡出遮住，这里保持同一处理。
+    val showTopFade by remember(sessionId) {
+        derivedStateOf { listState.canScrollBackward }
+    }
+
     // 折叠状态按消息记：用户点过就覆盖默认值，换会话重置（状态只活在界面层，不进会话 JSON）。
     val expanded = remember(sessionId) { mutableStateMapOf<String, Boolean>() }
 
@@ -285,7 +290,7 @@ internal fun ChatMessageList(
             contentPadding = PaddingValues(
                 start = DsDimens.chatHorizontal,
                 end = DsDimens.chatHorizontal,
-                top = 8.dp,
+                top = 12.dp,
                 bottom = DsDimens.chatBottom,
             ),
             verticalArrangement = Arrangement.spacedBy(DsDimens.messageGap),
@@ -322,6 +327,21 @@ internal fun ChatMessageList(
             // 1dp 锚点：requestScrollToItem 只要把这一项放到测量结果的最底部，就等价于「贴底」，
             // 不必自己累加内容高度。高度也参与「距底多远」的计算，见 [distanceToBottomPx]。
             item(key = "__bottom__") { Spacer(Modifier.height(BOTTOM_ANCHOR_HEIGHT)) }
+        }
+        if (showTopFade) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to dsColors.bg,
+                            0.35f to dsColors.bg,
+                            1f to dsColors.bg.copy(alpha = 0f),
+                        ),
+                    ),
+            )
         }
         if (showJumpToBottom) {
             Box(
@@ -837,7 +857,7 @@ private fun AssistantBody(
             .onSizeChanged { size ->
                 if (size.width != contentWidthPx) contentWidthPx = size.width
             },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (message.isStreaming) {
             // 流式：快照整段解析成块，**每块一个 RichText** 渲染；快照之后的增量作为一段

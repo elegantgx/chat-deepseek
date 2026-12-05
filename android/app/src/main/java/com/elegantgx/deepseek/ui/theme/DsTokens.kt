@@ -278,7 +278,7 @@ object DsDimens {
 
     val chatHorizontal = 24.dp
     val chatBottom = 10.dp
-    val messageGap = 20.dp
+    val messageGap = 24.dp
     val bubbleMaxInset = 68.dp
     val bubblePadH = 16.dp
     val bubblePadV = 10.dp
