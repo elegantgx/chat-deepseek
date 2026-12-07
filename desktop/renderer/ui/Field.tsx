@@ -2,9 +2,9 @@ import { useId } from 'react'
 import styles from './Field.module.css'
 import { cx } from './cx'
 
-export type FieldType = 'text' | 'password'
+type FieldType = 'text' | 'password'
 
-export interface FieldProps {
+interface FieldProps {
   label: string
   value: string
   /** 不传 onChange 视作只读：避免出现「有 value 没 onChange」的受控告警 */

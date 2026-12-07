@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 /** 用户的主题选择；`system` 跟随系统偏好 */
 export type ThemeChoice = 'light' | 'dark' | 'system'
 /** 实际生效的主题：组件只关心这个，写进 `<html data-theme>` */
-export type ResolvedTheme = 'light' | 'dark'
+type ResolvedTheme = 'light' | 'dark'
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 

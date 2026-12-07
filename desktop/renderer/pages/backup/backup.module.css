@@ -1,30 +1,5 @@
 /* 备份页：警告条直接铺在纸面上，其余内容都在卡片里（见 docs/desktop-visual.md）。 */
 
-.banner {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-8);
-  min-height: 40px;
-  padding: var(--sp-10) var(--sp-14);
-  border-radius: var(--r-10);
-  background: var(--warning-soft);
-  color: var(--warning-ink);
-}
-
-.banner svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  stroke-width: 1.5;
-}
-
-.bannerText {
-  font-size: var(--fs-12);
-  line-height: var(--lh-12);
-  font-weight: var(--fw-medium);
-}
-
 /* TextButton 没有 warning 色调；这里只补颜色，尺寸和焦点环仍走组件 */
 button.bannerAction {
   margin-left: auto;

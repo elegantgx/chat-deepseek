@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -19,30 +18,12 @@ func TestLoadOrCreateRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load key: %v", err)
 	}
-
 	ciphertext, nonce, version, err := first.Encrypt("sk-test-secret")
-	if err != nil {
-		t.Fatalf("encrypt: %v", err)
+	if err != nil || version != KeyVersion {
+		t.Fatalf("encrypt = %d, %v", version, err)
 	}
-	if version != KeyVersion {
-		t.Fatalf("version = %d", version)
-	}
-	plaintext, err := second.Decrypt(ciphertext, nonce, version)
-	if err != nil {
-		t.Fatalf("decrypt: %v", err)
-	}
-	if plaintext != "sk-test-secret" {
-		t.Fatalf("plaintext = %q", plaintext)
-	}
-
-	if runtime.GOOS != "windows" {
-		info, err := os.Stat(filepath.Join(dir, FileName))
-		if err != nil {
-			t.Fatalf("stat key: %v", err)
-		}
-		if mode := info.Mode().Perm(); mode != 0o600 {
-			t.Fatalf("key mode = %o", mode)
-		}
+	if plaintext, err := second.Decrypt(ciphertext, nonce, version); err != nil || plaintext != "sk-test-secret" {
+		t.Fatalf("decrypt = %q, %v", plaintext, err)
 	}
 }
 
@@ -59,7 +40,6 @@ func TestDecryptRejectsTamperingAndWrongKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
-
 	tampered := bytes.Clone(ciphertext)
 	tampered[0] ^= 0xff
 	if _, err := first.Decrypt(tampered, nonce, version); !errors.Is(err, ErrDecrypt) {

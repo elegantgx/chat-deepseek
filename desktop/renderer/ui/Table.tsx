@@ -12,13 +12,13 @@ export interface TableColumn<Row> {
   render: (row: Row, index: number) => ReactNode
 }
 
-export interface TableRowActions<Row> {
+interface TableRowActions<Row> {
   header?: ReactNode
   width?: number | string
   render: (row: Row) => ReactNode
 }
 
-export interface TableProps<Row> {
+interface TableProps<Row> {
   columns: ReadonlyArray<TableColumn<Row>>
   rows: ReadonlyArray<Row>
   rowKey: (row: Row, index: number) => string

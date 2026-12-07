@@ -65,7 +65,7 @@ func (s *Store) Get(ctx context.Context, userID string) (Settings, error) {
 	if err != nil {
 		return Settings{}, fmt.Errorf("read settings: %w", err)
 	}
-	normalized, err := NormalizePreferences(preferences)
+	normalized, err := normalizePreferences(preferences)
 	if err != nil {
 		return Settings{}, fmt.Errorf("stored preferences: %w", err)
 	}
@@ -74,7 +74,7 @@ func (s *Store) Get(ctx context.Context, userID string) (Settings, error) {
 
 // SavePreferences 整体替换偏好，不影响已保存的 API Key。
 func (s *Store) SavePreferences(ctx context.Context, userID string, raw []byte) (Settings, error) {
-	preferences, err := NormalizePreferences(raw)
+	preferences, err := normalizePreferences(raw)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -185,8 +185,8 @@ func (s *Store) HasAPIKey(ctx context.Context, userID string) (bool, error) {
 	return hasKey, nil
 }
 
-// NormalizePreferences 校验并返回紧凑的偏好 JSON 对象；空值归一为 {}。
-func NormalizePreferences(raw []byte) (json.RawMessage, error) {
+// normalizePreferences 校验并返回紧凑的偏好 JSON 对象；空值归一为 {}。
+func normalizePreferences(raw []byte) (json.RawMessage, error) {
 	if len(raw) > MaxPreferencesSize {
 		return nil, fmt.Errorf("%w: too large", ErrInvalidPreferences)
 	}

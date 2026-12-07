@@ -9,7 +9,7 @@ export interface SegmentedOption<Value extends string> {
   disabled?: boolean
 }
 
-export interface SegmentedProps<Value extends string> {
+interface SegmentedProps<Value extends string> {
   options: ReadonlyArray<SegmentedOption<Value>>
   value: Value
   onChange?: (value: Value) => void

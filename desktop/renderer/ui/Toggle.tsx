@@ -1,7 +1,7 @@
 import styles from './Toggle.module.css'
 import { cx } from './cx'
 
-export interface ToggleProps {
+interface ToggleProps {
   checked: boolean
   onChange?: (checked: boolean) => void
   /** 无障碍名；界面上若已有可见文案，传同一句话即可，不要留空 */

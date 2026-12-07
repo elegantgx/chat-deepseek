@@ -13,12 +13,12 @@ export interface LogLine {
   message: string
 }
 
-export interface LogPaneFooterAction {
+interface LogPaneFooterAction {
   label: string
   onClick?: () => void
 }
 
-export interface LogPaneProps {
+interface LogPaneProps {
   lines: ReadonlyArray<LogLine>
   title?: string
   /** 总行数（可能大于当前展示的行）；不传等于 lines.length */

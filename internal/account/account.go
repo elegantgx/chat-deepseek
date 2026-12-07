@@ -29,11 +29,6 @@ var groupRanks = map[Group]int{
 	GroupOwner: 3,
 }
 
-// AllGroups 按能力从低到高返回固定组。
-func AllGroups() []Group {
-	return []Group{GroupUser, GroupAdmin, GroupOwner}
-}
-
 // ParseGroup 解析用户输入的组名，大小写不敏感，返回规范名称。
 func ParseGroup(value string) (Group, bool) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
@@ -64,16 +59,6 @@ type User struct {
 	UpdatedAt int64   `json:"updatedAt"`
 }
 
-// HasGroup 判断用户是否属于指定组。
-func (u *User) HasGroup(group Group) bool {
-	for _, item := range u.Groups {
-		if item == group {
-			return true
-		}
-	}
-	return false
-}
-
 var (
 	ErrUserNotFound  = errors.New("account: user not found")
 	ErrUsernameTaken = errors.New("account: username already exists")
@@ -90,7 +75,6 @@ type Store struct {
 	db *sql.DB
 }
 
-// NewStore 创建账户存储。
 func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
@@ -156,19 +140,6 @@ func (s *Store) Create(
 	return s.GetByID(ctx, userID)
 }
 
-// EnsureOwner 在没有任何活动 Owner 时创建一个 Owner 账户。
-func (s *Store) EnsureOwner(ctx context.Context, username, passwordHash string) (*User, error) {
-	count, err := s.CountActiveOwners(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if count > 0 {
-		return nil, ErrLastOwner
-	}
-	return s.Create(ctx, username, passwordHash, []Group{GroupUser, GroupOwner})
-}
-
-// GetByID 按 ID 读取账户。
 func (s *Store) GetByID(ctx context.Context, userID string) (*User, error) {
 	if userID == "" {
 		return nil, ErrInvalidUserID
@@ -285,7 +256,6 @@ func (s *Store) VerifyPassword(ctx context.Context, userID, password string) (bo
 	return auth.VerifyPassword(hash, password)
 }
 
-// SetPassword 更新密码哈希。
 func (s *Store) SetPassword(ctx context.Context, userID, passwordHash string) error {
 	if passwordHash == "" {
 		return ErrEmptyPassword
@@ -489,7 +459,6 @@ func (s *Store) Delete(ctx context.Context, userID string) error {
 	return nil
 }
 
-// CountActiveOwners 返回未禁用的 Owner 数量。
 func (s *Store) CountActiveOwners(ctx context.Context) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(

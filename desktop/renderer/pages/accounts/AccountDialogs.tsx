@@ -5,7 +5,7 @@ import { Button, Dialog, Field, Segmented } from '../../ui'
 import type { SegmentedOption } from '../../ui'
 import styles from './dialogs.module.css'
 
-export type AddAccountRole = 'User' | 'Admin'
+type AddAccountRole = 'User' | 'Admin'
 
 export interface AddAccountValues {
   username: string

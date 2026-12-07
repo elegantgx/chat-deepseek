@@ -15,12 +15,12 @@ import (
 // ErrDatabaseInUse 表示数据目录里仍有 SQLite 的 WAL/SHM 文件，服务可能正在运行。
 var ErrDatabaseInUse = errors.New("backup: database is in use")
 
-// DefaultDir 返回默认备份地址：数据目录下的 backups/。
-func DefaultDir(dataDir string) string {
+// defaultDir 返回默认备份地址：数据目录下的 backups/。
+func defaultDir(dataDir string) string {
 	return filepath.Join(dataDir, "backups")
 }
 
-// Create 把 dataDir 打包成 ZIP；backupDir 为空时使用 DefaultDir，
+// Create 把 dataDir 打包成 ZIP；backupDir 为空时使用 defaultDir，
 // output 为空时写到 backupDir/chat-deepseek-<时间>.zip。
 // 备份前要求 chat.db-wal 和 chat.db-shm 都不存在，避免拷贝到运行中的数据库。
 func Create(dataDir, backupDir, output string) (string, error) {
@@ -38,7 +38,7 @@ func Create(dataDir, backupDir, output string) (string, error) {
 		return "", err
 	}
 	if backupDir == "" {
-		backupDir = DefaultDir(dir)
+		backupDir = defaultDir(dir)
 	}
 	backupDir, err = filepath.Abs(backupDir)
 	if err != nil {
@@ -48,7 +48,7 @@ func Create(dataDir, backupDir, output string) (string, error) {
 		return "", errors.New("备份地址不能是数据目录本身")
 	}
 	if output == "" {
-		output = filepath.Join(backupDir, ArchiveName(time.Now()))
+		output = filepath.Join(backupDir, archiveName(time.Now()))
 	}
 	output, err = filepath.Abs(output)
 	if err != nil {
@@ -178,8 +178,7 @@ func addTree(writer *zip.Writer, dataDir, skipRel, output, tempPath string) erro
 	})
 }
 
-// ArchiveName 返回默认备份文件名。
-func ArchiveName(now time.Time) string {
+func archiveName(now time.Time) string {
 	return "chat-deepseek-" + now.Format("20060102-150405") + ".zip"
 }
 

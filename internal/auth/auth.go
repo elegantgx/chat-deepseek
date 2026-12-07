@@ -20,8 +20,8 @@ import (
 	"github.com/elegantgx/chat-deepseek/internal/id"
 )
 
-// MinPasswordLength 是 CLI/服务端接受的最短密码长度。
-const MinPasswordLength = 8
+// minPasswordLength 是 CLI/服务端接受的最短密码长度。
+const minPasswordLength = 8
 
 // MaxPasswordLength 防止超长输入消耗 Argon2。
 const MaxPasswordLength = 1024
@@ -58,7 +58,7 @@ func HashPassword(password string) (string, error) {
 
 // ValidatePassword 检查密码长度；具体策略由调用方决定。
 func ValidatePassword(password string) error {
-	if len(password) < MinPasswordLength || len(password) > MaxPasswordLength {
+	if len(password) < minPasswordLength || len(password) > MaxPasswordLength {
 		return ErrInvalidPassword
 	}
 	return nil
@@ -193,7 +193,6 @@ type SessionStore struct {
 	db *sql.DB
 }
 
-// NewSessionStore 创建会话存储。
 func NewSessionStore(db *sql.DB) *SessionStore {
 	return &SessionStore{db: db}
 }
@@ -289,17 +288,6 @@ func (s *SessionStore) GetByTokenHash(
 	return &session, nil
 }
 
-// Touch 更新最近活跃时间；失败不影响请求。
-func (s *SessionStore) Touch(ctx context.Context, sessionID string, now time.Time) {
-	_, _ = s.db.ExecContext(
-		ctx,
-		`UPDATE auth_sessions SET last_seen_at = ? WHERE id = ?`,
-		now.UnixMilli(),
-		sessionID,
-	)
-}
-
-// Delete 删除单个会话。
 func (s *SessionStore) Delete(ctx context.Context, sessionID string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM auth_sessions WHERE id = ?`, sessionID); err != nil {
 		return fmt.Errorf("delete session: %w", err)
@@ -307,7 +295,6 @@ func (s *SessionStore) Delete(ctx context.Context, sessionID string) error {
 	return nil
 }
 
-// DeleteByUser 删除账户的全部会话。
 func (s *SessionStore) DeleteByUser(ctx context.Context, userID string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM auth_sessions WHERE user_id = ?`, userID); err != nil {
 		return fmt.Errorf("delete user sessions: %w", err)
@@ -315,7 +302,6 @@ func (s *SessionStore) DeleteByUser(ctx context.Context, userID string) error {
 	return nil
 }
 
-// DeleteExpired 清理过期会话。
 func (s *SessionStore) DeleteExpired(ctx context.Context, before time.Time) (int64, error) {
 	result, err := s.db.ExecContext(ctx, `DELETE FROM auth_sessions WHERE expires_at <= ?`, before.UnixMilli())
 	if err != nil {

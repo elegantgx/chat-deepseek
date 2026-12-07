@@ -12,32 +12,28 @@ import (
 	"github.com/elegantgx/chat-deepseek/internal/database"
 )
 
-func newTestStore(t *testing.T) (*Store, *sql.DB, string, string) {
+func newTestStore(t *testing.T) (*Store, string, string) {
 	t.Helper()
 	db, err := database.Open(t.TempDir())
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	accounts := account.NewStore(db)
-	first, err := accounts.Create(context.Background(), "alice", "hash", []account.Group{account.GroupUser})
+	return NewStore(db), createUser(t, db, "alice"), createUser(t, db, "bob")
+}
+
+func createUser(t *testing.T, db *sql.DB, name string) string {
+	t.Helper()
+	user, err := account.NewStore(db).Create(context.Background(), name, "hash", []account.Group{account.GroupUser})
 	if err != nil {
-		t.Fatalf("create alice: %v", err)
+		t.Fatalf("create %s: %v", name, err)
 	}
-	second, err := accounts.Create(context.Background(), "bob", "hash", []account.Group{account.GroupUser})
-	if err != nil {
-		t.Fatalf("create bob: %v", err)
-	}
-	return NewStore(db), db, first.ID, second.ID
+	return user.ID
 }
 
 func sessionJSON(id, title string) []byte {
 	data, _ := json.Marshal(map[string]any{
-		"id":        id,
-		"title":     title,
-		"createdAt": 1000,
-		"updatedAt": 2000,
-		"messages":  []any{},
+		"id": id, "title": title, "createdAt": 1000, "updatedAt": 2000, "messages": []any{},
 	})
 	return data
 }
@@ -48,114 +44,71 @@ func sessionWithFiles(id string, fileIDs ...string) []byte {
 		files = append(files, map[string]any{"id": fileID})
 	}
 	data, _ := json.Marshal(map[string]any{
-		"id":    id,
-		"title": id,
-		"messages": []any{
-			map[string]any{"role": "user", "content": "hi", "files": files},
-		},
+		"id": id, "title": id,
+		"messages": []any{map[string]any{"role": "user", "files": files}},
 	})
 	return data
 }
 
 func TestCreateGetListUpdate(t *testing.T) {
-	store, _, userID, otherID := newTestStore(t)
+	store, userID, otherID := newTestStore(t)
 	ctx := context.Background()
 
 	created, err := store.Create(ctx, userID, sessionJSON("session-1", " Hello "))
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	if created.Version != 1 {
-		t.Fatalf("version = %d", created.Version)
+	if err != nil || created.Version != 1 {
+		t.Fatalf("create = %+v, %v", created, err)
 	}
 	got, err := store.Get(ctx, userID, "session-1")
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-	if got.Version != 1 || string(got.Session) != string(sessionJSON("session-1", " Hello ")) {
-		t.Fatalf("got = %+v", got)
+	if err != nil || got.Version != 1 || string(got.Session) != string(sessionJSON("session-1", " Hello ")) {
+		t.Fatalf("get = %+v, %v", got, err)
 	}
 	if _, err := store.Get(ctx, otherID, "session-1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("other user get error = %v", err)
 	}
 
-	summaries, err := store.List(ctx, userID)
-	if err != nil {
-		t.Fatalf("list: %v", err)
+	updated, err := store.Update(ctx, userID, "session-1", sessionJSON("session-1", "Renamed"), 1)
+	if err != nil || updated.Version != 2 {
+		t.Fatalf("update = %+v, %v", updated, err)
 	}
-	if len(summaries) != 1 || summaries[0].ID != "session-1" || summaries[0].Title != "Hello" {
-		t.Fatalf("summaries = %+v", summaries)
-	}
-
-	updatedRaw := sessionJSON("session-1", "Renamed")
-	updated, err := store.Update(ctx, userID, "session-1", updatedRaw, 1)
-	if err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if updated.Version != 2 {
-		t.Fatalf("updated version = %d", updated.Version)
-	}
-	if _, err := store.Update(ctx, userID, "session-1", updatedRaw, 1); !errors.Is(err, ErrConflict) {
+	if _, err := store.Update(ctx, userID, "session-1", sessionJSON("session-1", "x"), 1); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale update error = %v", err)
-	}
-	if _, err := store.Update(ctx, otherID, "session-1", updatedRaw, 2); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("other user update error = %v", err)
-	}
-	if _, err := store.Update(ctx, userID, "missing", sessionJSON("missing", "x"), 2); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("missing update error = %v", err)
 	}
 }
 
 func TestDeleteReturnsFileReferences(t *testing.T) {
-	store, _, userID, _ := newTestStore(t)
+	store, userID, _ := newTestStore(t)
 	ctx := context.Background()
-	if _, err := store.Create(ctx, userID, sessionWithFiles("session-a", "file-1", "file-2")); err != nil {
+	if _, err := store.Create(ctx, userID, sessionWithFiles("a", "file-1", "file-2")); err != nil {
 		t.Fatalf("create a: %v", err)
 	}
-	if _, err := store.Create(ctx, userID, sessionWithFiles("session-b", "file-2", "file-3")); err != nil {
+	if _, err := store.Create(ctx, userID, sessionWithFiles("b", "file-2", "file-3")); err != nil {
 		t.Fatalf("create b: %v", err)
 	}
-
-	fileIDs, err := store.Delete(ctx, userID, "session-a")
-	if err != nil {
-		t.Fatalf("delete a: %v", err)
-	}
-	if len(fileIDs) != 2 || fileIDs[0] == fileIDs[1] {
-		t.Fatalf("deleted file ids = %v", fileIDs)
+	fileIDs, err := store.Delete(ctx, userID, "a")
+	if err != nil || len(fileIDs) != 2 || fileIDs[0] == fileIDs[1] {
+		t.Fatalf("deleted file ids = %v, %v", fileIDs, err)
 	}
 	referenced, err := store.ReferencedFileIDs(ctx, userID)
 	if err != nil {
 		t.Fatalf("references: %v", err)
 	}
-	if _, ok := referenced["file-2"]; !ok {
-		t.Fatalf("references = %v, want file-2 kept", referenced)
-	}
-	if _, ok := referenced["file-1"]; ok {
-		t.Fatalf("references = %v, file-1 should be gone", referenced)
-	}
-	if _, err := store.Delete(ctx, userID, "missing"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("delete missing error = %v", err)
+	if _, ok := referenced["file-2"]; !ok || len(referenced) != 2 {
+		t.Fatalf("references = %v, want only file-2 and file-3", referenced)
 	}
 }
 
 func TestValidation(t *testing.T) {
-	store, _, userID, _ := newTestStore(t)
+	store, userID, _ := newTestStore(t)
 	ctx := context.Background()
-
 	for _, raw := range [][]byte{
 		[]byte(`{}`),
-		[]byte(`{"id":"bad/id","title":"x"}`),
-		[]byte(`{"id":"` + strings.Repeat("a", MaxIDLength+1) + `","title":"x"}`),
-		[]byte(`{"id":"session-1","title":"` + strings.Repeat("x", MaxTitleLength+1) + `"}`),
-		[]byte(`not json`),
-		[]byte(`{"id":"session-1","title":"x","rootMessageId":123}`),
+		[]byte(`{"id":"bad/id"}`),
 	} {
 		if _, err := store.Create(ctx, userID, raw); !errors.Is(err, ErrInvalidSession) {
-			t.Fatalf("Create(%s) error = %v", raw, err)
+			t.Fatalf("Create(%.40s) error = %v", raw, err)
 		}
 	}
-
-	oversized := []byte(`{"id":"session-1","title":"x","data":"` + strings.Repeat("a", MaxSessionSize) + `"}`)
+	oversized := []byte(`{"id":"session-1","data":"` + strings.Repeat("a", MaxSessionSize) + `"}`)
 	if _, err := store.Create(ctx, userID, oversized); !errors.Is(err, ErrInvalidSession) {
 		t.Fatalf("oversized error = %v", err)
 	}

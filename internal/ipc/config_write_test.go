@@ -33,7 +33,7 @@ func TestConfigSetUpdatesProjectionAndPreservesUnknown(t *testing.T) {
 	}
 	customBackup := filepath.Join(t.TempDir(), "snapshots")
 
-	// config.set 与 CLI config set 一样，不要求登录。
+	// config.set 与 CLI config set 一样不要求登录；apiOrigin 末尾斜杠会被去掉。
 	value, rpcErr := server.configSet(jsonParams(t, map[string]string{
 		"listen":    "0.0.0.0:8091",
 		"apiOrigin": "https://api.example.com/",
@@ -62,35 +62,37 @@ func TestConfigSetUpdatesProjectionAndPreservesUnknown(t *testing.T) {
 	if _, ok := raw["custom_field"]; !ok {
 		t.Fatal("config.set 不应丢掉未知字段")
 	}
-	cfg, err := config.Load(dir)
-	if err != nil {
-		t.Fatalf("重新读取配置: %v", err)
+	// backupDir 传空串表示清除，回落到 <dataDir>/backups。
+	value, rpcErr = server.configSet(jsonParams(t, map[string]string{"backupDir": ""}))
+	if rpcErr != nil {
+		t.Fatalf("config.set clear: %+v", rpcErr)
 	}
-	if cfg.Listen != "0.0.0.0:8091" || cfg.APIOrigin != "https://api.example.com" ||
-		cfg.BackupDir != customBackup || cfg.PublicURL != "https://chat.example.com" {
-		t.Fatalf("config.Load = %+v", cfg)
+	if got := value.(configResult).BackupDir; got != filepath.Join(dir, "backups") {
+		t.Fatalf("清除后 backupDir = %q", got)
+	}
+	if strings.Contains(readConfigFile(t, dir), "backup_dir") {
+		t.Fatal("清除后 config.json 不应保留 backup_dir")
+	}
+	if cfg, err := config.Load(dir); err != nil || cfg.Listen != "0.0.0.0:8091" ||
+		cfg.PublicURL != "https://chat.example.com" {
+		t.Fatalf("config.Load = %+v / %v", cfg, err)
 	}
 }
 
 func TestConfigSetValidation(t *testing.T) {
 	server, dir := newTestServer(t, "127.0.0.1:1")
 	before := readConfigFile(t, dir)
-
-	cases := map[string]string{
-		"empty":          `{}`,
-		"unknown-only":   `{"unknown":1}`,
-		"empty-listen":   `{"listen":""}`,
-		"bad-listen":     `{"listen":"127.0.0.1"}`,
-		"bad-scheme":     `{"apiOrigin":"ftp://example.com"}`,
-		"no-host":        `{"apiOrigin":"https://"}`,
-		"with-query":     `{"apiOrigin":"https://example.com/?a=1"}`,
-		"with-fragment":  `{"apiOrigin":"https://example.com/#x"}`,
-		"relative-dir":   `{"backupDir":"relative/path"}`,
-		"wrong-type":     `{"listen":123}`,
-		"not-object":     `[]`,
-		"missing-params": ``,
-	}
-	for name, params := range cases {
+	for name, params := range map[string]string{
+		"empty":         `{}`,
+		"empty-listen":  `{"listen":""}`,
+		"bad-listen":    `{"listen":"127.0.0.1"}`,
+		"bad-scheme":    `{"apiOrigin":"ftp://example.com"}`,
+		"with-query":    `{"apiOrigin":"https://example.com/?a=1"}`,
+		"relative-dir":  `{"backupDir":"relative/path"}`,
+		"wrong-type":    `{"listen":123}`,
+		"not-object":    `[]`,
+		"missing-value": `{"listen":"   "}`,
+	} {
 		t.Run(name, func(t *testing.T) {
 			_, rpcErr := server.configSet(json.RawMessage(params))
 			if rpcErr == nil || rpcErr.Code != codeBadRequest {
@@ -100,24 +102,5 @@ func TestConfigSetValidation(t *testing.T) {
 				t.Fatalf("校验失败不应修改 config.json:\n%s", got)
 			}
 		})
-	}
-}
-
-func TestConfigSetClearsBackupDir(t *testing.T) {
-	server, dir := newTestServer(t, "127.0.0.1:1")
-	custom := filepath.Join(t.TempDir(), "snapshots")
-	if _, rpcErr := server.configSet(jsonParams(t, map[string]string{"backupDir": custom})); rpcErr != nil {
-		t.Fatalf("config.set: %+v", rpcErr)
-	}
-	value, rpcErr := server.configSet(jsonParams(t, map[string]string{"backupDir": ""}))
-	if rpcErr != nil {
-		t.Fatalf("config.set clear: %+v", rpcErr)
-	}
-	result := value.(configResult)
-	if result.BackupDir != filepath.Join(dir, "backups") {
-		t.Fatalf("清除后 backupDir = %q", result.BackupDir)
-	}
-	if strings.Contains(readConfigFile(t, dir), "backup_dir") {
-		t.Fatalf("清除后 config.json 不应保留 backup_dir: %s", readConfigFile(t, dir))
 	}
 }

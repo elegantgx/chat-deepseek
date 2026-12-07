@@ -6,7 +6,6 @@ import (
 	"fmt"
 )
 
-// New 返回一个 UUID v4 字符串。
 func New() (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {

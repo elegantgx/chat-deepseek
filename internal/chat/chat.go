@@ -50,7 +50,6 @@ type Store struct {
 	now func() time.Time
 }
 
-// NewStore 创建会话存储。
 func NewStore(db *sql.DB) *Store {
 	return &Store{db: db, now: time.Now}
 }
@@ -193,7 +192,6 @@ func (s *Store) Import(ctx context.Context, userID string, sessions [][]byte) er
 	return nil
 }
 
-// Get 读取当前用户的会话。
 func (s *Store) Get(ctx context.Context, userID, id string) (Stored, error) {
 	var data []byte
 	var version int64
@@ -213,7 +211,6 @@ func (s *Store) Get(ctx context.Context, userID, id string) (Stored, error) {
 	return Stored{Session: json.RawMessage(data), Version: version}, nil
 }
 
-// List 返回会话摘要。
 func (s *Store) List(ctx context.Context, userID string) ([]Summary, error) {
 	rows, err := s.db.QueryContext(
 		ctx,

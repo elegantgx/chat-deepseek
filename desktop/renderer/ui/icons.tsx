@@ -115,22 +115,6 @@ export function InboxIcon(props: IconProps) {
   )
 }
 
-export function ChevronRightIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <path d="M9.5 6.5 15 12l-5.5 5.5" />
-    </IconBase>
-  )
-}
-
-export function ChevronDownIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <path d="M6.5 9.5 12 15l5.5-5.5" />
-    </IconBase>
-  )
-}
-
 export function PlusIcon(props: IconProps) {
   return (
     <IconBase {...props}>

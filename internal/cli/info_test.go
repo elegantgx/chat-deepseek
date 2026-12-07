@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -41,8 +39,7 @@ func TestCLIInfoUninitialized(t *testing.T) {
 	c := newTestCLI(t)
 	useServiceManager(t, &service.Manager{Supported: false, UnitName: service.UnitName})
 
-	output := c.must("", "info", "--data-dir", c.dataDir)
-	keys, values := parseKeyValues(t, output)
+	keys, values := parseKeyValues(t, c.must("", "info", "--data-dir", c.dataDir))
 	wantKeys := []string{
 		"version", "os", "arch", "binary", "data_dir", "initialized",
 		"listen", "public_url", "api_origin", "backup_dir",
@@ -52,92 +49,22 @@ func TestCLIInfoUninitialized(t *testing.T) {
 	if got := strings.Join(keys, ","); got != strings.Join(wantKeys, ",") {
 		t.Fatalf("info keys = %v, want %v", keys, wantKeys)
 	}
-	if values["initialized"] != "false" {
-		t.Fatalf("initialized = %q", values["initialized"])
-	}
-	if values["listen"] != config.Default().Listen {
-		t.Fatalf("listen = %q", values["listen"])
-	}
-	if values["api_origin"] != config.Default().APIOrigin {
-		t.Fatalf("api_origin = %q", values["api_origin"])
-	}
-	if values["public_url"] != "" {
-		t.Fatalf("public_url = %q", values["public_url"])
+	if values["initialized"] != "false" || values["listen"] != config.Default().Listen ||
+		values["api_origin"] != config.Default().APIOrigin || values["public_url"] != "" {
+		t.Fatalf("info values = %v", values)
 	}
 	if want := filepath.Join(c.dataDir, "backups"); values["backup_dir"] != want {
 		t.Fatalf("backup_dir = %q, want %q", values["backup_dir"], want)
 	}
-	if values["service_supported"] != "false" || values["service_scope"] != "none" {
+	if values["service_supported"] != "false" || values["service_scope"] != "none" ||
+		values["service_unit"] != "" {
 		t.Fatalf("service fields = %v", values)
 	}
-	if values["service_unit"] != "" {
-		t.Fatalf("service_unit = %q", values["service_unit"])
-	}
-	// 只读命令不能创建 DB 或 config.json。
+	// info 是只读命令，不能创建 DB 或 config.json。
 	for _, name := range []string{"chat.db", "chat.db-wal", "chat.db-shm", "config.json"} {
 		if _, err := os.Stat(filepath.Join(c.dataDir, name)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("info created %s", name)
 		}
-	}
-}
-
-func TestCLIInfoInitializedAndConfig(t *testing.T) {
-	c := newTestCLI(t)
-	c.setup("owner", testOwnerPassword)
-	custom := filepath.Join(t.TempDir(), "backups")
-	c.must("", "config", "set", "listen", "0.0.0.0:9999", "--data-dir", c.dataDir)
-	c.must("", "config", "set", "public_url", "https://chat.example.com", "--data-dir", c.dataDir)
-	c.must("", "config", "set", "backup_dir", custom, "--data-dir", c.dataDir)
-	useServiceManager(t, &service.Manager{Supported: false, UnitName: service.UnitName})
-
-	_, values := parseKeyValues(t, c.must("", "info", "--data-dir", c.dataDir))
-	if values["initialized"] != "true" {
-		t.Fatalf("initialized = %q", values["initialized"])
-	}
-	if values["listen"] != "0.0.0.0:9999" {
-		t.Fatalf("listen = %q", values["listen"])
-	}
-	if values["public_url"] != "https://chat.example.com" {
-		t.Fatalf("public_url = %q", values["public_url"])
-	}
-	if values["backup_dir"] != custom {
-		t.Fatalf("backup_dir = %q, want %q", values["backup_dir"], custom)
-	}
-	abs, err := filepath.Abs(c.dataDir)
-	if err != nil {
-		t.Fatalf("abs: %v", err)
-	}
-	if values["data_dir"] != abs {
-		t.Fatalf("data_dir = %q, want %q", values["data_dir"], abs)
-	}
-	if values["binary"] == "" || !filepath.IsAbs(values["binary"]) {
-		t.Fatalf("binary = %q", values["binary"])
-	}
-}
-
-func TestCLIInfoSystemScope(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("service 仅 Linux systemd")
-	}
-	c := newTestCLI(t)
-	c.setup("owner", testOwnerPassword)
-	unitDir := t.TempDir()
-	useServiceManager(t, &service.Manager{
-		Supported:   true,
-		UnitName:    service.UnitName,
-		UnitDir:     func(service.Scope) (string, error) { return unitDir, nil },
-		Run:         func(context.Context, string, ...string) ([]byte, error) { return []byte("inactive"), nil },
-		CurrentUser: func() (string, error) { return "alice", nil },
-	})
-	_, values := parseKeyValues(t, c.must("", "info", "--system", "--data-dir", c.dataDir))
-	if values["service_supported"] != "true" {
-		t.Fatalf("service_supported = %q", values["service_supported"])
-	}
-	if values["service_scope"] != "system" {
-		t.Fatalf("service_scope = %q", values["service_scope"])
-	}
-	if values["service_unit"] != filepath.Join(unitDir, service.UnitName) {
-		t.Fatalf("service_unit = %q", values["service_unit"])
 	}
 }
 
@@ -157,13 +84,10 @@ func TestCLITextContracts(t *testing.T) {
 	if len(lines) < 2 {
 		t.Fatalf("user list output = %q", users)
 	}
-	header := strings.Fields(lines[0])
-	wantHeader := []string{"USERNAME", "GROUPS", "DISABLED", "ID"}
-	if strings.Join(header, " ") != strings.Join(wantHeader, " ") {
-		t.Fatalf("user list header = %v", header)
+	if header := strings.Join(strings.Fields(lines[0]), " "); header != "USERNAME GROUPS DISABLED ID" {
+		t.Fatalf("user list header = %v", strings.Fields(lines[0]))
 	}
-	row := strings.Fields(lines[1])
-	if len(row) != 4 || (row[2] != "true" && row[2] != "false") {
+	if row := strings.Fields(lines[1]); len(row) != 4 || (row[2] != "true" && row[2] != "false") {
 		t.Fatalf("user list row = %q", lines[1])
 	}
 

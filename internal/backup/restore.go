@@ -21,7 +21,7 @@ func Restore(dataDir, backupDir, name string) (string, error) {
 		return "", fmt.Errorf("resolve data directory: %w", err)
 	}
 	if strings.TrimSpace(backupDir) == "" {
-		backupDir = DefaultDir(dir)
+		backupDir = defaultDir(dir)
 	}
 	archivePath, err := resolveArchive(backupDir, name)
 	if err != nil {

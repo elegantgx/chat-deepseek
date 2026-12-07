@@ -9,7 +9,7 @@ import styles from './frame.module.css'
  * 应用外壳：左侧 240 玻璃导航 + 右侧纸面。
  * 页面只负责纸面里的内容（PageHead + PageBody），不重复画外壳。
  */
-export interface ShellProps {
+interface ShellProps {
   active: PageId
   onNavigate: (page: PageId) => void
   /** 侧栏底部：连接状态 + 版本，由调用方从 real 后端取 */

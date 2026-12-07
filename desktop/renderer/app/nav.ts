@@ -5,7 +5,7 @@ import type { IconProps } from '../ui'
 /** 四个管理页面的稳定标识；同时用作 hash 路由与页面注册表的 key */
 export type PageId = 'service' | 'accounts' | 'backup' | 'settings'
 
-export interface NavEntry {
+interface NavEntry {
   id: PageId
   label: string
   Icon: ComponentType<IconProps>

@@ -272,7 +272,6 @@ func writeFields(dir string, fields map[string]json.RawMessage) error {
 	return nil
 }
 
-// DatabasePath 返回数据目录下的 SQLite 文件路径。
 func DatabasePath(dir string) string {
 	return filepath.Join(dir, "chat.db")
 }

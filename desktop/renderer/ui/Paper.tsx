@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
  * 顶边 / 左边各 1px 轮廓（原稿 .panel::before）；右边与底边直接出窗，不画线。
  * 高度由使用方控制（页面里通常 flex: 1），组件本身不写死 800。
  */
-export interface PaperProps {
+interface PaperProps {
   children: ReactNode
   className?: string
 }

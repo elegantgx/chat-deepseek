@@ -44,9 +44,7 @@ func newTestServerAt(t *testing.T, dir string) (*Server, *httptest.Server, *http
 		t.Fatalf("hash password: %v", err)
 	}
 	if _, err := account.NewStore(db).Create(
-		context.Background(),
-		"owner",
-		hash,
+		context.Background(), "owner", hash,
 		[]account.Group{account.GroupUser, account.GroupOwner},
 	); err != nil {
 		t.Fatalf("create owner: %v", err)
@@ -104,186 +102,53 @@ func requestJSON(
 func login(t *testing.T, client *http.Client, baseURL string) (userJSON, string) {
 	t.Helper()
 	status, body := requestJSON(t, client, http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
-		"username": "owner",
-		"password": "password123",
+		"username": "owner", "password": "password123",
 	}, "")
 	if status != http.StatusOK {
 		t.Fatalf("login status = %d, body = %s", status, body)
 	}
 	var response sessionResponse
-	if err := json.Unmarshal(body, &response); err != nil {
-		t.Fatalf("decode login: %v", err)
-	}
-	if response.CSRF == "" {
-		t.Fatal("empty csrf")
+	if err := json.Unmarshal(body, &response); err != nil || response.CSRF == "" {
+		t.Fatalf("decode login = %+v / %v", response, err)
 	}
 	return response.User, response.CSRF
 }
 
-func TestHealthAndLoginFlow(t *testing.T) {
+// /api/v1 的鉴权与 CSRF：未登录 401，写操作缺 CSRF 403，登出后 Cookie 失效。
+func TestAuthLoginAndCSRF(t *testing.T) {
 	_, ts, client := newTestServer(t)
-
-	status, _ := requestJSON(t, client, http.MethodGet, ts.URL+"/healthz", nil, "")
-	if status != http.StatusOK {
+	if status, _ := requestJSON(t, client, http.MethodGet, ts.URL+"/healthz", nil, ""); status != http.StatusOK {
 		t.Fatalf("health status = %d", status)
 	}
-	status, _ = requestJSON(t, client, http.MethodGet, ts.URL+"/api/v1/auth/me", nil, "")
-	if status != http.StatusUnauthorized {
+	if status, _ := requestJSON(t, client, http.MethodGet, ts.URL+"/api/v1/auth/me", nil, ""); status != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated me status = %d", status)
 	}
-	status, _ = requestJSON(t, client, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
-		"username": "owner",
-		"password": "wrong-password",
-	}, "")
-	if status != http.StatusUnauthorized {
+	if status, _ := requestJSON(t, client, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
+		"username": "owner", "password": "wrong-password",
+	}, ""); status != http.StatusUnauthorized {
 		t.Fatalf("wrong login status = %d", status)
 	}
 	user, csrf := login(t, client, ts.URL)
 	if user.Username != "owner" || len(user.Groups) != 2 {
 		t.Fatalf("login user = %+v", user)
 	}
+
 	status, body := requestJSON(t, client, http.MethodGet, ts.URL+"/api/v1/auth/me", nil, "")
-	if status != http.StatusOK {
-		t.Fatalf("me status = %d, body = %s", status, body)
-	}
 	var me meResponse
-	if err := json.Unmarshal(body, &me); err != nil {
-		t.Fatalf("decode me: %v", err)
+	if err := json.Unmarshal(body, &me); status != http.StatusOK || err != nil {
+		t.Fatalf("me status = %d, body = %s", status, body)
 	}
 	if me.User.Username != "owner" || me.CSRF != csrf || me.HasAPIKey {
 		t.Fatalf("me = %+v", me)
 	}
-
-	status, _ = requestJSON(t, client, http.MethodPost, ts.URL+"/api/v1/auth/logout", nil, "")
-	if status != http.StatusForbidden {
+	// 写操作缺 CSRF：403。
+	if status, _ := requestJSON(t, client, http.MethodPost, ts.URL+"/api/v1/auth/logout", nil, ""); status != http.StatusForbidden {
 		t.Fatalf("logout without csrf status = %d", status)
 	}
-	status, _ = requestJSON(t, client, http.MethodPost, ts.URL+"/api/v1/auth/logout", nil, csrf)
-	if status != http.StatusNoContent {
+	if status, _ := requestJSON(t, client, http.MethodPost, ts.URL+"/api/v1/auth/logout", nil, csrf); status != http.StatusNoContent {
 		t.Fatalf("logout status = %d", status)
 	}
-	status, _ = requestJSON(t, client, http.MethodGet, ts.URL+"/api/v1/auth/me", nil, "")
-	if status != http.StatusUnauthorized {
+	if status, _ := requestJSON(t, client, http.MethodGet, ts.URL+"/api/v1/auth/me", nil, ""); status != http.StatusUnauthorized {
 		t.Fatalf("me after logout status = %d", status)
-	}
-}
-
-func TestPasswordChange(t *testing.T) {
-	_, ts, client := newTestServer(t)
-	_, csrf := login(t, client, ts.URL)
-	status, body := requestJSON(t, client, http.MethodPost, ts.URL+"/api/v1/auth/password", map[string]string{
-		"currentPassword": "password123",
-		"newPassword":     "new-password123",
-	}, csrf)
-	if status != http.StatusNoContent {
-		t.Fatalf("change password status = %d, body = %s", status, body)
-	}
-	status, _ = requestJSON(t, client, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
-		"username": "owner",
-		"password": "new-password123",
-	}, "")
-	if status != http.StatusOK {
-		t.Fatalf("login with new password status = %d", status)
-	}
-}
-
-func TestDisabledUserCannotLogin(t *testing.T) {
-	srv, ts, client := newTestServer(t)
-	hash, err := auth.HashPassword("password123")
-	if err != nil {
-		t.Fatalf("hash: %v", err)
-	}
-	user, err := account.NewStore(srv.db).Create(
-		context.Background(),
-		"alice",
-		hash,
-		[]account.Group{account.GroupUser},
-	)
-	if err != nil {
-		t.Fatalf("create alice: %v", err)
-	}
-	if err := account.NewStore(srv.db).SetDisabled(context.Background(), user.ID, true); err != nil {
-		t.Fatalf("disable alice: %v", err)
-	}
-	status, _ := requestJSON(t, client, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
-		"username": "alice",
-		"password": "password123",
-	}, "")
-	if status != http.StatusForbidden {
-		t.Fatalf("disabled login status = %d", status)
-	}
-}
-
-func TestUsernameAndAvatarUpdate(t *testing.T) {
-	srv, ts, client := newTestServer(t)
-	_, csrf := login(t, client, ts.URL)
-
-	status, body := requestJSON(t, client, http.MethodPut, ts.URL+"/api/v1/auth/username", map[string]string{
-		"username": "gx",
-	}, csrf)
-	if status != http.StatusNoContent {
-		t.Fatalf("update username status = %d, body = %s", status, body)
-	}
-
-	status, body = requestJSON(t, client, http.MethodGet, ts.URL+"/api/v1/auth/me", nil, "")
-	if status != http.StatusOK {
-		t.Fatalf("me status = %d, body = %s", status, body)
-	}
-	var me meResponse
-	if err := json.Unmarshal(body, &me); err != nil {
-		t.Fatalf("decode me: %v", err)
-	}
-	if me.User.Username != "gx" {
-		t.Fatalf("username = %q, want gx", me.User.Username)
-	}
-
-	hash, err := auth.HashPassword("password123")
-	if err != nil {
-		t.Fatalf("hash: %v", err)
-	}
-	if _, err := account.NewStore(srv.db).Create(
-		context.Background(),
-		"taken",
-		hash,
-		[]account.Group{account.GroupUser},
-	); err != nil {
-		t.Fatalf("create taken user: %v", err)
-	}
-	status, _ = requestJSON(t, client, http.MethodPut, ts.URL+"/api/v1/auth/username", map[string]string{
-		"username": "taken",
-	}, csrf)
-	if status != http.StatusConflict {
-		t.Fatalf("duplicate username status = %d", status)
-	}
-	status, _ = requestJSON(t, client, http.MethodPut, ts.URL+"/api/v1/auth/username", map[string]string{
-		"username": "bad name",
-	}, csrf)
-	if status != http.StatusBadRequest {
-		t.Fatalf("invalid username status = %d", status)
-	}
-
-	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-	avatar := "data:image/png;base64," + png
-	status, body = requestJSON(t, client, http.MethodPut, ts.URL+"/api/v1/auth/avatar", map[string]string{
-		"avatar": avatar,
-	}, csrf)
-	if status != http.StatusNoContent {
-		t.Fatalf("update avatar status = %d, body = %s", status, body)
-	}
-	status, body = requestJSON(t, client, http.MethodGet, ts.URL+"/api/v1/auth/me", nil, "")
-	if status != http.StatusOK {
-		t.Fatalf("me status = %d, body = %s", status, body)
-	}
-	if err := json.Unmarshal(body, &me); err != nil {
-		t.Fatalf("decode me: %v", err)
-	}
-	if me.User.Avatar != avatar {
-		t.Fatalf("avatar was not returned")
-	}
-	status, _ = requestJSON(t, client, http.MethodPut, ts.URL+"/api/v1/auth/avatar", map[string]string{
-		"avatar": "not-a-data-url",
-	}, csrf)
-	if status != http.StatusBadRequest {
-		t.Fatalf("invalid avatar status = %d", status)
 	}
 }

@@ -3,7 +3,7 @@ import { InboxIcon } from './icons'
 import styles from './EmptyState.module.css'
 import { cx } from './cx'
 
-export interface EmptyStateProps {
+interface EmptyStateProps {
   title: string
   description?: ReactNode
   /** 默认收件盘图标；传 Database 之类更贴近场景的图标 */

@@ -5,7 +5,7 @@ import { cx } from './cx'
 
 export type ToastTone = 'success' | 'error'
 
-export interface ToastProps {
+interface ToastProps {
   tone: ToastTone
   children: ReactNode
   className?: string

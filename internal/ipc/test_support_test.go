@@ -12,8 +12,7 @@ import (
 	"github.com/elegantgx/chat-deepseek/internal/database"
 )
 
-// testAccountPassword 是所有认证测试共用的明文密码；用同一个 Argon2 哈希，
-// 避免每个用例都生成一次 64 MiB 内存的哈希。
+// testAccountPassword 是全组认证测试共用的明文；哈希只算一次（Argon2 很贵）。
 const testAccountPassword = "password123"
 
 var testHashOnce struct {
@@ -33,7 +32,7 @@ func testPasswordHash(t *testing.T) string {
 	return testHashOnce.value
 }
 
-// seedAccount 直接写数据库创建账户，跳过 IPC 参数校验，便于精确构造边界状态。
+// seedAccount 直接写数据库创建账户，跳过 IPC 参数校验，便于构造边界状态。
 func seedAccount(t *testing.T, dir, username string, groups []account.Group) *account.User {
 	t.Helper()
 	db, err := database.Open(dir)
@@ -42,10 +41,7 @@ func seedAccount(t *testing.T, dir, username string, groups []account.Group) *ac
 	}
 	defer func() { _ = db.Close() }()
 	user, err := account.NewStore(db).Create(
-		context.Background(),
-		username,
-		testPasswordHash(t),
-		groups,
+		context.Background(), username, testPasswordHash(t), groups,
 	)
 	if err != nil {
 		t.Fatalf("创建测试账户 %s: %v", username, err)
@@ -67,7 +63,7 @@ func seedDisabledAccount(t *testing.T, dir, username string) *account.User {
 	return user
 }
 
-// seedOwnerMarkers 只保证数据库里存在活动 Owner，供 service.install 初始化检查使用。
+// seedActiveOwner 只保证数据库里存在活动 Owner，供 service.install 初始化检查使用。
 func seedActiveOwner(t *testing.T, dir string) {
 	t.Helper()
 	db, err := database.Open(dir)
@@ -76,9 +72,7 @@ func seedActiveOwner(t *testing.T, dir string) {
 	}
 	defer func() { _ = db.Close() }()
 	if _, err := account.NewStore(db).Create(
-		context.Background(),
-		"owner",
-		"test-password-hash",
+		context.Background(), "owner", "test-password-hash",
 		[]account.Group{account.GroupOwner},
 	); err != nil {
 		t.Fatalf("创建测试 Owner: %v", err)
@@ -88,18 +82,14 @@ func seedActiveOwner(t *testing.T, dir string) {
 func loginAs(t *testing.T, server *Server, username, password string) authIdentity {
 	t.Helper()
 	value, rpcErr := server.authLogin(jsonParams(t, map[string]string{
-		"username": username,
-		"password": password,
+		"username": username, "password": password,
 	}))
 	if rpcErr != nil {
 		t.Fatalf("login %s: %+v", username, rpcErr)
 	}
 	identity, ok := value.(authIdentity)
-	if !ok {
-		t.Fatalf("login 返回类型 = %T", value)
-	}
-	if !identity.Authenticated || identity.Username != username {
-		t.Fatalf("login 返回 %+v", identity)
+	if !ok || !identity.Authenticated || identity.Username != username {
+		t.Fatalf("login %s 返回 %T / %+v", username, value, value)
 	}
 	return identity
 }
@@ -114,22 +104,16 @@ func seedSessionForUser(t *testing.T, server *Server, user *account.User) {
 		t.Fatalf("打开测试数据库: %v", err)
 	}
 	session, err := auth.NewSessionStore(db).Create(context.Background(), auth.SessionParams{
-		UserID:    user.ID,
-		TokenHash: auth.HashToken(token),
-		Scope:     auth.ScopeCLI,
-		UserAgent: "chat-deepseek ipc test",
-		TTL:       time.Hour,
+		UserID: user.ID, TokenHash: auth.HashToken(token), Scope: auth.ScopeCLI,
+		UserAgent: "chat-deepseek ipc test", TTL: time.Hour,
 	}, now)
 	_ = db.Close()
 	if err != nil {
 		t.Fatalf("创建测试会话: %v", err)
 	}
 	if err := server.writeOwnSession(&ipcSession{
-		DataDir:   server.dataDir,
-		UserID:    user.ID,
-		Username:  user.Username,
-		Token:     token,
-		ExpiresAt: session.ExpiresAt,
+		DataDir: server.dataDir, UserID: user.ID, Username: user.Username,
+		Token: token, ExpiresAt: session.ExpiresAt,
 	}); err != nil {
 		t.Fatalf("写入测试会话文件: %v", err)
 	}
@@ -138,10 +122,7 @@ func seedSessionForUser(t *testing.T, server *Server, user *account.User) {
 func requestWithParams(t *testing.T, id int, method string, params any) string {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"method":  method,
-		"params":  params,
+		"jsonrpc": "2.0", "id": id, "method": method, "params": params,
 	})
 	if err != nil {
 		t.Fatalf("编码请求: %v", err)

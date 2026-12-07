@@ -3,7 +3,7 @@ import styles from './Sidebar.module.css'
 import { cx } from './cx'
 
 /** 常驻玻璃层：品牌 / 导航 / 底部状态，内容全部由调用方传入。 */
-export interface SidebarProps {
+interface SidebarProps {
   brand: ReactNode
   children: ReactNode
   footer?: ReactNode
@@ -24,7 +24,7 @@ export function Sidebar({ brand, children, footer, navLabel = '主导航', class
   )
 }
 
-export interface SidebarBrandProps {
+interface SidebarBrandProps {
   name: string
   subtitle?: string
   icon?: ReactNode
@@ -47,7 +47,7 @@ export function SidebarBrand({ name, subtitle, icon, className }: SidebarBrandPr
   )
 }
 
-export interface SidebarItemProps {
+interface SidebarItemProps {
   icon: ReactNode
   label: string
   active?: boolean

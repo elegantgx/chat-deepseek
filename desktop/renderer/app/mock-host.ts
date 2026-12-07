@@ -16,7 +16,8 @@ import type {
   ServiceStopResult,
   SystemStatus,
 } from './ipc-types'
-import type { HostClient, HostError } from './host'
+import type { HostApi } from '../../ipc'
+import type { HostError } from './host'
 
 /**
  * 浏览器里直接打开渲染层时的后端替身：没有 preload，`window.host` 不存在，
@@ -254,7 +255,7 @@ function hashFlags(): {
   }
 }
 
-export function createMockHost(): HostClient {
+export function createMockHost(): HostApi {
   const now = new Date()
   const flags = hashFlags()
   // 首次使用时数据目录还没初始化，服务不可能在跑；否则 #setup 会同时显示「运行中」和「先创建用户」。
@@ -756,7 +757,6 @@ export function createMockHost(): HostClient {
   }
 
   return {
-    mock: true,
     async request(method: string, params?: unknown): Promise<unknown> {
       const handler = handlers[method]
       if (!handler) {

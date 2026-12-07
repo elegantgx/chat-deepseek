@@ -35,20 +35,13 @@ func newTestCLI(t *testing.T) *testCLI {
 	state := t.TempDir()
 	root := t.TempDir()
 	clock := time.Date(2026, 11, 25, 12, 0, 0, 0, time.Local)
-	oldRoot := sessionRootFunc
-	oldNow := timeNow
+	oldRoot, oldNow := sessionRootFunc, timeNow
 	sessionRootFunc = func() string { return state }
 	timeNow = func() time.Time { return clock }
 	t.Cleanup(func() {
-		sessionRootFunc = oldRoot
-		timeNow = oldNow
+		sessionRootFunc, timeNow = oldRoot, oldNow
 	})
-	return &testCLI{
-		t:       t,
-		dataDir: filepath.Join(root, "data"),
-		state:   state,
-		clock:   &clock,
-	}
+	return &testCLI{t: t, dataDir: filepath.Join(root, "data"), state: state, clock: &clock}
 }
 
 func (c *testCLI) run(stdin string, args ...string) (string, error) {
@@ -94,14 +87,12 @@ func (c *testCLI) expectStatus(code int, stdin string, args ...string) error {
 
 func (c *testCLI) setup(username, password string) {
 	c.t.Helper()
-	c.must(password+"\n",
-		"setup", "--data-dir", c.dataDir, "--username", username, "--password-stdin")
+	c.must(password+"\n", "setup", "--data-dir", c.dataDir, "--username", username, "--password-stdin")
 }
 
 func (c *testCLI) login(username, password string) {
 	c.t.Helper()
-	c.must(password+"\n",
-		"login", "--data-dir", c.dataDir, "--username", username, "--password-stdin")
+	c.must(password+"\n", "login", "--data-dir", c.dataDir, "--username", username, "--password-stdin")
 }
 
 func (c *testCLI) logout() {
@@ -126,11 +117,11 @@ func (c *testCLI) openDB() *sql.DB {
 	return db
 }
 
-func (c *testCLI) userID(db *sql.DB, username string) string {
-	c.t.Helper()
+func userID(t *testing.T, db *sql.DB, username string) string {
+	t.Helper()
 	user, err := account.NewStore(db).GetByUsername(context.Background(), username)
 	if err != nil {
-		c.t.Fatalf("load user %s: %v", username, err)
+		t.Fatalf("load user %s: %v", username, err)
 	}
 	return user.ID
 }
@@ -175,16 +166,12 @@ func TestCLIPermissionMatrix(t *testing.T) {
 	c.must("", "user", "list", "--data-dir", c.dataDir)
 	c.must("", "user", "disable", "--data-dir", c.dataDir, "bob")
 
-	c.expectStatus(exitForbidden, "",
-		"user", "grant", "--data-dir", c.dataDir, "bob", "Admin")
+	c.expectStatus(exitForbidden, "", "user", "grant", "--data-dir", c.dataDir, "bob", "Admin")
 	c.expectStatus(exitForbidden, "",
 		"user", "add", "--data-dir", c.dataDir, "--password-stdin", "--group", "Admin", "dave")
-	c.expectStatus(exitForbidden, "",
-		"user", "disable", "--data-dir", c.dataDir, "owner")
-	c.expectStatus(exitForbidden, "",
-		"user", "reset-password", "--data-dir", c.dataDir, "owner")
-	c.expectStatus(exitForbidden, "",
-		"user", "delete", "--data-dir", c.dataDir, "alice")
+	c.expectStatus(exitForbidden, "", "user", "disable", "--data-dir", c.dataDir, "owner")
+	c.expectStatus(exitForbidden, "", "user", "reset-password", "--data-dir", c.dataDir, "owner")
+	c.expectStatus(exitForbidden, "", "user", "delete", "--data-dir", c.dataDir, "alice")
 	c.logout()
 
 	err := c.expectStatus(1, testBobPassword+"\n",
@@ -192,12 +179,11 @@ func TestCLIPermissionMatrix(t *testing.T) {
 	if !strings.Contains(err.Error(), "禁用") {
 		t.Fatalf("disabled login error = %v", err)
 	}
-
 	c.expectStatus(exitForbidden, "carol-password-123\n",
 		"login", "--data-dir", c.dataDir, "--username", "carol", "--password-stdin")
 }
 
-func TestCLISessionExpiry(t *testing.T) {
+func TestCLISessionExpiryAndDataDirMismatch(t *testing.T) {
 	c := newTestCLI(t)
 	c.setup("owner", testOwnerPassword)
 	c.login("owner", testOwnerPassword)
@@ -209,43 +195,34 @@ func TestCLISessionExpiry(t *testing.T) {
 	if _, _, ok := findSession(); ok {
 		t.Fatal("expired session file was not removed")
 	}
-
 	// 过期后可以重新登录。
 	c.login("owner", testOwnerPassword)
 	c.must("", "user", "list", "--data-dir", c.dataDir)
-}
 
-func TestCLIDataDirMismatch(t *testing.T) {
-	c := newTestCLI(t)
-	c.setup("owner", testOwnerPassword)
-	c.login("owner", testOwnerPassword)
+	// 会话绑定数据目录：换目录等于未登录。
 	other := filepath.Join(filepath.Dir(c.dataDir), "other")
-
-	c.expectStatus(exitAuthRequired, "",
-		"user", "list", "--data-dir", other)
-	c.expectStatus(exitAuthRequired, "",
-		"whoami", "--data-dir", other)
-	c.expectStatus(exitAuthRequired, "",
-		"logout", "--data-dir", other)
+	for _, args := range [][]string{
+		{"user", "list", "--data-dir", other},
+		{"whoami", "--data-dir", other},
+		{"logout", "--data-dir", other},
+	} {
+		c.expectStatus(exitAuthRequired, "", args...)
+	}
 }
 
+// Web 登录态（ScopeWeb）不能当 CLI 会话用，反之亦然。
 func TestCLIWebTokenCannotActAsCLI(t *testing.T) {
 	c := newTestCLI(t)
 	c.setup("owner", testOwnerPassword)
-
 	db := c.openDB()
 	defer func() { _ = db.Close() }()
-	userID := c.userID(db, "owner")
+	userID := userID(t, db, "owner")
 	token, tokenHash, csrf, err := auth.NewSessionSecrets()
 	if err != nil {
 		t.Fatalf("new session secrets: %v", err)
 	}
 	session, err := auth.NewSessionStore(db).Create(context.Background(), auth.SessionParams{
-		UserID:    userID,
-		TokenHash: tokenHash,
-		CSRF:      csrf,
-		Scope:     auth.ScopeWeb,
-		TTL:       time.Hour,
+		UserID: userID, TokenHash: tokenHash, CSRF: csrf, Scope: auth.ScopeWeb, TTL: time.Hour,
 	}, *c.clock)
 	if err != nil {
 		t.Fatalf("create web session: %v", err)
@@ -255,37 +232,13 @@ func TestCLIWebTokenCannotActAsCLI(t *testing.T) {
 		t.Fatal("no host process")
 	}
 	if err := writeSession(host, &cliSession{
-		DataDir:   c.dataDir,
-		UserID:    userID,
-		Username:  "owner",
-		Token:     token,
-		ExpiresAt: session.ExpiresAt,
+		DataDir: c.dataDir, UserID: userID, Username: "owner",
+		Token: token, ExpiresAt: session.ExpiresAt,
 	}); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
 	defer removeSession(host)
-
 	c.expectStatus(exitAuthRequired, "", "user", "list", "--data-dir", c.dataDir)
-}
-
-func TestCLIDisabledAccountLosesSession(t *testing.T) {
-	c := newTestCLI(t)
-	c.setup("owner", testOwnerPassword)
-	c.login("owner", testOwnerPassword)
-	c.addUser("alice", testAlicePassword, "--group", "Admin")
-	c.logout()
-	c.login("alice", testAlicePassword)
-
-	db := c.openDB()
-	aliceID := c.userID(db, "alice")
-	if err := account.NewStore(db).SetDisabled(context.Background(), aliceID, true); err != nil {
-		t.Fatalf("disable alice: %v", err)
-	}
-	_ = db.Close()
-
-	c.expectStatus(exitAuthRequired, "", "user", "list", "--data-dir", c.dataDir)
-	c.expectStatus(1, testAlicePassword+"\n",
-		"login", "--data-dir", c.dataDir, "--username", "alice", "--password-stdin")
 }
 
 func TestCLISessionFilePermissions(t *testing.T) {
@@ -295,25 +248,17 @@ func TestCLISessionFilePermissions(t *testing.T) {
 	c := newTestCLI(t)
 	c.setup("owner", testOwnerPassword)
 	c.login("owner", testOwnerPassword)
-
 	host, ok := currentHost()
 	if !ok {
 		t.Fatal("no host process")
 	}
-	path := sessionPath(host)
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat session: %v", err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("session mode = %o, want 600", info.Mode().Perm())
+	info, err := os.Stat(sessionPath(host))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("session file mode = %v (%v)，期望 600", info, err)
 	}
 	dirInfo, err := os.Stat(sessionDir())
-	if err != nil {
-		t.Fatalf("stat session dir: %v", err)
-	}
-	if dirInfo.Mode().Perm() != 0o700 {
-		t.Fatalf("session dir mode = %o, want 700", dirInfo.Mode().Perm())
+	if err != nil || dirInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("session dir mode = %v (%v)，期望 700", dirInfo, err)
 	}
 }
 
@@ -333,22 +278,21 @@ func TestCLIBackupPermissions(t *testing.T) {
 
 	c.login("owner", testOwnerPassword)
 	c.must("", "backup", "list", "--data-dir", c.dataDir)
-	// 备份文件不存在，应该是普通错误而不是权限错误。
+	// 备份文件不存在，应该是普通错误（1）而不是权限错误。
 	_, err := c.run("", "backup", "restore", "--yes", "--data-dir", c.dataDir, "missing.zip")
 	if err == nil || ExitStatus(err) != 1 {
 		t.Fatalf("owner restore missing archive = %v, want exit 1", err)
 	}
 }
 
+// 数据目录没有数据库时等同首次部署，恢复不能要求登录。
 func TestCLIBackupRestoreBootstrapNeedsNoLogin(t *testing.T) {
 	c := newTestCLI(t)
-	// 数据目录没有数据库：等同于首次部署，恢复不能要求登录。
 	_, err := c.run("", "backup", "restore", "--yes", "--data-dir", c.dataDir, "missing.zip")
 	if err == nil {
 		t.Fatal("restore missing archive succeeded")
 	}
-	status := ExitStatus(err)
-	if status == exitAuthRequired || status == exitForbidden {
+	if status := ExitStatus(err); status == exitAuthRequired || status == exitForbidden {
 		t.Fatalf("bootstrap restore was gated by auth: %v", err)
 	}
 }

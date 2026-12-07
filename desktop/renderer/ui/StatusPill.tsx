@@ -9,7 +9,7 @@ const DEFAULT_LABEL: Record<StatusKind, string> = {
   error: '错误',
 }
 
-export interface StatusPillProps {
+interface StatusPillProps {
   status: StatusKind
   /** 默认按状态取「运行中 / 已停止 / 错误」；需要别的文案时显式传 */
   label?: string

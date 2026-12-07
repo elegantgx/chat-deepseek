@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import styles from './Dialog.module.css'
 import { cx } from './cx'
 
-export interface DialogProps {
+interface DialogProps {
   open: boolean
   title: string
   description?: ReactNode

@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { PageBody, PageHead, navigate, normalizeHostError, useHost, useRequest } from '../../app'
+import { useCallback, useRef, useState } from 'react'
+import {
+  PageBody,
+  PageHead,
+  formatBytes,
+  formatDateTime,
+  navigate,
+  normalizeHostError,
+  useHost,
+  useRequest,
+  useToast,
+} from '../../app'
 import type { HostError } from '../../app'
 import type {
   BackupCreated,
@@ -21,23 +31,12 @@ import {
   Table,
   TextButton,
   Toast,
+  WarningBanner,
 } from '../../ui'
-import type { TableColumn, ToastTone } from '../../ui'
+import type { TableColumn } from '../../ui'
 import styles from './backup.module.css'
-import { formatBackupSize, formatBackupTime, formatFailure } from './format'
 
 type OperationKind = 'create' | 'restore' | 'delete'
-
-interface Operation {
-  kind: OperationKind
-  /** 恢复 / 删除针对的归档文件名；创建时为空 */
-  file?: string
-}
-
-interface ToastMessage {
-  tone: ToastTone
-  text: string
-}
 
 const FAILURE_PREFIX: Record<OperationKind, string> = {
   create: '备份失败',
@@ -54,7 +53,7 @@ function writeFailure(kind: OperationKind, failure: HostError): string {
   if (failure.code === 'unavailable') {
     return failure.message
   }
-  return `${FAILURE_PREFIX[kind]}：${formatFailure(failure)}`
+  return `${FAILURE_PREFIX[kind]}：${failure.code}: ${failure.message}`
 }
 
 /** 读失败给一句能行动的说明；`unavailable` 的 message 本身已是原因 */
@@ -74,33 +73,13 @@ export function BackupPage() {
   const status = useRequest<SystemStatus>('system.status')
   const list = useRequest<BackupList>('backup.list')
 
-  const [operation, setOperation] = useState<Operation | null>(null)
+  const [operation, setOperation] = useState<OperationKind | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<BackupEntry | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<BackupEntry | null>(null)
-  const [toast, setToast] = useState<ToastMessage | null>(null)
+  const { toast, showToast } = useToast()
 
   /** 同步守卫：state 要等下一次渲染，双击时只靠 state 仍可能排进第二个写操作 */
-  const inFlight = useRef<Operation | null>(null)
-  const toastTimer = useRef<number | null>(null)
-
-  const showToast = useCallback((tone: ToastTone, text: string) => {
-    setToast({ tone, text })
-    if (toastTimer.current !== null) {
-      window.clearTimeout(toastTimer.current)
-    }
-    toastTimer.current = window.setTimeout(() => {
-      toastTimer.current = null
-      setToast(null)
-    }, 3000)
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      if (toastTimer.current !== null) {
-        window.clearTimeout(toastTimer.current)
-      }
-    }
-  }, [])
+  const inFlight = useRef(false)
 
   const retry = useCallback(() => {
     status.reload()
@@ -114,26 +93,26 @@ export function BackupPage() {
   const canOperate = ready && readError === null
   const running = status.data?.service.state === 'running'
   const busy = operation !== null
-  const creating = operation?.kind === 'create'
-  const restoring = operation?.kind === 'restore'
-  const deleting = operation?.kind === 'delete'
+  const creating = operation === 'create'
+  const restoring = operation === 'restore'
+  const deleting = operation === 'delete'
 
-  const begin = (next: Operation): boolean => {
+  const begin = (next: OperationKind): boolean => {
     if (inFlight.current) {
       return false
     }
-    inFlight.current = next
+    inFlight.current = true
     setOperation(next)
     return true
   }
 
   const settle = () => {
-    inFlight.current = null
+    inFlight.current = false
     setOperation(null)
   }
 
   const handleCreate = async () => {
-    if (!canOperate || running || !begin({ kind: 'create' })) {
+    if (!canOperate || running || !begin('create')) {
       return
     }
     try {
@@ -149,7 +128,7 @@ export function BackupPage() {
 
   const handleRestore = async () => {
     const target = restoreTarget
-    if (!target || running || !begin({ kind: 'restore', file: target.file })) {
+    if (!target || running || !begin('restore')) {
       return
     }
     try {
@@ -170,7 +149,7 @@ export function BackupPage() {
 
   const handleDelete = async () => {
     const target = deleteTarget
-    if (!target || !begin({ kind: 'delete', file: target.file })) {
+    if (!target || !begin('delete')) {
       return
     }
     try {
@@ -212,13 +191,13 @@ export function BackupPage() {
       key: 'time',
       header: '时间',
       width: '20%',
-      render: (row) => <span className={styles.time}>{formatBackupTime(row.mtime)}</span>,
+      render: (row) => <span className={styles.time}>{formatDateTime(row.mtime) ?? '—'}</span>,
     },
     {
       key: 'size',
       header: '大小',
       width: '10%',
-      render: (row) => <span className={styles.size}>{formatBackupSize(row.size)}</span>,
+      render: (row) => <span className={styles.size}>{formatBytes(row.size)}</span>,
     },
   ]
 
@@ -238,19 +217,21 @@ export function BackupPage() {
       />
       <PageBody>
         {canOperate && running ? (
-          <div className={styles.banner}>
-            <AlertTriangleIcon size={16} />
-            <span className={styles.bannerText}>服务运行中，备份已暂停。请先停止服务。</span>
-            <TextButton
-              tone="quiet"
-              className={styles.bannerAction}
-              onClick={() => {
-                navigate('service')
-              }}
-            >
-              去停止
-            </TextButton>
-          </div>
+          <WarningBanner
+            action={
+              <TextButton
+                tone="quiet"
+                className={styles.bannerAction}
+                onClick={() => {
+                  navigate('service')
+                }}
+              >
+                去停止
+              </TextButton>
+            }
+          >
+            服务运行中，备份已暂停。请先停止服务。
+          </WarningBanner>
         ) : null}
 
         <Card grow clip>
@@ -378,7 +359,7 @@ export function BackupPage() {
 
       {toast ? (
         <Toast tone={toast.tone} className={styles.toast}>
-          {toast.text}
+          {toast.message}
         </Toast>
       ) : null}
     </>

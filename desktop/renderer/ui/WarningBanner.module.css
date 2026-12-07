@@ -1,0 +1,26 @@
+/* 页面级警告条：铺在纸面上，和卡片同级（备份页 / 服务页首次使用）。 */
+
+.banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  min-height: 40px;
+  padding: var(--sp-10) var(--sp-14);
+  border-radius: var(--r-10);
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}
+
+.banner svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 1.5;
+}
+
+.text {
+  font-size: var(--fs-12);
+  line-height: var(--lh-12);
+  font-weight: var(--fw-medium);
+}

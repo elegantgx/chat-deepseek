@@ -1,20 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { HostApi, HostErrorPayload } from '../../ipc'
 import type { SystemStatus } from './ipc-types'
 import { createMockHost } from './mock-host'
 
-/** 失败值统一成 {code,message}：preload 抛的是纯对象，浏览器里的 Error 也归一化到这里 */
-export interface HostError {
-  code: string
-  message: string
-}
-
-export interface HostClient {
-  request(method: string, params?: unknown): Promise<unknown>
-  onEvent(listener: (method: string, params: unknown) => void): () => void
-  /** 数据来自浏览器里的替身（直接打开渲染层、没有 preload），仅用于调试与截图 */
-  mock: boolean
-}
+/**
+ * 页面消费的失败值：与 preload / 主进程的契约同一个形状（HostErrorPayload）。
+ * 只在这里归一化一次：preload 抛的是纯对象，浏览器替身里的 Error 也要收敛成同一种。
+ */
+export type HostError = HostErrorPayload
 
 export function normalizeHostError(value: unknown): HostError {
   if (typeof value === 'object' && value !== null && 'code' in value && 'message' in value) {
@@ -27,20 +21,19 @@ export function normalizeHostError(value: unknown): HostError {
   return { code: 'internal', message: '未知错误' }
 }
 
-const HostContext = createContext<HostClient | null>(null)
+const HostContext = createContext<HostApi | null>(null)
 
 /**
  * 连接后端。Electron 里用 preload 注入的 `window.host`；纯浏览器里退回内存替身，
  * 这样页面只有一条数据通路，截图验收也不用另写一套。
  */
 export function HostProvider({ children }: { children: ReactNode }) {
-  const client = useMemo<HostClient>(() => {
+  const client = useMemo<HostApi>(() => {
     const injected = window.host
     if (injected) {
       return {
         request: (method, params) => injected.request(method, params),
         onEvent: (listener) => injected.onEvent(listener),
-        mock: false,
       }
     }
     return createMockHost()
@@ -49,7 +42,7 @@ export function HostProvider({ children }: { children: ReactNode }) {
   return <HostContext.Provider value={client}>{children}</HostContext.Provider>
 }
 
-export function useHost(): HostClient {
+export function useHost(): HostApi {
   const host = useContext(HostContext)
   if (!host) {
     throw new Error('useHost 必须在 HostProvider 内使用')
@@ -72,7 +65,7 @@ export function useHostEvent(method: string, handler: (params: unknown) => void)
   }, [host, method, handlerRef])
 }
 
-export interface RequestState<T> {
+interface RequestState<T> {
   data: T | null
   error: HostError | null
   loading: boolean

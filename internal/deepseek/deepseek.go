@@ -10,7 +10,6 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 )
@@ -154,31 +153,6 @@ func (c *Client) UploadFile(
 		return "", fmt.Errorf("upload response has no file id")
 	}
 	return file.ID, nil
-}
-
-// DeleteFile 删除远端文件。
-func (c *Client) DeleteFile(ctx context.Context, apiKey, fileID string) error {
-	request, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodDelete,
-		c.baseURL+"/anthropic/v1/files/"+url.PathEscape(fileID),
-		nil,
-	)
-	if err != nil {
-		return fmt.Errorf("build delete file request: %w", err)
-	}
-	request.Header.Set("x-api-key", apiKey)
-	request.Header.Set("anthropic-beta", filesBeta)
-	response, err := c.http.Do(request)
-	if err != nil {
-		return fmt.Errorf("delete file: %w", err)
-	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return readAPIError(response)
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxErrorBody))
-	return nil
 }
 
 // Messages 发起流式消息请求；调用方负责关闭响应体并转发 SSE。

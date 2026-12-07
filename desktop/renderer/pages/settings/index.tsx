@@ -7,6 +7,7 @@ import {
   useRequest,
   useSystemStatus,
   useTheme,
+  useToast,
 } from '../../app'
 import type { HostError, ThemeChoice } from '../../app'
 import type {
@@ -27,7 +28,7 @@ import {
   Toast,
   Toggle,
 } from '../../ui'
-import type { SegmentedOption, StatusKind, ToastTone } from '../../ui'
+import type { SegmentedOption, StatusKind } from '../../ui'
 import styles from './settings.module.css'
 import { validateApiOrigin, validateBackupDir, validateDataDir, validateListen } from './validation'
 
@@ -44,11 +45,6 @@ const THEME_OPTIONS: ReadonlyArray<SegmentedOption<ThemeChoice>> = [
   { value: 'dark', label: '深色' },
   { value: 'system', label: '跟随系统' },
 ]
-
-interface ToastState {
-  tone: ToastTone
-  message: string
-}
 
 type ConfigField = 'listen' | 'backupDir' | 'apiOrigin' | 'dataDir'
 type Draft = Record<'listen' | 'backupDir' | 'apiOrigin', string>
@@ -191,7 +187,7 @@ export function SettingsPage() {
   const [installError, setInstallError] = useState<string | null>(null)
   const [lingerCopied, setLingerCopied] = useState(false)
   const [uninstallOpen, setUninstallOpen] = useState(false)
-  const [toast, setToast] = useState<ToastState | null>(null)
+  const { toast, showToast } = useToast()
   /** 滚动条只在翻页时出现，见 settings.module.css 的 .scrolling */
   const [scrolling, setScrolling] = useState(false)
   /** state 要下次渲染才生效，双击时用 ref 挡住第二个写请求 */
@@ -221,15 +217,6 @@ export function SettingsPage() {
     setDataDirDraft(initial)
     setDataDirRestartRequired(dataDirInfo.restartRequired)
   }, [dataDirInfo])
-
-  // Toast 不阻塞操作，3 秒后自行消失（组件本身不带定时器）
-  useEffect(() => {
-    if (toast === null) {
-      return
-    }
-    const id = window.setTimeout(() => setToast(null), 3000)
-    return () => window.clearTimeout(id)
-  }, [toast])
 
   // 页面卸载时停掉淡出计时器，避免 setState 落到已卸载的组件上
   useEffect(() => {
@@ -350,10 +337,6 @@ export function SettingsPage() {
       ? '没有未保存的更改'
       : undefined
 
-  function notify(tone: ToastTone, message: string) {
-    setToast({ tone, message })
-  }
-
   /** 滚动中给容器挂 .scrolling；计时器只在第一次滚动时创建，之后每次事件后推结束时间。 */
   function handleScroll() {
     if (scrollEndTimer.current === null) {
@@ -369,7 +352,7 @@ export function SettingsPage() {
 
   function handleConnectionMode(mode: ConnectionMode) {
     if (mode === 'ssh') {
-      notify('error', 'SSH 连接暂不支持，请使用本地连接')
+      showToast('error', 'SSH 连接暂不支持，请使用本地连接')
     }
   }
 
@@ -436,9 +419,9 @@ export function SettingsPage() {
       }
 
       if (!failed) {
-        notify('success', restartRequired ? '数据目录已保存，重启应用后生效' : '设置已保存')
+        showToast('success', restartRequired ? '数据目录已保存，重启应用后生效' : '设置已保存')
       } else if (problems.length > 0) {
-        notify('error', problems.join('；'))
+        showToast('error', problems.join('；'))
       }
     } finally {
       writeInFlight.current = false
@@ -500,7 +483,7 @@ export function SettingsPage() {
   async function copyLingerCommand() {
     const copied = await writeClipboard(lingerCommand)
     if (!copied) {
-      notify('error', '复制失败，请手动选择命令')
+      showToast('error', '复制失败，请手动选择命令')
       return
     }
     setLingerCopied(true)
@@ -561,7 +544,7 @@ export function SettingsPage() {
       }
 
       // 有 warning 时对话框留着，让用户看完 linger 说明再手动关闭；成功本身照样给 Toast。
-      notify('success', serviceInstalled ? '服务已更新' : '服务已安装')
+      showToast('success', serviceInstalled ? '服务已更新' : '服务已安装')
       if (warnings.length === 0) {
         setInstallOpen(false)
       }
@@ -584,9 +567,9 @@ export function SettingsPage() {
       await host.request('service.uninstall')
       setUninstallOpen(false)
       reloadStatus()
-      notify('success', '服务已卸载')
+      showToast('success', '服务已卸载')
     } catch (failure) {
-      notify('error', serviceFailureText(normalizeHostError(failure)))
+      showToast('error', serviceFailureText(normalizeHostError(failure)))
     } finally {
       writeInFlight.current = false
       setUninstallBusy(false)

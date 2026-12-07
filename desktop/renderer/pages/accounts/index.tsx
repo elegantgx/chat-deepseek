@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { PageBody, PageHead, normalizeHostError, useHost, useRequest } from '../../app'
+import {
+  PageBody,
+  PageHead,
+  formatDateTime,
+  normalizeHostError,
+  useHost,
+  useRequest,
+  useToast,
+} from '../../app'
 import type { HostError } from '../../app'
 import type { AccountGroup, AccountList, AccountRow, AuthState } from '../../app/ipc-types'
 import {
@@ -31,11 +39,6 @@ type DialogState =
   | { kind: 'add' }
   | { kind: 'password'; accountId: string }
   | { kind: 'delete'; accountId: string }
-
-interface ToastMessage {
-  tone: ToastTone
-  text: string
-}
 
 type AccountAction = 'add' | 'password' | 'delete'
 
@@ -68,19 +71,6 @@ function initials(username: string): string {
   return username.slice(0, 2).toUpperCase() || '—'
 }
 
-function pad(value: number): string {
-  return String(value).padStart(2, '0')
-}
-
-function formatDateTime(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
-    return value
-  }
-  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
 const COLUMNS: ReadonlyArray<TableColumn<AccountRow>> = [
   {
     key: 'username',
@@ -105,7 +95,9 @@ const COLUMNS: ReadonlyArray<TableColumn<AccountRow>> = [
     key: 'createdAt',
     header: '创建时间',
     width: '26%',
-    render: (row) => <span className={styles.createdAt}>{formatDateTime(row.createdAt)}</span>,
+    render: (row) => (
+      <span className={styles.createdAt}>{formatDateTime(row.createdAt) ?? row.createdAt}</span>
+    ),
   },
 ]
 
@@ -644,20 +636,10 @@ export function AccountsPage() {
   const host = useHost()
   const whoami = useRequest<AuthState>('auth.whoami')
   const { reload: reloadWhoami } = whoami
-  const [toast, setToast] = useState<ToastMessage | null>(null)
+  const { toast, showToast } = useToast()
   const [sessionBusy, setSessionBusy] = useState(false)
   // 登录 / 退出的在途标记也放 ref：whoami 重新拉取期间 state 可能还没刷新
   const sessionBusyRef = useRef(false)
-
-  useEffect(() => {
-    if (!toast) {
-      return
-    }
-    const timer = window.setTimeout(() => setToast(null), 3000)
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [toast])
 
   // 登录 / 退出后等 whoami 回来再解除禁用，避免在登录卡与账户视图之间重复点击
   useEffect(() => {
@@ -667,10 +649,6 @@ export function AccountsPage() {
     sessionBusyRef.current = false
     setSessionBusy(false)
   }, [whoami.loading])
-
-  const showToast = useCallback((tone: ToastTone, text: string) => {
-    setToast({ tone, text })
-  }, [])
 
   const handleSessionLost = useCallback(() => {
     reloadWhoami()
@@ -755,7 +733,7 @@ export function AccountsPage() {
 
   const toastNode = toast ? (
     <Toast tone={toast.tone} className={styles.toast}>
-      {toast.text}
+      {toast.message}
     </Toast>
   ) : null
 

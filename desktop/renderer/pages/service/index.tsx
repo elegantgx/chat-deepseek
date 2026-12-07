@@ -7,6 +7,7 @@ import {
   useHost,
   useHostEvent,
   useRequest,
+  useToast,
 } from '../../app'
 import type { HostError } from '../../app'
 import type {
@@ -29,6 +30,7 @@ import {
   RefreshIcon,
   Toast,
   Toggle,
+  WarningBanner,
 } from '../../ui'
 import type { LogLine } from '../../ui'
 import { clockTime, parseLogLine } from './logs'
@@ -36,9 +38,6 @@ import { servicePageUrl } from './url'
 import styles from './service.module.css'
 
 type ServiceAction = 'start' | 'stop' | 'restart'
-
-/** 启停共用互斥状态：同一时间只允许一个在途写操作 */
-type ServiceBusy = ServiceAction
 
 /** 日志快照默认取最近 200 行；界面不做轮询，增量靠事件 */
 const LOG_TAIL = 200
@@ -74,11 +73,6 @@ function isServiceLogEvent(value: unknown): value is ServiceLogEvent {
   return typeof line === 'string' && (stream === 'stdout' || stream === 'stderr')
 }
 
-interface ToastState {
-  tone: 'error'
-  message: string
-}
-
 export function ServicePage() {
   const host = useHost()
   const status = useRequest<SystemStatus>('system.status')
@@ -92,8 +86,8 @@ export function ServicePage() {
     tail: fullLogs ? LOG_TAIL_FULL : LOG_TAIL,
   })
   const [lines, setLines] = useState<LogLine[]>([])
-  const [busy, setBusy] = useState<ServiceBusy | null>(null)
-  const [toast, setToast] = useState<ToastState | null>(null)
+  const [busy, setBusy] = useState<ServiceAction | null>(null)
+  const { toast, showToast } = useToast(TOAST_MS)
   /** 启动后是否自动打开页面：组件内存状态，刷新页面回到默认开 */
   const [autoOpen, setAutoOpen] = useState(true)
   /** 只有用户点「启动服务」成功后才置位；页面加载时已在运行不会触发 */
@@ -107,7 +101,6 @@ export function ServicePage() {
   /** 0 只是首帧占位，布局测量后立刻替换成实际剩余高度 */
   const [logHeight, setLogHeight] = useState(0)
   const logAreaRef = useRef<HTMLDivElement | null>(null)
-  const toastTimerRef = useRef<number | null>(null)
   const pollTimerRef = useRef<number | null>(null)
   const awaitingReloadRef = useRef(false)
   const sawReloadLoadingRef = useRef(false)
@@ -285,25 +278,12 @@ export function ServicePage() {
     }
   }, [])
 
-  useEffect(
-    () => () => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current)
-      }
+  const notifyFailure = useCallback(
+    (failure: HostError) => {
+      showToast('error', `操作失败：${failure.message}`)
     },
-    []
+    [showToast]
   )
-
-  const notifyFailure = useCallback((failure: HostError) => {
-    setToast({ tone: 'error', message: `操作失败：${failure.message}` })
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current)
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = null
-      setToast(null)
-    }, TOAST_MS)
-  }, [])
 
   /** 打开页面统一走主进程的 desktop.openUrl：渲染层拿不到 shell，也不能自己开窗口 */
   const openPage = useCallback(
@@ -440,12 +420,7 @@ export function ServicePage() {
       <PageHead title="服务" actions={headActions} />
       <PageBody>
         {setupRequired ? (
-          <div className={styles.banner}>
-            <AlertTriangleIcon size={16} />
-            <span className={styles.bannerText}>
-              还没有创建用户，服务需要至少一个所有者账户才能启动。
-            </span>
-          </div>
+          <WarningBanner>还没有创建用户，服务需要至少一个所有者账户才能启动。</WarningBanner>
         ) : null}
         <Card className={styles.statusCard}>
           <h2 className="cd-sr-only">服务状态</h2>

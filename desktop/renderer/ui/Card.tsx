@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import styles from './Card.module.css'
 import { cx } from './cx'
 
-export interface CardProps {
+interface CardProps {
   children: ReactNode
   className?: string
   /** 撑满父级剩余高度（表格 / 日志页用） */
@@ -19,7 +19,7 @@ export function Card({ children, className, grow, clip }: CardProps) {
   )
 }
 
-export interface CardHeaderProps {
+interface CardHeaderProps {
   title: ReactNode
   /** 右侧弱信息（数量、版本、mono 文案） */
   meta?: ReactNode
@@ -38,7 +38,7 @@ export function CardHeader({ title, meta, actions, className }: CardHeaderProps)
   )
 }
 
-export interface CardFooterProps {
+interface CardFooterProps {
   children?: ReactNode
   /** 推到右侧的收口信息（与 children 二选一或并用） */
   end?: ReactNode

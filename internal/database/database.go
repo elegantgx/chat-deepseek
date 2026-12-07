@@ -287,6 +287,3 @@ const schemaV5 = `
 ALTER TABLE auth_sessions ADD COLUMN scope TEXT NOT NULL DEFAULT 'web';
 CREATE INDEX idx_auth_sessions_scope_expires ON auth_sessions(scope, expires_at);
 `
-
-// ErrNotFound 用于调用方区分“没有数据”和真实错误。
-var ErrNotFound = errors.New("database: not found")

@@ -1,11 +1,10 @@
 /**
  * ipc 结果类型：与 `internal/ipc` 的 JSON 字段一一对应，字段名就是契约，不要重命名。
- * 页面先用 fixtures 按这些类型渲染；接真后端时只换数据来源，不动视图。
- * 方法清单与错误码见 docs/ipc.md。
+ * 页面按这些类型渲染，不额外造字段；方法清单与错误码见 docs/ipc.md。
  */
 
 /** 服务探测三态；`starting` 只出现在 start/restart 的返回里 */
-export type ServiceState = 'running' | 'stopped' | 'starting' | 'unknown'
+type ServiceState = 'running' | 'stopped' | 'starting' | 'unknown'
 
 /**
  * 服务当前由谁托管，与 TCP 探测的 `state` 正交：
