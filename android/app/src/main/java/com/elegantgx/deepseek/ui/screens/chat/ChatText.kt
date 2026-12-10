@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
+import androidx.compose.ui.unit.IntOffset
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.FetchContent
 import com.elegantgx.deepseek.data.model.Message
@@ -161,6 +162,33 @@ internal fun canRetryUpload(message: Message): Boolean {
 
 /** 与 `ChatStore` 的错误分类一致；`kind` 是服务端/本地约定，不是闭集。 */
 private const val UPLOAD_ERROR_KIND = "upload"
+
+/**
+ * 38 浮卡放在哪：锚点是长按位置（窗口坐标 px），卡片优先放手指右下方；
+ * 右边放不下就贴右，下边放不下就翻到手指上方，再不行按屏幕夹住。
+ * 纯函数，边界（屏幕边缘、角落、卡片比屏幕还大）由 JVM 单测钉住。
+ */
+internal fun menuCardPosition(
+    anchorX: Float,
+    anchorY: Float,
+    cardWidth: Int,
+    cardHeight: Int,
+    viewportWidth: Int,
+    viewportHeight: Int,
+    marginPx: Int,
+    gapPx: Int,
+): IntOffset {
+    val maxX = (viewportWidth - cardWidth - marginPx).coerceAtLeast(marginPx)
+    val x = (anchorX + gapPx).coerceAtMost(maxX.toFloat()).coerceAtLeast(marginPx.toFloat())
+    val below = anchorY + gapPx
+    val above = anchorY - cardHeight - gapPx
+    val y = when {
+        below + cardHeight <= viewportHeight - marginPx -> below
+        above >= marginPx -> above
+        else -> (viewportHeight - cardHeight - marginPx).coerceAtLeast(marginPx).toFloat()
+    }
+    return IntOffset(x.roundToInt(), y.roundToInt())
+}
 
 /** 来源卡上的日期：RFC 3339 只取日期部分，别的格式（爬虫抓到的原始日期）原样显示。 */
 internal fun sourceDateLabel(publishedAt: String?): String? {

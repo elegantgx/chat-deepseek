@@ -29,6 +29,10 @@ google-chrome --headless=new --disable-gpu --hide-scrollbars --no-sandbox \
 
 深色版加 `--force-dark-mode`、输出到 `../shots/dark/`；全量重渲染用同一命令对 `*.html` 循环。`--user-data-dir` 必须指向临时目录（默认配置目录会写入浏览器登录态），仓库内放 `.cache/`。
 
+## 已知的稿子与实现差异
+
+- 38 稿子把长按浮卡画在右下，只是样式参考；真机在手指位置弹出并自动避让屏幕边缘，38 的出口与动作不变。
+
 ## 改稿纪律
 
 - 只改 `screens/` 与 `mockup.css`；`shots/` 随时可重生成，不要手工修图。

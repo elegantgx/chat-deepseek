@@ -62,7 +62,7 @@ ServerProfile 1 ── n Account ── 1 Credential
 
 - **主界面是聊天**：顶栏、消息流、药丸输入区、底部 AI 生成提示；会话历史走抽屉；不设管理类底部 tab。**设置**第一组是「服务器」：显示当前连接，可切换、添加远程；选中本机时挂服务状态/启停/监听/版本/数据目录、本机账户、备份，选中远程时只有地址、状态、登录账户。
 - 静态示意共 47 张屏 + 37 的 13 张中间态稿（`docs/android/mockups/screens/`）；尺寸、卡形、配色与状态细节以 `docs/android-visual.md` 和 `docs/android/mockups/` 为准，本文不重复，稿件与实现冲突时以稿为准。
-- 聊天这一组（11/12 + 37–43）：输入卡右侧只有「+」（点开输入卡下方的拍照/相册/文件三入口）与发送/停止；语音不占按钮——输入为空时长按输入框即「按住说话」（placeholder 固定「发消息或按住说话」）。38 长按菜单（用户消息：复制 / 选择文本 / 编辑消息；助手回复：复制 / 选择文本 / 朗读 / 重新生成）、39 文本选择抽屉、40/41 按住说话、42 来源卡、43 站内浏览的行为见 `docs/android-render.md` §5.2。
+- 聊天这一组（11/12 + 37–43）：输入卡右侧只有「+」（点开输入卡下方的拍照/相册/文件三入口）与发送/停止；语音不占按钮——输入为空时长按输入框即「按住说话」（placeholder 固定「发消息或按住说话」）。38 长按菜单在手指位置弹出（用户消息：复制 / 选择文本 / 编辑消息；助手回复：复制 / 选择文本 / 朗读 / 重新生成）、39 文本选择抽屉、40/41 按住说话、42 来源卡、43 站内浏览的行为见 `docs/android-render.md` §5.2。
 - 37 的 13 张中间态稿**不是新路由**，结构以稿为准：`chat-main-thinking`、`chat-main-thinking-open`、`chat-main-streaming`、`chat-main-files`、`chat-main-stopped`、`chat-main-reply-failed`、`chat-main-attach`、`chat-main-image-viewer`、`chat-main-reveal`、`chat-main-autoread`、`chat-main-images-single|double|triple`。
 
 ### 8.1 每屏出口（跳转的事实源）

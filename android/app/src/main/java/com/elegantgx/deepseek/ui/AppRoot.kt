@@ -52,7 +52,6 @@ import com.elegantgx.deepseek.ui.screens.ServerStoppedScreen
 import com.elegantgx.deepseek.ui.screens.ServerUninitScreen
 import com.elegantgx.deepseek.ui.screens.SettingsScreen
 import com.elegantgx.deepseek.ui.screens.chat.BrowseScreen
-import com.elegantgx.deepseek.ui.screens.chat.ChatScreen
 
 /**
  * 全 App 唯一的「现在画哪一屏」分叉点：`when (ui.route)`。这里不做判断——登录态/服务状态
@@ -114,11 +113,14 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
         // ---------- 11 / 12 / 13 / 37–42 ----------
         // 11 与 37 是同一屏的两种数据状态（空态 / 有消息），所以共用一个 Composable，
         // 靠 store.activeId 分叉；第一条消息发出去后由状态机把 11 换成 37。
-        // 38/39/42 是盖在 37 上的浮层（浮卡 / 选中态 / 来源抽屉）；40/41 的录音浮层也一样。
-        // 40/41 必须和 37 共用同一个 Composable：换屏会换组合，按住中的手势会被销毁，
-        // 松手事件就收不到了（手势挂在输入卡里，浮层只是它的另一种画法）。
-        // 11/37/12 共用一个宿主：抽屉进度跟手，页面连续推拉；12 不再单独换一棵界面。
-        is Route.ChatWelcome, is Route.ChatMain, is Route.ChatDrawer -> ChatWithDrawer(
+        // 11/12/37 与所有聊天浮层（38/39/42/40/41）必须共用同一个宿主，不能在这里分成
+        // 两个 `when` 分支：Compose 按调用位置认身份，换分支等于换一棵组合树，`ChatScreen`
+        // 里的 `remember` 全部重建——最明显的是 `LazyListState` 回到初始下标（长按弹出 38 时
+        // 列表瞬移到最底部），朗读/编辑态/附件浮层也一起丢。浮层由 `ChatScreen` 内按 route 画。
+        is Route.ChatWelcome, is Route.ChatMain, is Route.ChatDrawer,
+        is Route.ChatMenu, is Route.ChatSelect,
+        is Route.SourceCard, is Route.ChatHold, is Route.ChatHoldCancel,
+        -> ChatWithDrawer(
             runtime = runtime,
             ui = ui,
             chat = chat,
@@ -126,9 +128,6 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
             onEvent = send,
             onOpenSession = { id -> runtime.store.value?.selectSession(id) },
         )
-        is Route.ChatMenu, is Route.ChatSelect,
-        is Route.SourceCard, is Route.ChatHold, is Route.ChatHoldCancel,
-        -> ChatScreen(runtime = runtime, ui = ui, onEvent = send)
         is Route.Settings -> SettingsScreen(ui = ui, info = info, onEvent = send)
 
         // ---------- 20–26 本机管理 ----------

@@ -48,8 +48,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -119,8 +122,8 @@ internal fun ChatMessageList(
     onRetryUpload: (String) -> Unit,
     onContinue: (String) -> Unit,
     onSelectVersion: (String) -> Unit,
-    /** 长按某条消息：打开 38 长按菜单。 */
-    onLongPress: (String) -> Unit,
+    /** 长按某条消息：打开 38 长按菜单；第二个参数是手指在窗口坐标里的位置（浮卡跟手）。 */
+    onLongPress: (String, Offset) -> Unit,
     /**
      * 打开某条回复的 42 来源卡：[index] 为正文角标的来源编号（只显示这一条），
      * null 是来源条的完整总览。
@@ -367,10 +370,13 @@ private fun UserMessageRow(
     message: Message.User,
     loadImageBytes: suspend (Attachment) -> ByteArray?,
     onOpenImage: (Attachment) -> Unit,
-    onLongPress: (String) -> Unit,
+    onLongPress: (String, Offset) -> Unit,
 ) {
     // 附件（图片 + 文件卡）全部排在气泡上方一行（官方 App 是附件在前、文字在后），
     // 顺序保持消息里的原顺序；气泡在下面。见 `docs/android/mockups/screens/chat-main-files.html`。
+    // 长按位置要交给 38 浮卡定位：pointerInput 给的是行内坐标，先把行在窗口里的位置记下来。
+    // 用普通数组而不是 snapshot state：滚动时位置每帧都变，放进 state 会让整行跟着重组。
+    val origin = remember(message.id) { floatArrayOf(0f, 0f) }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -378,8 +384,17 @@ private fun UserMessageRow(
             .offset(x = 8.dp)
             // 长按打开 38 菜单：用 pointerInput 而不是给整行加 clickable，
             // 免得用户消息也长出点击涟漪——这里只有「长按」一个手势。
+            .onGloballyPositioned { coordinates ->
+                val position = coordinates.positionInRoot()
+                origin[0] = position.x
+                origin[1] = position.y
+            }
             .pointerInput(message.id) {
-                detectTapGestures(onLongPress = { onLongPress(message.id) })
+                detectTapGestures(
+                    onLongPress = { offset ->
+                        onLongPress(message.id, Offset(origin[0] + offset.x, origin[1] + offset.y))
+                    },
+                )
             },
         contentAlignment = Alignment.TopEnd,
     ) {
@@ -424,7 +439,7 @@ private fun AssistantMessageRow(
     speaking: Boolean,
     expanded: Boolean,
     onToggleThinking: () -> Unit,
-    onLongPress: (String) -> Unit,
+    onLongPress: (String, Offset) -> Unit,
     onOpenSources: (String, Int?) -> Unit,
     onCopy: (String) -> Unit,
     onSpeak: (Message.Assistant) -> Unit,
@@ -450,11 +465,22 @@ private fun AssistantMessageRow(
     val hasText = hasAnswerText(message)
     val streaming = message.isStreaming
 
+    // 同 UserMessageRow：行窗口坐标只放在普通数组里，滚动时不触发重组。
+    val origin = remember(message.id) { floatArrayOf(0f, 0f) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coordinates ->
+                val position = coordinates.positionInRoot()
+                origin[0] = position.x
+                origin[1] = position.y
+            }
             .pointerInput(message.id) {
-                detectTapGestures(onLongPress = { onLongPress(message.id) })
+                detectTapGestures(
+                    onLongPress = { offset ->
+                        onLongPress(message.id, Offset(origin[0] + offset.x, origin[1] + offset.y))
+                    },
+                )
             },
     ) {
         if (thinkingBlocks(message).isNotEmpty()) {

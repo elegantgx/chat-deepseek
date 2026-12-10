@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -129,6 +130,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * 11（新对话）与 37（有消息）的聊天正文，加 38 长按菜单、39 选中态、42 来源卡、
@@ -150,6 +152,8 @@ fun ChatScreen(
     // 编辑提问的界面状态：记住被编辑的用户消息 id。键是 activeId，换会话自动清空；
     // 取消/发送成功/新对话/导入历史再显式清一次。
     var editTarget by remember(activeId) { mutableStateOf<String?>(null) }
+    // 38 浮卡的锚点：长按时的窗口坐标。菜单只在 ChatMenu 路由下画，锚点跟着消息行与手指走。
+    var menuAnchor by remember { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
@@ -555,7 +559,10 @@ fun ChatScreen(
                         snackbar = snackbar,
                         scope = scope,
                         readAloud = readAloud,
-                        onLongPress = { id -> onEvent(UiEvent.LongPressMessage(id)) },
+                        onLongPress = { id, position ->
+                            menuAnchor = position
+                            onEvent(UiEvent.LongPressMessage(id))
+                        },
                         onOpenSources = { id, index ->
                             onEvent(UiEvent.OpenSourceCard(id, index))
                         },
@@ -575,6 +582,7 @@ fun ChatScreen(
     if (ui.route is Route.ChatMenu) {
         MessageMenuCard(
             message = overlayMessage,
+            anchor = menuAnchor,
             onAction = { action ->
                 val target = overlayMessage
                 val sessionId = activeId
@@ -694,16 +702,27 @@ private fun menuCopyText(message: Message): String = when (message) {
 }
 
 /**
- * 38 长按菜单：浮卡锚在右下，不压输入卡；无遮罩，点空白或返回关闭。
+ * 38 长按菜单：在**手指位置**弹出（与 12 会话菜单一致），超出屏幕就往回收：
+ * 优先放手指右下方，右侧放不下贴右、下方放不下翻到手指上方。无遮罩，点空白或返回关闭。
  * 四行动作由数据层决定，不摆没反应的项。
  */
 @Composable
 private fun MessageMenuCard(
     message: Message?,
+    /** 长按时的窗口坐标（px），由 [MessageList][com.elegantgx.deepseek.ui.screens.chat.ChatMessageList] 的行位置 + 行内偏移算出。 */
+    anchor: Offset,
     onAction: (MessageAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    val actions = message?.let(::messageActions).orEmpty()
+    val placeholder = message == null || actions.isEmpty()
+    // 浮卡高度可以算出来：每行 52、行间 1dp 细线；占位卡按一行文字 + 16dp 上下留白估。
+    val cardHeight = if (placeholder) {
+        54.dp
+    } else {
+        DsDimens.menuItem * actions.size.toFloat() + 1.dp * (actions.size - 1).toFloat()
+    }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // 单独的透明层负责「点外面关闭」；不能挂在父 Box 上，否则卡片里的点击也会被它收走。
         Box(
             modifier = Modifier
@@ -712,10 +731,20 @@ private fun MessageMenuCard(
                     detectTapGestures { onDismiss() }
                 },
         )
+        val density = LocalDensity.current
+        val position = menuCardPosition(
+            anchorX = anchor.x,
+            anchorY = anchor.y,
+            cardWidth = with(density) { DsDimens.menuWidth.roundToPx() },
+            cardHeight = with(density) { cardHeight.roundToPx() },
+            viewportWidth = constraints.maxWidth,
+            viewportHeight = constraints.maxHeight,
+            marginPx = with(density) { 16.dp.roundToPx() },
+            gapPx = with(density) { 10.dp.roundToPx() },
+        )
         Column(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 244.dp)
+                .offset { position }
                 .width(DsDimens.menuWidth)
                 .shadow(8.dp, DsShapes.menu)
                 .clip(DsShapes.menu)
@@ -729,7 +758,6 @@ private fun MessageMenuCard(
                     color = dsColors.text,
                 )
             } else {
-                val actions = messageActions(message)
                 if (actions.isEmpty()) {
                     DsText(
                         text = stringResource(R.string.android_no_message_actions),
@@ -978,7 +1006,7 @@ private fun MessageListContent(
     snackbar: SnackbarHostState,
     scope: CoroutineScope,
     readAloud: ReadAloudPlayer,
-    onLongPress: (String) -> Unit,
+    onLongPress: (String, Offset) -> Unit,
     onOpenSources: (String, Int?) -> Unit,
     onRetryUpload: (String) -> Unit,
     loadImageBytes: suspend (Attachment) -> ByteArray?,
