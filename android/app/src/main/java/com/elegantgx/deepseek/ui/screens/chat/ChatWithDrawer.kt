@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.data.connection.Route
 import com.elegantgx.deepseek.data.connection.UiEvent
@@ -63,6 +64,8 @@ fun ChatWithDrawer(
     var pendingVelocity by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     var animJob by remember { mutableStateOf<Job?>(null) }
+    // 输入法开着时右滑：先把键盘收掉再跟手拉抽屉。否则键盘会留在页面上，抽屉从它下面滑出来。
+    val keyboard = LocalSoftwareKeyboardController.current
 
     fun animateTo(target: Float, initialVelocity: Float = 0f) {
         animJob?.cancel()
@@ -110,6 +113,8 @@ fun ChatWithDrawer(
                     onDragStarted = {
                         animJob?.cancel()
                         dragging = true
+                        // hide() 幂等：键盘没开也不会有什么副作用。
+                        keyboard?.hide()
                     },
                     onDragStopped = { velocity ->
                         dragging = false
