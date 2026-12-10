@@ -1,6 +1,7 @@
 package com.elegantgx.deepseek.data.net
 
 import com.elegantgx.deepseek.R
+import com.elegantgx.deepseek.data.chat.ImportSessionsPayload
 import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.data.files.UploadRequest
 import com.elegantgx.deepseek.data.profile.ProfileStore
@@ -12,7 +13,6 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.CookieJar
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -29,6 +30,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -220,14 +222,26 @@ class ApiClient(
 
     /**
      * 整库替换（`POST /api/v1/import`）：服务端单事务删掉全部会话再插入这一批，附件必须已上传。
-     * 单独给更长的读超时：服务端提交后还要清理旧附件（最多 30 秒），默认 20 秒会误报失败。
+     *
+     * body 不拼成字符串：`payload` 逐会话从磁盘流式写出，`Content-Length` 是精确字节数，
+     * OkHttp 因此走定长请求体而不是先缓冲整包。单独给更长的读超时：服务端提交后还要清理
+     * 旧附件（最多 30 秒），默认 20 秒会把成功的导入误报成失败。
      */
-    suspend fun importSessions(sessions: List<JsonObject>) {
-        val payload = buildJsonObject {
-            put("sessions", JsonArray(sessions))
-        }
+    suspend fun importSessions(payload: ImportSessionsPayload) {
         val slow = client.newBuilder().readTimeout(IMPORT_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
-        send("POST", "/api/v1/import", requestBody("POST", payload), transport = slow)
+        send("POST", "/api/v1/import", ImportBody(payload), transport = slow)
+    }
+
+    /** 流式请求体：只有长度与「往 sink 写」两件事，写的时候再逐个读会话文件。 */
+    private class ImportBody(private val payload: ImportSessionsPayload) : RequestBody() {
+        override fun contentType(): MediaType = JSON_MEDIA_TYPE
+
+        override fun contentLength(): Long = payload.byteLength
+
+        override fun writeTo(sink: BufferedSink) {
+            payload.writeTo(sink.outputStream())
+            sink.flush()
+        }
     }
 
     /** 删除一个附件（导入失败回滚新上传的文件）。 */

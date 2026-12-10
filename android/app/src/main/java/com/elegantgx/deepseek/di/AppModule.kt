@@ -80,11 +80,12 @@ object AppModule {
     fun attachmentsLocalFiles(@ApplicationContext context: Context): LocalFiles =
         DirLocalFiles(File(context.filesDir, "files/attachments"))
 
+    /** 暂存根目录；`ChatRuntime` 在它下面再分附件目录与会话目录。 */
     @Provides
     @Singleton
     @StagingDir
-    fun stagingLocalFiles(@ApplicationContext context: Context): LocalFiles =
-        DirLocalFiles(File(context.filesDir, "files/history-staging"))
+    fun stagingDir(@ApplicationContext context: Context): File =
+        File(context.filesDir, "files/history-staging").apply { mkdirs() }
 
     /**
      * 凭据加密。密钥在 Android Keystore 里，不可导出；换机或清 Keystore 后旧密文解不开，

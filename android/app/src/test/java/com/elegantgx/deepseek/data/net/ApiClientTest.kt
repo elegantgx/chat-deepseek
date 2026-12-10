@@ -1,11 +1,18 @@
 package com.elegantgx.deepseek.data.net
 
+import com.elegantgx.deepseek.data.chat.SessionDoc
 import com.elegantgx.deepseek.support.MockServerRule
 import com.elegantgx.deepseek.support.apiClient
+import com.elegantgx.deepseek.support.loggedInApi
 import com.elegantgx.deepseek.support.meResponse
+import com.elegantgx.deepseek.support.sessionsPayload
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
@@ -41,6 +48,29 @@ class ApiClientTest {
         assertEquals("/api/v1/stream", second.path)
         assertEquals("csrf-9", second.getHeader("X-CSRF-Token"))
         assertEquals("text/event-stream", second.getHeader("Accept"))
+    }
+
+    @Test(timeout = 15_000)
+    fun `导入用流式请求体，Content-Length 与 payload 一致`() = runBlocking {
+        val payload = sessionsPayload(
+            SessionDoc.empty("s1", "一", 1),
+            SessionDoc.empty("s2", "二", 2),
+        )
+        val api = server.loggedInApi()
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        api.importSessions(payload)
+
+        val request = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/import", request.path)
+        assertEquals("csrf-1", request.getHeader("X-CSRF-Token"))
+        assertEquals("application/json", request.getHeader("Content-Type")?.substringBefore(';'))
+        assertEquals(payload.byteLength.toString(), request.getHeader("Content-Length"))
+        val body = request.body.readUtf8()
+        assertEquals(payload.byteLength, body.toByteArray().size.toLong())
+        val sessions = Json.parseToJsonElement(body).jsonObject["sessions"]!!.jsonArray
+        assertEquals(listOf("s1", "s2"), sessions.map { it.jsonObject["id"]!!.jsonPrimitive.content })
     }
 
     @Test(timeout = 15_000)

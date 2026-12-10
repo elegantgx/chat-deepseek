@@ -20,10 +20,11 @@ interface ChatSessions {
     suspend fun delete(id: String)
 
     /**
-     * 用一个事务替换当前账号的全部会话（`POST /api/v1/import`）。成功后本地版本从 1 重新开始；
-     * 会话为空时不会走到这里——空归档是「清空」而不是「导入空列表」，服务端也拒绝空数组。
+     * 用一个事务替换当前账号的全部会话（`POST /api/v1/import`）。请求体流式写出，
+     * 几百 MiB 的归档不在内存里拼字符串。成功后本地版本按 [ImportSessionsPayload.sessionIds]
+     * 重置为 1；会话为空时不会走到这里——空归档是「清空」而不是「导入空列表」，服务端也拒绝空数组。
      */
-    suspend fun importAll(sessions: List<SessionDoc>)
+    suspend fun importAll(payload: ImportSessionsPayload)
 
     /** 删除一个附件；导入失败时清理刚上传的文件。 */
     suspend fun deleteFile(id: String)

@@ -91,7 +91,10 @@
     <string name="android_host_settings" formatted="false">"Host settings"</string>
     <string name="android_import" formatted="false">"Import"</string>
     <string name="android_import_body" formatted="false">"The file will replace all current chats and attachments; the previous content cannot be recovered."</string>
+    <string name="android_import_out_of_memory" formatted="false">"Not enough memory to import. Close other apps or import fewer chats at once."</string>
+    <string name="android_import_session_too_large" formatted="false">"A chat in this archive is too large to import (max 16 MB per chat)."</string>
     <string name="android_import_title" formatted="false">"Import chat history?"</string>
+    <string name="android_import_too_large" formatted="false">"This archive is too large to import (max 256 MB)."</string>
     <string name="android_importing_history_note" formatted="false">"Replacing history. Sending is disabled until it finishes."</string>
     <string name="android_importing_progress" formatted="false">"Importing {done} / {total} chats…"</string>
     <string name="android_in_app_browse" formatted="false">"In-app browser"</string>

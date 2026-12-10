@@ -55,6 +55,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import java.io.File
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -89,6 +90,11 @@ class ChatStore(
     private val localFiles: LocalFiles,
     /** 导入暂存的落盘位置（独立目录）：失败的导入只清这里，正式原件不受影响。 */
     private val stagingFiles: LocalFiles,
+    /**
+     * 导入暂存里会话 JSON 的目录；null 表示全内存（JVM 单测没有真实目录）。
+     * 生产环境由 `ChatRuntime` 传 `.cache` 之外的 App 私有目录，逐会话落盘避免 OOM。
+     */
+    private val stagingDir: File? = null,
 ) {
 
     /** 保留最近打开的详情；当前会话与尚未成功保存、正在删除的会话不淘汰。 */
@@ -127,7 +133,7 @@ class ChatStore(
     private val uploadSlots = Semaphore(MAX_CONCURRENT_UPLOADS)
 
     /** 导入暂存（对标 `db.ts` 的模块级 staging）。 */
-    private val staging = HistoryStaging(stagingFiles, ids)
+    private val staging = HistoryStaging(stagingFiles, ids, stagingDir)
 
     /** 导入、导出、清空串行：否则导出读到一半被清空，或两次替换互相交错。 */
     private val historyQueue = Mutex()
@@ -850,27 +856,19 @@ class ChatStore(
     /**
      * 暂存 → 正式数据（`db.ts` 的 `commitStaging`）：先给附件换新 ID 并上传，
      * 再让服务端在一个事务里替换全部会话。失败只清理刚上传的文件。
+     *
+     * 会话 JSON 始终在暂存目录里逐个躺着：这里只拿 remap 结果（附件清单 + MIME）与一个
+     * 流式请求体，不把全部会话拼回内存。摘要也在 reset 之前取好，提交后直接当列表项。
      */
     private suspend fun commitStaging(): List<ChatSummary> {
         if (staging.isEmpty) {
             clearAllChats()
             return emptyList()
         }
-        val files = staging.remap()
-        val mimeTypes = HashMap<String, String>()
-        for (session in staging.values) {
-            for (message in session.messages) {
-                if (message !is Message.User) {
-                    continue
-                }
-                for (file in message.files) {
-                    mimeTypes[file.id] = file.mimeType
-                }
-            }
-        }
+        val remap = staging.remap()
         val uploaded = ArrayList<String>()
         try {
-            for (file in files) {
+            for (file in remap.files) {
                 // 原件读不到就跳过：上传空字节会在服务端留下一个坏图。
                 val bytes = staging.loadFile(file.originalId) ?: continue
                 uploaded += file.id
@@ -879,13 +877,13 @@ class ChatStore(
                         id = file.id,
                         name = file.name,
                         isImage = file.isImage,
-                        mimeType = mimeTypes[file.id].orEmpty(),
+                        mimeType = remap.mimeTypes[file.id].orEmpty(),
                         purpose = uploadPurpose(file.name, file.isImage),
                         bytes = bytes,
                     ),
                 )
             }
-            backend.importAll(staging.values.map { it.doc })
+            backend.importAll(staging.importPayload())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -894,7 +892,7 @@ class ChatStore(
             }
             throw e
         }
-        val summaries = staging.values.map(::summaryOf)
+        val summaries = staging.summaries
         runCatching { staging.reset() }
         return summaries
     }

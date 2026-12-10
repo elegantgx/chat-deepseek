@@ -1,6 +1,7 @@
 package com.elegantgx.deepseek.data.state
 
 import com.elegantgx.deepseek.data.chat.ChatSessions
+import com.elegantgx.deepseek.data.chat.ImportSessionsPayload
 import com.elegantgx.deepseek.data.files.FileUploader
 import com.elegantgx.deepseek.data.files.LocalFiles
 import com.elegantgx.deepseek.data.files.OutgoingFile
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -28,7 +30,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import java.io.ByteArrayOutputStream
+import java.io.File
 
 internal class FakeSessions : ChatSessions {
 
@@ -104,12 +110,21 @@ internal class FakeSessions : ChatSessions {
     var importGate: CompletableDeferred<Unit>? = null
     val importStarted = CompletableDeferred<Unit>()
 
-    override suspend fun importAll(sessions: List<SessionDoc>) {
+    override suspend fun importAll(payload: ImportSessionsPayload) {
         if (!importStarted.isCompleted) {
             importStarted.complete(Unit)
         }
         importGate?.await()
         importError?.let { throw it }
+        // 走真实 payload 的写出口：字节数与 byteLength 必须一致，fake 也顺手钉住这个契约。
+        val bytes = ByteArrayOutputStream().also { payload.writeTo(it) }.toByteArray()
+        require(bytes.size.toLong() == payload.byteLength) {
+            "payload.byteLength=${payload.byteLength} 与实际字节 ${bytes.size} 不一致"
+        }
+        val sessions = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8))
+            .jsonObject["sessions"]!!
+            .jsonArray
+            .map { SessionDoc.from(it.jsonObject) }
         imported += sessions
         docs.clear()
         sessions.forEach { docs[it.id] = it }
@@ -157,6 +172,7 @@ internal fun CoroutineScope.newStore(
     uploads: FileUploader = FakeUploads(),
     localFiles: LocalFiles = MemoryFiles(),
     stagingFiles: LocalFiles = MemoryFiles(),
+    stagingDir: File? = null,
 ): ChatStore = ChatStore(
     backend = fake,
     scope = this,
@@ -166,6 +182,7 @@ internal fun CoroutineScope.newStore(
     uploads = uploads,
     localFiles = localFiles,
     stagingFiles = stagingFiles,
+    stagingDir = stagingDir,
 )
 
 internal class FakeUploads : FileUploader {

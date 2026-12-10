@@ -109,6 +109,7 @@ internal fun branchLabel(versions: Versions?): String? {
 internal enum class MessageAction {
     COPY,
     SELECT_TEXT,
+    EDIT,
     REGENERATE,
     SPEAK,
 }
@@ -117,6 +118,7 @@ internal enum class MessageAction {
 internal fun MessageAction.label(): UiText = when (this) {
     MessageAction.COPY -> UiText.res(R.string.copy)
     MessageAction.SELECT_TEXT -> UiText.res(R.string.android_select_text)
+    MessageAction.EDIT -> UiText.res(R.string.edit_message)
     MessageAction.REGENERATE -> UiText.res(R.string.regenerate)
     MessageAction.SPEAK -> UiText.res(R.string.tts_play)
 }
@@ -126,7 +128,11 @@ internal fun MessageAction.label(): UiText = when (this) {
  */
 internal fun messageActions(message: Message): List<MessageAction> = when (message) {
     is Message.User ->
-        if (message.content.isNotBlank()) listOf(MessageAction.COPY, MessageAction.SELECT_TEXT) else emptyList()
+        if (message.content.isNotBlank()) {
+            listOf(MessageAction.COPY, MessageAction.SELECT_TEXT, MessageAction.EDIT)
+        } else {
+            emptyList()
+        }
     is Message.Assistant -> buildList {
         if (hasAnswerText(message)) {
             add(MessageAction.COPY)
@@ -139,6 +145,22 @@ internal fun messageActions(message: Message): List<MessageAction> = when (messa
     }
     is Message.Other -> emptyList()
 }
+
+/**
+ * 上传失败的重试入口：只有 `kind == "upload"` 且服务端没说不可重试时才给。
+ * 数据层 `ChatStore.retryUpload` 用同一判据；这里放成纯函数，界面与单测共用。
+ */
+internal fun canRetryUpload(message: Message): Boolean {
+    val reply = message as? Message.Assistant ?: return false
+    if (!reply.isFailed) {
+        return false
+    }
+    val error = reply.error ?: return false
+    return error.kind == UPLOAD_ERROR_KIND && error.retryable != false
+}
+
+/** 与 `ChatStore` 的错误分类一致；`kind` 是服务端/本地约定，不是闭集。 */
+private const val UPLOAD_ERROR_KIND = "upload"
 
 /** 来源卡上的日期：RFC 3339 只取日期部分，别的格式（爬虫抓到的原始日期）原样显示。 */
 internal fun sourceDateLabel(publishedAt: String?): String? {

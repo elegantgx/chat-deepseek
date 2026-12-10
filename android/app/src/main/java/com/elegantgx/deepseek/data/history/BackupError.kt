@@ -18,6 +18,8 @@ enum class BackupError(val message: UiText) {
     Incomplete(UiText.res(R.string.backup_incomplete)),
     InvalidBranches(UiText.res(R.string.backup_invalid_branches)),
     InvalidFiles(UiText.res(R.string.backup_invalid_files)),
+    TooLarge(UiText.res(R.string.android_import_too_large)),
+    SessionTooLarge(UiText.res(R.string.android_import_session_too_large)),
 }
 
 /** 归档校验失败；`error` 是界面要显示的原因。 */

@@ -5,10 +5,12 @@ import com.elegantgx.deepseek.support.MockServerRule
 import com.elegantgx.deepseek.support.jsonBody
 import com.elegantgx.deepseek.support.jsonResponse
 import com.elegantgx.deepseek.support.loggedInApi
+import com.elegantgx.deepseek.support.sessionsPayload
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -142,6 +144,32 @@ class ChatRepositoryTest {
         val request = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
         assertEquals("DELETE", request.method)
         assertEquals("/api/v1/chats/gone", request.path)
+    }
+
+    @Test(timeout = 15_000)
+    fun `导入提交 sessions 数组并把本地版本重置为 1`() = runBlocking {
+        val first = SessionDoc.empty("s1", "一", 1000)
+        val second = SessionDoc.empty("s2", "二", 2000)
+        val payload = sessionsPayload(first, second)
+        val repo = ChatRepository(server.loggedInApi())
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        repo.importAll(payload)
+
+        val request = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/import", request.path)
+        assertEquals(payload.byteLength.toString(), request.getHeader("Content-Length"))
+        val sessions = request.jsonBody()["sessions"]!!.jsonArray
+        assertEquals(listOf("s1", "s2"), sessions.map { it.jsonObject["id"]!!.jsonPrimitive.content })
+
+        // 版本已按 payload.sessionIds 记成 1：下一次保存直接 PUT，不用先 GET。
+        server.enqueue(jsonResponse(200, stored(first, 2)))
+        assertEquals(2, repo.save(first))
+        val put = assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("PUT", put.method)
+        assertEquals("/api/v1/chats/s1", put.path)
+        assertEquals(1, put.jsonBody()["version"]?.jsonPrimitive?.content?.toInt())
     }
 
     @Test(timeout = 15_000)

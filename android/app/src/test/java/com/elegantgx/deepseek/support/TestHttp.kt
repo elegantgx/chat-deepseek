@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.support
 
+import com.elegantgx.deepseek.data.chat.ImportSessionsPayload
+import com.elegantgx.deepseek.data.chat.SessionDoc
 import com.elegantgx.deepseek.data.net.ApiClient
 import com.elegantgx.deepseek.data.net.ServerTarget
 import kotlinx.serialization.json.Json
@@ -11,6 +13,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.rules.ExternalResource
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 
 class MockServerRule : ExternalResource() {
@@ -62,4 +65,28 @@ internal suspend fun MockWebServer.loggedInApi(
     api.login(username, password)
     takeRequest(2, TimeUnit.SECONDS)
     return api
+}
+
+/** 与 `HistoryStaging.importPayload()` 同一编码的测试请求体（`{"sessions":[…]}`）。 */
+internal fun sessionsPayload(vararg docs: SessionDoc): ImportSessionsPayload {
+    val prefix = "{\"sessions\":[".toByteArray()
+    val separator = ",".toByteArray()
+    val suffix = "]}".toByteArray()
+    val bodies = docs.map { it.json.toString().toByteArray() }
+    return object : ImportSessionsPayload {
+        override val sessionIds: List<String> = docs.map { it.id }
+        override val byteLength: Long = (
+            prefix.size + bodies.sumOf { it.size } +
+                separator.size * (bodies.size - 1).coerceAtLeast(0) + suffix.size
+            ).toLong()
+
+        override fun writeTo(out: OutputStream) {
+            out.write(prefix)
+            bodies.forEachIndexed { index, body ->
+                if (index > 0) out.write(separator)
+                out.write(body)
+            }
+            out.write(suffix)
+        }
+    }
 }

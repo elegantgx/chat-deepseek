@@ -1,5 +1,6 @@
 package com.elegantgx.deepseek.data.history
 
+import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,11 +21,14 @@ suspend fun checkArchiveFormat(source: ZipSource) = withContext(Dispatchers.IO) 
         fail(BackupError.Unrecognized)
     }
     try {
-        val first = reader.entries().firstOrNull() ?: fail(BackupError.Unrecognized)
+        val entries = reader.entries()
+        val first = entries.firstOrNull() ?: fail(BackupError.Unrecognized)
         if (first.path != MANIFEST_PATH) {
             fail(BackupError.Unrecognized)
         }
         checkManifest(readArchiveJson(reader, first))
+        // 服务端按整包/单会话限流（见文末常量），提前拒绝比传到一半再 413 好。
+        sizeLimitError(entries.map { it.path to it.size })?.let { fail(it) }
     } catch (_: ArchiveException) {
         fail(BackupError.Incomplete)
     }
@@ -81,8 +85,6 @@ private suspend fun importArchiveUnchecked(
     var index: List<SessionIndexEntry>? = null
     var currentSessionId: String? = null
 
-    val sessionBatch = ArrayList<com.elegantgx.deepseek.data.model.ChatSession>()
-    var sessionBatchBytes = 0L
     val imageBatch = ArrayList<Pair<String, ByteArray>>()
     var imageBatchBytes = 0L
 
@@ -95,19 +97,6 @@ private suspend fun importArchiveUnchecked(
         }
         imageBatch.clear()
         imageBatchBytes = 0
-    }
-
-    suspend fun flushSessions() {
-        if (sessionBatch.isEmpty()) {
-            return
-        }
-        flushImages()
-        staging.addSessions(sessionBatch)
-        sessionBatch.clear()
-        sessionBatchBytes = 0
-        if (imported.size < totalSessions) {
-            onProgress?.invoke(imported.size, totalSessions)
-        }
     }
 
     suspend fun saveImage(entry: ZipEntry, id: String) {
@@ -143,12 +132,13 @@ private suspend fun importArchiveUnchecked(
             // 账号信息（已脱敏）不导入；文件可能缺失。
             reader.skip(entry)
         } else if (sessionId != null && index == null) {
-            if (sessionBatchBytes + entry.size > MAX_SESSION_BATCH_BYTES) {
-                flushSessions()
-            }
             val local = toLocalSession(readSessionFile(readArchiveJson(reader, entry)))
             if (local.session.id != sessionId || sessionId in imported) {
                 fail(BackupError.Incomplete)
+            }
+            // 转换后可能比归档里那条更大（分支展开等），按本地 JSON 的 UTF-8 字节数再卡一次。
+            if (utf8Size(local.session) > SESSION_LIMIT_BYTES) {
+                fail(BackupError.SessionTooLarge)
             }
             imported += sessionId
             currentSessionId = sessionId
@@ -168,14 +158,13 @@ private suspend fun importArchiveUnchecked(
                     fileSessions.getOrPut(attachment.id) { LinkedHashSet() } += sessionId
                 }
             }
-            sessionBatch += local.session
-            sessionBatchBytes += entry.size
-            if (sessionBatch.size >= MAX_SESSION_BATCH_COUNT || sessionBatchBytes >= MAX_SESSION_BATCH_BYTES) {
-                flushSessions()
+            staging.addSession(local.session)
+            if (imported.size < totalSessions) {
+                onProgress?.invoke(imported.size, totalSessions)
             }
         } else if (path == INDEX_PATH && index == null) {
             index = readSessionIndex(readArchiveJson(reader, entry))
-            flushSessions()
+            flushImages()
         } else if (
             if (index != null) {
                 // 附件正文已随所属会话处理，此处仍校验归档中的位置。
@@ -202,7 +191,7 @@ private suspend fun importArchiveUnchecked(
     ) {
         fail(BackupError.Incomplete)
     }
-    flushSessions()
+    flushImages()
 
     val targetSessions = LinkedHashSet<String>()
     for ((id, type) in stored) {
@@ -252,7 +241,38 @@ internal fun imageType(bytes: ByteArray): String {
     }
 }
 
-private const val MAX_SESSION_BATCH_COUNT = 32
-private const val MAX_SESSION_BATCH_BYTES = 2L * 1024 * 1024
+/**
+ * 服务端上限，必须与 Go 侧一致，超了服务端一定拒绝：
+ * - 整包 256 MiB：`internal/server/import.go` 的 `maxImportSize`；
+ * - 单会话 16 MiB：`internal/chat/chat.go` 的 `MaxSessionSize`。
+ *
+ * 这里按 ZIP 中央目录里会话条目的解压后大小先判一次（纯算术，不用解压整包）；
+ * [importArchive] 转换完再按本地 JSON 的 UTF-8 字节数精确复核一次——转换后可能变大。
+ */
+internal const val IMPORT_TOTAL_LIMIT_BYTES: Long = 256L shl 20
+internal const val SESSION_LIMIT_BYTES: Long = 16L shl 20
+
+/** 纯函数：只按条目名与大小判上限，方便单测；返回 null 表示没超。 */
+internal fun sizeLimitError(entries: List<Pair<String, Long>>): BackupError? {
+    var total = 0L
+    for ((path, size) in entries) {
+        if (parseSessionPath(path) == null) {
+            continue
+        }
+        if (size > SESSION_LIMIT_BYTES) {
+            return BackupError.SessionTooLarge
+        }
+        total += size
+        if (total > IMPORT_TOTAL_LIMIT_BYTES) {
+            return BackupError.TooLarge
+        }
+    }
+    return null
+}
+
+/** 会话本地 JSON 的 UTF-8 字节数（`import` 请求体里一个会话元素的实际大小）。 */
+private fun utf8Size(session: ChatSession): Long =
+    session.json.toString().toByteArray(Charsets.UTF_8).size.toLong()
+
 private const val MAX_IMAGE_BATCH_COUNT = 16
 private const val MAX_IMAGE_BATCH_BYTES = 4L * 1024 * 1024

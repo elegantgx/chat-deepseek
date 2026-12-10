@@ -16,8 +16,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -68,6 +71,49 @@ class ChatStoreHistoryTest {
         assertNull(store.state.value.activeId)
         assertTrue(store.state.value.sessionCache.isEmpty())
         assertFalse(store.state.value.importingHistory)
+    }
+
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    @Test
+    fun `磁盘暂存会话经 commit 后与内存模式一致，且提交后清空会话文件`() = runBlocking {
+        val archive = archiveOf(sessionWithImage(), mapOf("f-old" to png))
+        val sessionsDir = temp.newFolder("sessions")
+
+        // 磁盘分支：会话写进 sessions/，commit 只靠文件与摘要。
+        val diskFake = FakeSessions()
+        val diskUploads = FakeUploads()
+        val diskStore = newStore(
+            diskFake,
+            ids = idGenerator("disk-"),
+            uploads = diskUploads,
+            stagingDir = sessionsDir,
+        )
+        diskStore.init()
+        assertEquals(1, diskStore.importHistory(ByteArrayZipSource(archive)))
+        assertEquals(0, sessionsDir.listFiles()!!.size, "commit 后暂存会话文件应被 reset 清空")
+
+        // 内存分支：同样的 id 序列，便于逐字节比较换 ID 后的会话。
+        val memoryFake = FakeSessions()
+        val memoryUploads = FakeUploads()
+        val memoryStore = newStore(memoryFake, ids = idGenerator("disk-"), uploads = memoryUploads)
+        memoryStore.init()
+        assertEquals(1, memoryStore.importHistory(ByteArrayZipSource(archive)))
+
+        assertEquals(
+            memoryFake.docs.getValue("s-import").json,
+            diskFake.docs.getValue("s-import").json,
+            "磁盘与内存暂存提交出的会话必须一致",
+        )
+        assertEquals(
+            memoryUploads.requests.single().id,
+            diskUploads.requests.single().id,
+            "附件换 ID 的分配顺序必须一致",
+        )
+        assertEquals(listOf("s-import"), diskStore.state.value.sessions.map { it.id })
+        assertTrue(diskStore.state.value.sessionCache.isEmpty())
+        assertFalse(diskStore.state.value.importingHistory)
     }
 
     @Test
@@ -227,6 +273,11 @@ class ChatStoreHistoryTest {
         throw AssertionError("这次调用应当失败")
     } catch (e: Throwable) {
         if (e is AssertionError) throw e else e
+    }
+
+    private fun idGenerator(prefix: String): () -> String {
+        val counter = AtomicInteger()
+        return { "$prefix${counter.incrementAndGet()}" }
     }
 
     private suspend fun archiveOf(

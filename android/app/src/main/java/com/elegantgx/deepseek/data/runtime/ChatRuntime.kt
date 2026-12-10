@@ -14,6 +14,7 @@ import com.elegantgx.deepseek.data.connection.LoginOutcome
 import com.elegantgx.deepseek.data.connection.ProbeOutcome
 import com.elegantgx.deepseek.data.connection.ServeEntry
 import com.elegantgx.deepseek.data.connection.Server
+import com.elegantgx.deepseek.data.files.DirLocalFiles
 import com.elegantgx.deepseek.data.files.FileUploader
 import com.elegantgx.deepseek.data.files.LocalFiles
 import com.elegantgx.deepseek.data.files.ScalingFileUploader
@@ -88,7 +89,7 @@ class ChatRuntime @Inject constructor(
     private val profiles: ProfileStore,
     private val resolver: LocalTargetResolver,
     @AttachmentsDir private val localFiles: LocalFiles,
-    @StagingDir private val stagingFiles: LocalFiles,
+    @StagingDir private val stagingRoot: File,
     private val admin: LocalAdmin,
 ) : ConnectionPort {
 
@@ -940,7 +941,9 @@ class ChatRuntime @Inject constructor(
             // 共用 store 的同一个 uploader，装饰器挂在这里不会漏掉任何一条。
             uploads = ScalingFileUploader(FileUploader(client::uploadFile)),
             localFiles = localFiles,
-            stagingFiles = stagingFiles,
+            // 导入暂存按用途分两个目录：附件原件与逐会话 JSON 互不干扰，失败时一起清。
+            stagingFiles = DirLocalFiles(File(stagingRoot, "attachments")),
+            stagingDir = File(stagingRoot, "sessions"),
         )
         store.init()
         if (store.state.value.initError) {

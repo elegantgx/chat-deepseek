@@ -147,6 +147,9 @@ fun ChatScreen(
     val activeId = chat.activeId
     val session = activeId?.let { chat.sessionCache[it] }
     val draft = chat.drafts[activeId] ?: Draft()
+    // 编辑提问的界面状态：记住被编辑的用户消息 id。键是 activeId，换会话自动清空；
+    // 取消/发送成功/新对话/导入历史再显式清一次。
+    var editTarget by remember(activeId) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
@@ -179,6 +182,12 @@ fun ChatScreen(
         readAloud.stop()
         imagePreview = null
     }
+    // 导入历史会整库替换，编辑目标可能已经不存在了。
+    LaunchedEffect(chat.importingHistory) {
+        if (chat.importingHistory) {
+            editTarget = null
+        }
+    }
 
     val picker = rememberAttachmentPicker(
         onPicked = { files ->
@@ -191,6 +200,29 @@ fun ChatScreen(
     )
     // 来源展开时输入卡的「+」要变成「×」，所以这个状态要在组合里读。
     val attachmentsOpen by picker.isOpen
+
+    /**
+     * 进入编辑：正文填回草稿；先清掉草稿里已有的待发附件——`editMessage` 只沿用原消息的附件，
+     * 不清掉的话这些附件会在发送时被静默丢弃。
+     */
+    fun startEdit(message: Message.User, sessionId: String) {
+        val current = runtime.store.value ?: return
+        current.getDraft(sessionId).attachments.forEach { current.removeDraftAttachment(sessionId, it.id) }
+        current.setDraftText(sessionId, message.content)
+        editTarget = message.id
+        if (attachmentsOpen) {
+            picker.toggle()
+        }
+    }
+
+    /** 取消编辑：清目标，并把编辑时填进草稿的文字/附件清掉，回到普通输入。 */
+    fun cancelEdit() {
+        val id = activeId ?: return
+        editTarget = null
+        val current = runtime.store.value ?: return
+        current.getDraft(id).attachments.forEach { current.removeDraftAttachment(id, it.id) }
+        current.setDraftText(id, "")
+    }
 
     // 11（还没有当前会话）的顶栏中间是空的——稿件 11 汉堡与静音之间没有标题；
     // 「新对话」只是 37 里标题为空的会话兜底，不能用来填空态顶栏。
@@ -393,6 +425,7 @@ fun ChatScreen(
                     DsIconButton(
                         onClick = {
                             readAloud.stop()
+                            editTarget = null
                             store?.newChat()
                             onEvent(UiEvent.NewChat)
                         },
@@ -418,12 +451,24 @@ fun ChatScreen(
                 enabled = store != null && !chat.importingHistory,
                 canSend = canSend,
                 streaming = streaming,
+                editing = editTarget != null,
+                onCancelEdit = { cancelEdit() },
                 thinking = info.preferences.thinking,
                 search = info.preferences.search,
                 onTextChange = { store?.setDraftText(activeId, it) },
                 onSend = {
                     readAloud.stop()
-                    if (store?.sendMessage(activeId) == true) {
+                    val id = activeId
+                    val target = editTarget
+                    val current = runtime.store.value
+                    if (id != null && target != null) {
+                        // 编辑态：新建分支替换这条提问，成功后回到普通输入。
+                        if (current?.editMessage(id, target, draft.text) == true) {
+                            editTarget = null
+                            current.setDraftText(id, "")
+                            onEvent(UiEvent.MessageSent)
+                        }
+                    } else if (store?.sendMessage(activeId) == true) {
                         onEvent(UiEvent.MessageSent)
                     }
                 },
@@ -431,8 +476,9 @@ fun ChatScreen(
                     readAloud.stop()
                     activeId?.let { store?.stopReply(it) }
                 },
-                attachOpen = attachmentsOpen,
-                onToggleAttach = picker.toggle,
+                // 编辑态不带草稿附件：`editMessage` 只沿用原消息附件，附件入口先收起。
+                attachOpen = attachmentsOpen && editTarget == null,
+                onToggleAttach = { if (editTarget == null) picker.toggle() },
                 onPickSource = picker.pick,
                 onRetryAttachment = { id -> store?.retryDraftAttachment(activeId, id) },
                 onRemoveAttachment = { id -> store?.removeDraftAttachment(activeId, id) },
@@ -513,6 +559,10 @@ fun ChatScreen(
                         onOpenSources = { id, index ->
                             onEvent(UiEvent.OpenSourceCard(id, index))
                         },
+                        onRetryUpload = { id ->
+                            readAloud.stop()
+                            activeId?.let { store?.retryUpload(it, id) }
+                        },
                         loadImageBytes = loadImageBytes,
                         onOpenImage = { attachment -> imagePreview = attachment },
                     )
@@ -533,6 +583,14 @@ fun ChatScreen(
                 } else {
                     when (action) {
                         MessageAction.SELECT_TEXT -> onEvent(UiEvent.SelectText(target.id))
+                        MessageAction.EDIT -> {
+                            val user = target as? Message.User
+                            val id = activeId
+                            if (user != null && id != null) {
+                                startEdit(user, id)
+                            }
+                            onEvent(UiEvent.Back)
+                        }
                         MessageAction.COPY -> {
                             copy(menuCopyText(target))
                             onEvent(UiEvent.CopyText)
@@ -694,6 +752,7 @@ private fun MessageMenuCard(
                             icon = when (action) {
                                 MessageAction.COPY -> R.drawable.ds_menu_copy
                                 MessageAction.SELECT_TEXT -> R.drawable.ds_menu_select
+                                MessageAction.EDIT -> R.drawable.ds_edit
                                 MessageAction.REGENERATE -> R.drawable.ds_menu_regen
                                 MessageAction.SPEAK -> R.drawable.ds_menu_speak
                             },
@@ -921,6 +980,7 @@ private fun MessageListContent(
     readAloud: ReadAloudPlayer,
     onLongPress: (String) -> Unit,
     onOpenSources: (String, Int?) -> Unit,
+    onRetryUpload: (String) -> Unit,
     loadImageBytes: suspend (Attachment) -> ByteArray?,
     onOpenImage: (Attachment) -> Unit,
 ) {
@@ -950,6 +1010,7 @@ private fun MessageListContent(
             readAloud.stop()
             runtime.store.value?.regenerateReply(sessionId, messageId)
         },
+        onRetryUpload = onRetryUpload,
         onContinue = { messageId ->
             readAloud.stop()
             runtime.store.value?.continueReply(sessionId, messageId)
@@ -1056,6 +1117,9 @@ private fun SaveErrorBanner(onRetry: () -> Unit) {
 private fun ChatInputBar(
     text: String,
     draft: Draft,
+    /** 正在编辑一条提问：输入卡顶部显示「编辑消息 + 取消」，发送走 `editMessage`。 */
+    editing: Boolean,
+    onCancelEdit: () -> Unit,
     enabled: Boolean,
     canSend: Boolean,
     streaming: Boolean,
@@ -1101,6 +1165,31 @@ private fun ChatInputBar(
                 .background(dsColors.bg)
                 .border(1.dp, dsColors.border, DsShapes.composer),
         ) {
+            // 编辑提示行在输入卡内部顶部，不额外占位；浅色文字 + 品牌色「取消」，不抢输入区。
+            if (editing) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DsText(
+                        text = stringResource(R.string.edit_message),
+                        style = DsType.caption,
+                        color = dsColors.text3,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DsText(
+                        text = stringResource(R.string.cancel),
+                        style = DsType.caption.copy(fontWeight = FontWeight.Medium),
+                        color = dsColors.brand,
+                        modifier = Modifier
+                            .clip(DsShapes.pill)
+                            .clickable(onClick = onCancelEdit)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
             if (draft.attachments.isNotEmpty()) {
                 DraftAttachmentPreviews(
                     attachments = draft.attachments,

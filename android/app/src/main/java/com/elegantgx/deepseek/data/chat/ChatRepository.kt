@@ -74,10 +74,11 @@ class ChatRepository(
      * 整库替换（`db.ts commitStaging` 的 `POST /import`）。服务端导入后版本固定从 1 开始，
      * 这里直接记下，避免第一次保存先撞 409。
      */
-    suspend override fun importAll(sessions: List<SessionDoc>) {
-        api.importSessions(sessions.map { it.json })
-        for (doc in sessions) {
-            versions[doc.id] = 1L
+    suspend override fun importAll(payload: ImportSessionsPayload) {
+        api.importSessions(payload)
+        // 服务端导入后版本固定从 1 开始；按 payload 里的 id 记下，避免第一次保存先撞 409。
+        for (id in payload.sessionIds) {
+            versions[id] = 1L
         }
     }
 

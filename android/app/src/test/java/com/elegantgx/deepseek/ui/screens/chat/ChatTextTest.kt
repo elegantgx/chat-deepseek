@@ -3,6 +3,7 @@ package com.elegantgx.deepseek.ui.screens.chat
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.model.Block
 import com.elegantgx.deepseek.data.model.Message
+import com.elegantgx.deepseek.data.model.ReplyError
 import com.elegantgx.deepseek.data.model.ReplyStatus
 import com.elegantgx.deepseek.data.model.Versions
 import com.elegantgx.deepseek.data.text.UiText
@@ -189,7 +190,7 @@ class ChatTextTest {
     @Test
     fun `长按菜单只给这条消息能做的动作`() {
         assertEquals(
-            listOf(MessageAction.COPY, MessageAction.SELECT_TEXT),
+            listOf(MessageAction.COPY, MessageAction.SELECT_TEXT, MessageAction.EDIT),
             messageActions(Message.user(id = "u", createdAt = 0, content = "问题")),
         )
         assertEquals(
@@ -205,6 +206,29 @@ class ChatTextTest {
             messageActions(reply(status = ReplyStatus.STREAMING, blocks = listOf(Block.text("半句")))),
         )
         assertEquals(listOf(MessageAction.REGENERATE), messageActions(reply(status = ReplyStatus.ERROR)))
+    }
+
+    @Test
+    fun `只有上传失败且可重试的回复才有重试入口`() {
+        fun failed(kind: String, retryable: Boolean?): Message =
+            reply(status = ReplyStatus.ERROR)
+                .withError(ReplyError.of(kind = kind, message = "上传失败", retryable = retryable))
+
+        // retryable 缺省（null）按可重试处理，false 才是「重试也没用」。
+        assertTrue(canRetryUpload(failed(kind = "upload", retryable = true)))
+        assertTrue(canRetryUpload(failed(kind = "upload", retryable = null)))
+        assertFalse(canRetryUpload(failed(kind = "upload", retryable = false)))
+        // 其它错误不是上传问题，重试只会重复同一次失败。
+        assertFalse(canRetryUpload(failed(kind = "upstream", retryable = true)))
+        // 流式中、已定稿、用户消息都不给入口。
+        assertFalse(
+            canRetryUpload(
+                reply(status = ReplyStatus.STREAMING)
+                    .withError(ReplyError.of(kind = "upload", message = "上传失败", retryable = true)),
+            ),
+        )
+        assertFalse(canRetryUpload(reply(status = ReplyStatus.DONE)))
+        assertFalse(canRetryUpload(Message.user(id = "u", createdAt = 0, content = "问题")))
     }
 
     private fun toolUse(

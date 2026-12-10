@@ -115,6 +115,8 @@ internal fun ChatMessageList(
     onCopy: (String) -> Unit,
     onSpeak: (Message.Assistant) -> Unit,
     onRegenerate: (String) -> Unit,
+    /** 上传失败回复的「重试」：重新上传附件后接着生成。 */
+    onRetryUpload: (String) -> Unit,
     onContinue: (String) -> Unit,
     onSelectVersion: (String) -> Unit,
     /** 长按某条消息：打开 38 长按菜单。 */
@@ -302,6 +304,7 @@ internal fun ChatMessageList(
                         onCopy = onCopy,
                         onSpeak = onSpeak,
                         onRegenerate = onRegenerate,
+                        onRetryUpload = onRetryUpload,
                         onContinue = onContinue,
                         onSelectVersion = onSelectVersion,
                     )
@@ -426,6 +429,7 @@ private fun AssistantMessageRow(
     onCopy: (String) -> Unit,
     onSpeak: (Message.Assistant) -> Unit,
     onRegenerate: (String) -> Unit,
+    onRetryUpload: (String) -> Unit,
     onContinue: (String) -> Unit,
     onSelectVersion: (String) -> Unit,
 ) {
@@ -480,6 +484,14 @@ private fun AssistantMessageRow(
             ReplyNotice(
                 text = stringResource(R.string.android_generation_stopped),
                 error = false,
+            )
+        }
+        // 上传失败才有「重试」：重新上传原件后继续生成，不是重新生成整条回答。
+        if (canRetryUpload(message) && !busy) {
+            DsSmallOutlineButton(
+                text = stringResource(R.string.retry),
+                onClick = { onRetryUpload(message.id) },
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
         if (!streaming && !message.isPending) {

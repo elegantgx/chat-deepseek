@@ -53,8 +53,8 @@ ServerProfile 1 ── n Account ── 1 Credential
 
 - **打包与进程**：二进制从 `jniLibs/arm64-v8a/libchatd.so` 释放到 `nativeLibraryDir` 后可 `exec`；LOAD 段 16KB 对齐；驻留时 `ps` 可见 App → ipc → serve 两层子进程，`am force-stop` 后全部消失；Activity 反复重建 5 次 `onCreate` 只 spawn 1 次 ipc。
 - **ipc 与登录态**：`system.capabilities` 返回 `ipcVersion=1`、`platform=android`、22 个方法；`auth.setup` / `auth.login` 与滑动续期可用；SIGKILL ipc 后重拉、正常关 ipc（stdin EOF）后冷启动，登录态都保留（`sessions/ipc.json` 权限 0600）。
-- **数据面与流式**：`POST /auth/login` 拿 Cookie + CSRF，`GET /auth/me` 仅凭 Cookie 换回身份；不带 `X-CSRF-Token` 的写请求 403 `invalid_csrf`；建会话后整包重读与提交的 JSON 完全一致（含未建模字段），旧版本 PUT 拿到 409，删除 204、再读 404；消息模型整包往返不丢未知键，Web 端真实会话（含分支）读回零改动。首事件约 190–400ms，事件序列完整（中途夹 `ping`），正文与 `stop_reason` 正确；`stream/` 解析后 `applyEvent` 归并、`settleReply` 收尾落盘。发送/停止/重新生成/切版本/续写已在远程账号上真跑过；编辑提问、失败回复重传只有数据层与单测，界面入口未接（见 §12）。
-- **附件、归档、安全与远程**：附件上传下载逐字节一致、`serverId` 写回；历史「导出 → 清空 → 导入」往返通过，Web 端与 Android 归档可互读；Keystore AES-GCM 同明文两次密文不同，换 AAD 或改动密文一位都抛 `AEADBadTagException`，数据面登录态跨进程可用；远程 tailnet 域名证书被系统信任、HTTP/2、TLS 1.3，登录/设置/写 Key/verify/流式/会话全通，同一域名明文请求被 `CLEARTEXT … not permitted` 拦截；`latest_reminder` 的平台槽必须写 `App`（写 `Android` 上游 400）。
+- **数据面与流式**：`POST /auth/login` 拿 Cookie + CSRF，`GET /auth/me` 仅凭 Cookie 换回身份；不带 `X-CSRF-Token` 的写请求 403 `invalid_csrf`；建会话后整包重读与提交的 JSON 完全一致（含未建模字段），旧版本 PUT 拿到 409，删除 204、再读 404；消息模型整包往返不丢未知键，Web 端真实会话（含分支）读回零改动。首事件约 190–400ms，事件序列完整（中途夹 `ping`），正文与 `stop_reason` 正确；`stream/` 解析后 `applyEvent` 归并、`settleReply` 收尾落盘。发送/停止/重新生成/切版本/续写已在远程账号上真跑过；编辑提问（38 菜单把正文填回输入卡）与失败回复重传（失败提示下的「重试」）也已接界面。
+- **附件、归档、安全与远程**：附件上传下载逐字节一致、`serverId` 写回；历史「导出 → 清空 → 导入」往返通过，Web 端与 Android 归档可互读；导入按会话逐个落盘暂存、请求体从磁盘流式上传，不在内存里拼整包（官方导出这类几百 MiB 的归档会直接撑爆 ART 堆）；单会话 16MB、整包 256MB 的上限在解析前按 ZIP 目录先判（与 Go 侧一致），超限给本地化提示；Keystore AES-GCM 同明文两次密文不同，换 AAD 或改动密文一位都抛 `AEADBadTagException`，数据面登录态跨进程可用；远程 tailnet 域名证书被系统信任、HTTP/2、TLS 1.3，登录/设置/写 Key/verify/流式/会话全通，同一域名明文请求被 `CLEARTEXT … not permitted` 拦截；`latest_reminder` 的平台槽必须写 `App`（写 `Android` 上游 400）。
 
 公网 VPS、自签证书、反向代理前缀未验证。
 
@@ -62,7 +62,7 @@ ServerProfile 1 ── n Account ── 1 Credential
 
 - **主界面是聊天**：顶栏、消息流、药丸输入区、底部 AI 生成提示；会话历史走抽屉；不设管理类底部 tab。**设置**第一组是「服务器」：显示当前连接，可切换、添加远程；选中本机时挂服务状态/启停/监听/版本/数据目录、本机账户、备份，选中远程时只有地址、状态、登录账户。
 - 静态示意共 47 张屏 + 37 的 13 张中间态稿（`docs/android/mockups/screens/`）；尺寸、卡形、配色与状态细节以 `docs/android-visual.md` 和 `docs/android/mockups/` 为准，本文不重复，稿件与实现冲突时以稿为准。
-- 聊天这一组（11/12 + 37–43）：输入卡右侧只有「+」（点开输入卡下方的拍照/相册/文件三入口）与发送/停止；语音不占按钮——输入为空时长按输入框即「按住说话」（placeholder 固定「发消息或按住说话」）。38 长按菜单、39 文本选择抽屉、40/41 按住说话、42 来源卡、43 站内浏览的行为见 `docs/android-render.md` §5.2。
+- 聊天这一组（11/12 + 37–43）：输入卡右侧只有「+」（点开输入卡下方的拍照/相册/文件三入口）与发送/停止；语音不占按钮——输入为空时长按输入框即「按住说话」（placeholder 固定「发消息或按住说话」）。38 长按菜单（用户消息：复制 / 选择文本 / 编辑消息；助手回复：复制 / 选择文本 / 朗读 / 重新生成）、39 文本选择抽屉、40/41 按住说话、42 来源卡、43 站内浏览的行为见 `docs/android-render.md` §5.2。
 - 37 的 13 张中间态稿**不是新路由**，结构以稿为准：`chat-main-thinking`、`chat-main-thinking-open`、`chat-main-streaming`、`chat-main-files`、`chat-main-stopped`、`chat-main-reply-failed`、`chat-main-attach`、`chat-main-image-viewer`、`chat-main-reveal`、`chat-main-autoread`、`chat-main-images-single|double|triple`。
 
 ### 8.1 每屏出口（跳转的事实源）
@@ -146,5 +146,5 @@ ServerProfile 1 ── n Account ── 1 Credential
 
 ## 12. 未做与已知缺口
 
-- 未做：流式淡入、语音波形/音量（需要 `AudioRecord` 采集幅度）、服务日志页（产品未定）。数据层与单测已存在、界面入口未接：编辑提问（`ChatStore.editMessage`）、失败回复重传（`ChatStore.retryUpload`）。
+- 未做：流式淡入、语音波形/音量（需要 `AudioRecord` 采集幅度）、服务日志页（产品未定）。
 - 已接：删会话清理本地原件、顶栏静音 = 全局自动朗诵开关（手动朗读是一次性的、不改开关）、引用角标可点（只显示单条来源）。

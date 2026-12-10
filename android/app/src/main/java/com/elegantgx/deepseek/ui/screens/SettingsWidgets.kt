@@ -60,6 +60,9 @@ internal fun Throwable.failureText(): UiText = when {
     this is ApiException && isNetwork -> UiText.res(R.string.android_network_failed)
     this is ApiException -> message?.takeIf { it.isNotBlank() }?.let(UiText::raw)
         ?: UiText.res(R.string.android_operation_failed)
+    // 导入 OOM 不要露出 "Failed to allocate a 240239624 byte allocation…"：用户看不懂，
+    // 而且真正能做的只有关应用/分批导入。
+    this is OutOfMemoryError -> UiText.res(R.string.android_import_out_of_memory)
     else -> message?.takeIf { it.isNotBlank() }?.let(UiText::raw)
         ?: UiText.res(R.string.android_operation_failed)
 }

@@ -91,7 +91,10 @@
     <string name="android_host_settings" formatted="false">"主机参数"</string>
     <string name="android_import" formatted="false">"导入"</string>
     <string name="android_import_body" formatted="false">"文件会覆盖现有的全部对话和附件，原来的内容无法找回。"</string>
+    <string name="android_import_out_of_memory" formatted="false">"内存不足，导入失败。请关闭其它应用，或分批导入。"</string>
+    <string name="android_import_session_too_large" formatted="false">"归档里有单个会话太大，无法导入（单个会话上限 16MB）。"</string>
     <string name="android_import_title" formatted="false">"导入历史对话？"</string>
+    <string name="android_import_too_large" formatted="false">"归档太大，无法导入（上限 256MB）。"</string>
     <string name="android_importing_history_note" formatted="false">"正在替换历史，期间不能发送。"</string>
     <string name="android_importing_progress" formatted="false">"正在导入 {done} / {total} 个会话…"</string>
     <string name="android_in_app_browse" formatted="false">"站内浏览"</string>
