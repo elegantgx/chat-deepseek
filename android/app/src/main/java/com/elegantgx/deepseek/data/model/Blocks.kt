@@ -10,9 +10,8 @@ import kotlinx.serialization.json.put
 /**
  * 回复里的内容块，对应 `src/services/chat/types.ts` 的 `ReplyBlock`。
  *
- * 和 [Message] 一样持有原始 JSON：类型化 getter 只负责读，写回时只替换调用方动过的键。
- * 认不出的 `type` 落进 [Raw]，**不会被丢弃**——服务端对消息内容不做任何校验，未来加的块类型
- * 在 Android 上先原样存着，等需要展示时再补类型。
+ * 和 [Message] 一样持有原始 JSON：getter 只负责读，写回时只替换调用方动过的键。认不出的 `type`
+ * 落进 [Raw]、**不会被丢弃**——服务端对内容不做校验，未来新增的块类型先原样存着。
  */
 sealed class Block(open val raw: JsonElement) {
 

@@ -9,12 +9,8 @@ import kotlinx.serialization.json.put
 
 /**
  * 生成回复的请求体，对应 `src/services/chat/store.ts` 的 `streamReply` 里那段字面量。
- *
- * 这几个值都是**跨端契约**，不是随手可调的参数：`system` 决定助手身份，`safety_check`
- * 固定开启高等级审核，`tools` 里读链接始终声明、联网搜索才额外声明搜索工具。
- * 改动它们等于让同一账号下 Android 与 Web 的回答行为不一致，所以集中在这里、逐键写测试。
- *
- * `stream` 字段不在这里补：那是传输开关，由 `ApiClient.streamMessage` 统一加。
+ * 这几个值都是**跨端契约**（system / safety_check / tools），改动等于让同一账号下 Android 与
+ * Web 的回答行为不一致，所以集中在这里、逐键写测试。`stream` 由 `ApiClient` 统一补。
  */
 const val MODEL: String = "deepseek-flash"
 

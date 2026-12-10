@@ -6,11 +6,8 @@ import android.content.res.Resources
 import java.util.Locale
 
 /**
- * 上次使用的语言缓存在 SharedPreferences 里，冷启动时先按它套 Configuration，
- * 避免连上服务端之前先闪一帧系统语言；连上后由 [com.elegantgx.deepseek.MainActivity]
- * 拿服务端 `preferences.locale` 校正。
- *
- * 只存 zh-CN / en-US；null（跟随系统）是**删键**，不写哨兵值。
+ * 上次使用的语言缓存在 SharedPreferences：冷启动先按它套 Configuration，避免连上服务端前
+ * 闪一帧系统语言；null（跟随系统）是删键，不写哨兵值。
  */
 class LocaleStore(context: Context) {
     private val preferences =
@@ -40,10 +37,8 @@ class LocaleStore(context: Context) {
 }
 
 /**
- * `MainActivity.attachBaseContext` 用：按本地缓存的语言包一层 Configuration。
- *
- * 缓存为空 = 跟随系统：原样返回，不碰 `Locale.setDefault`，也就不会影响任何系统行为。
- * 有缓存时同步 `Locale.setDefault`，让 `DateTimeFormatter` 之类不读 Context 的地方也一致。
+ * `attachBaseContext` 用：按本地缓存包一层 Configuration。缓存为空 = 跟随系统，原样返回并
+ * 同步回系统 Locale；有缓存时同步 `Locale.setDefault`，让不读 Context 的格式化器也一致。
  */
 fun wrapLocaleContext(base: Context): Context {
     val tag = LocaleStore(base).read()

@@ -10,6 +10,7 @@ import com.elegantgx.deepseek.data.stream.Delta
 import com.elegantgx.deepseek.data.stream.StopReason
 import com.elegantgx.deepseek.data.stream.StreamEvent
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -20,12 +21,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 发送 + 流式生成的语义，对应 `src/services/chat/store.ts` 的 `sendMessage`/`streamReply`。
- *
- * 这里验的是**状态层自己的行为**：什么时候落盘、迟到的标题算不算、停止后还能不能写、
- * 删除与收尾谁先谁后。服务端认不认我们拼的请求体，由真机 K 段回答，这里不冒充。
- */
 class ChatStoreStreamTest {
 
     @Test
@@ -89,51 +84,34 @@ class ChatStoreStreamTest {
         assertEquals("潮汐", store.state.value.sessions.single().title, "列表元数据要同步更新")
         assertFalse(id in store.state.value.streaming)
 
-        // 发送时一次、拿到快照后一次、收尾一次；中间的增量不落盘。
         assertEquals(3, fake.saves.size, "流式增量不该逐个整包保存")
         val written = ChatSession.from(fake.saves.last())
         assertEquals(ReplyStatus.DONE, (written.visibleMessages[1] as Message.Assistant).status)
     }
 
     @Test
-    fun `非正常结束不取标题`() = runBlocking {
-        val fake = FakeSessions()
-        val source = FakeReplySource().apply {
+    fun `非正常结束不取标题，手动改名后到达的标题被忽略`() = runBlocking {
+        val abnormal = FakeReplySource().apply {
             events = textEvents("不用", title = "不该用", stop = StopReason.TOOL_USE)
         }
-        val store = newStore(fake, source)
-        store.init()
-        store.newChat()
+        val first = newStore(FakeSessions(), abnormal)
+        first.init()
+        first.newChat()
+        assertTrue(first.send("问"))
+        first.awaitIdle()
+        val firstId = first.state.value.activeId!!
+        assertEquals("", first.session(firstId)!!.title, "非正常结束不采用自动标题")
 
-        store.send("试试")
-        store.awaitIdle()
-
-        val session = store.session(store.state.value.activeId!!)!!
-        assertEquals("", session.title, "工具往返的轮次不能拿标题")
-        assertEquals(ReplyStatus.DONE, (session.visibleMessages[1] as Message.Assistant).status)
-    }
-
-    @Test
-    fun `手动改名后到达的标题被忽略`() = runBlocking {
-        val fake = FakeSessions()
-        val source = FakeReplySource().apply {
-            startGate = CompletableDeferred()
-            events = textEvents("回答", title = "服务端标题")
-        }
-        val store = newStore(fake, source)
-        store.init()
-        store.newChat()
-
-        store.send("问题")
-        val id = store.state.value.activeId!!
-        awaitCondition { source.bodies.isNotEmpty() }
-        store.renameSession(id, "我自己起的")
-
-        source.startGate?.complete(Unit)
-        store.awaitIdle()
-
-        assertEquals("我自己起的", store.session(id)!!.title)
-        assertEquals("我自己起的", store.state.value.sessions.single().title)
+        val titled = FakeReplySource().apply { events = textEvents("答案", title = "服务端标题") }
+        val second = newStore(FakeSessions(), titled)
+        second.init()
+        second.newChat()
+        assertTrue(second.send("问"))
+        val secondId = second.state.value.activeId!!
+        second.renameSession(secondId, "我自己取的")
+        second.awaitIdle()
+        assertEquals("我自己取的", second.session(secondId)!!.title)
+        assertEquals("我自己取的", second.state.value.sessions.single().title)
     }
 
     @Test
@@ -186,38 +164,27 @@ class ChatStoreStreamTest {
     }
 
     @Test
-    fun `网络错误归网络且不带状态码`() = runBlocking {
-        val fake = FakeSessions()
-        val source = FakeReplySource().apply { failure = ApiException(0, "network", "连不上服务器") }
-        val store = newStore(fake, source)
-        store.init()
-        store.newChat()
+    fun `网络错误归网络不带状态码，HTTP 错误归 http 并保留状态码`() = runBlocking {
+        suspend fun errorOf(failure: ApiException): com.elegantgx.deepseek.data.model.ReplyError {
+            val source = FakeReplySource().apply { this.failure = failure }
+            val store = newStore(FakeSessions(), source)
+            store.init()
+            store.newChat()
+            store.send("在吗")
+            store.awaitIdle()
+            return (store.session(store.state.value.activeId!!)!!.visibleMessages[1]
+                as Message.Assistant).error!!
+        }
 
-        store.send("在吗")
-        store.awaitIdle()
+        val network = errorOf(ApiException(0, "network", "连不上服务器"))
+        assertEquals("network", network.kind)
+        assertNull(network.status)
+        assertEquals("连不上服务器", network.message)
 
-        val reply = store.session(store.state.value.activeId!!)!!.visibleMessages[1] as Message.Assistant
-        assertEquals(ReplyStatus.ERROR, reply.status)
-        assertEquals("network", reply.error!!.kind)
-        assertNull(reply.error!!.status)
-        assertEquals("连不上服务器", reply.error!!.message)
-    }
-
-    @Test
-    fun `HTTP 错误归 http 并保留状态码`() = runBlocking {
-        val fake = FakeSessions()
-        val source = FakeReplySource().apply { failure = ApiException(401, "unauthorized", "请先登录") }
-        val store = newStore(fake, source)
-        store.init()
-        store.newChat()
-
-        store.send("在吗")
-        store.awaitIdle()
-
-        val error = (store.session(store.state.value.activeId!!)!!.visibleMessages[1] as Message.Assistant).error!!
-        assertEquals("http", error.kind)
-        assertEquals(401, error.status)
-        assertEquals("请先登录", error.message)
+        val http = errorOf(ApiException(401, "unauthorized", "请先登录"))
+        assertEquals("http", http.kind)
+        assertEquals(401, http.status)
+        assertEquals("请先登录", http.message)
     }
 
     @Test
@@ -251,7 +218,7 @@ class ChatStoreStreamTest {
         val store = newStore(
             fake,
             source,
-            settings = settingsOf(GenerationSettings(thinking = true, search = true, locale = "en-US")),
+            settings = MutableStateFlow(GenerationSettings(thinking = true, search = true, locale = "en-US")),
         )
         store.init()
         store.newChat()

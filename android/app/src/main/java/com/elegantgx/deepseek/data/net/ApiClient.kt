@@ -28,21 +28,18 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * 一个账号的 `/api/v1` 客户端。
- *
- * 三件事在这里收口：
- * 1. **cookie 由 CookieJar 管**（[cookies] 是落盘实现），所以进程重启后登录态还在。
- *    必须传真的 jar：`CookieJar.NO_COOKIES` 会丢掉登录响应的 `Set-Cookie`，下一个请求
- *    就变成匿名请求（服务端回「请先登录」，看着像密码错——远程自检里踩过）；
- * 2. **CSRF 只在内存**，每次 `me()`/`login()` 刷新；写请求遇到 `403 invalid_csrf` 会自动
- *    重取一次再重试——服务端会话重建后旧 token 立刻失效，这是唯一不打扰用户的做法；
+ * 一个账号的 `/api/v1` 客户端，三件事在这里收口：
+ * 1. **cookie 由 CookieJar 管**（[cookies] 是落盘实现），进程重启后登录态还在。必须传真的
+ *    jar：`CookieJar.NO_COOKIES` 会丢掉登录响应的 `Set-Cookie`，下一个请求就变匿名；
+ * 2. **CSRF 只在内存**，写请求遇 `403 invalid_csrf` 自动重取一次再重试；
  * 3. **错误归一**成 [ApiException]，401 由 `me()` 翻译成「未登录」而不是异常。
  *
- * 只做到「读会话 / 登录 / 登出」：会话与消息的 CRUD 是下一片，不要在这里提前抽象。
+ * 会话/设置的 CRUD 由 `data/chat`、`data/settings` 上层自己拼路径与信封。
  */
 class ApiClient(
     private val target: ServerTarget,
@@ -64,11 +61,7 @@ class ApiClient(
         if (e.isUnauthorized) null else throw e
     }
 
-    /**
-     * 登录。响应是服务端的 `sessionResponse`，字段只有 user/csrf/expiresAt，**不含 `hasApiKey`**
-     * （只有 [me] 的 `meResponse` 带这个字段）。所以这里拿到的 `hasApiKey` 一定是 false，
-     * 不能当结论；需要准确状态就接着调一次 [me]——`SessionManager.login` 正是这么做的。
-     */
+    /** 登录。响应不含 `hasApiKey`，需要准确状态就接着调一次 [me]（见 `SessionManager.login`）。 */
     suspend fun login(username: String, password: String): Session {
         val body = buildJsonObject {
             put("username", username)
@@ -97,9 +90,7 @@ class ApiClient(
 
     /**
      * 上传一个附件（`POST /api/v1/files`）：multipart 字段与服务端 handler 一一对应。
-     *
-     * 服务端用请求里的 `id` 保存原件（`internal/server/files.go`），所以返回的 id 与本地附件 id
-     * 相同；万一响应里没有 id，就沿用手上这个——消息里的附件 id 必须与原件对得上，不能留空。
+     * 服务端用请求里的 `id` 保存原件，所以返回的 id 与本地附件 id 相同（响应缺 id 就沿用手上这个）。
      */
     suspend fun uploadFile(file: UploadRequest): String {
         val media = runCatching { file.mimeType.toMediaTypeOrNull() }.getOrNull()
@@ -128,10 +119,8 @@ class ApiClient(
     }
 
     /**
-     * 改密码（`POST /auth/password`）：要带当前密码，服务端校验通过才换。
-     *
-     * 当前密码错时服务端回 401 `invalid_credentials`——这是**业务拒绝**，不是会话过期。
-     * 调用方不能把它当成「登录已过期」去推登录页，否则用户输错一次旧密码就被踢出去。
+     * 改密码（`POST /auth/password`）：要带当前密码。当前密码错时服务端回 401
+     * `invalid_credentials`——这是**业务拒绝**，不是会话过期，调用方不能据此推登录页。
      */
     suspend fun changePassword(currentPassword: String, newPassword: String) {
         execute(
@@ -151,12 +140,8 @@ class ApiClient(
     }
 
     /**
-     * 保存头像（`PUT /auth/avatar`）：body `{"avatar": dataUrl}`，空串表示清除。
-     *
-     * dataUrl 必须是服务端 `validateAvatar` 认的三种前缀之一
-     * （`data:image/png|jpeg|webp;base64,`），且解码后 ≤256KB、请求串 ≤512KB；
-     * 服务端成功返回 204，没有响应体。失败信封与其它接口一致（413 `avatar_too_large`、
-     * 400 `invalid_avatar`），统一在 [send] 里归一成 [ApiException]。
+     * 保存头像（`PUT /auth/avatar`）：body `{"avatar": dataUrl}`，空串表示清除。dataUrl 必须是
+     * 服务端 `validateAvatar` 认的三种前缀之一，失败信封与其它接口一致，统一归一成 [ApiException]。
      */
     suspend fun saveAvatar(dataUrl: String) {
         execute(
@@ -167,13 +152,8 @@ class ApiClient(
     }
 
     /**
-     * 传输层入口：只负责鉴权、CSRF、错误归一，**不含任何业务语义**。
-     *
-     * 放在这里而不是让每个调用方自己拼 Request：Cookie 与 CSRF 是账号级的，
-     * 绕开它去发请求就会漏掉「403 后重取一次」这条唯一的自愈路径。
-     * 会话 CRUD 之类的接口由 `data/chat/` 这类上层自己拼路径与信封。
-     *
-     * `internal`：同模块内可用，不对外暴露成公共 API。
+     * 传输层入口：只负责鉴权、CSRF、错误归一，**不含业务语义**。绕开它自己拼 Request 会漏掉
+     * 「403 后重取一次」这条唯一自愈路径。`internal`：同模块可见，不对外暴露。
      */
     internal suspend fun call(method: String, path: String, body: JsonObject? = null): JsonObject =
         execute(method, path, body)
@@ -187,10 +167,8 @@ class ApiClient(
     ): JsonObject = send(method, path, requestBody(method, body), allowCsrfRetry, needsCsrf)
 
     /**
-     * 真正的传输：CSRF、Cookie、错误归一、403 重取一次。
-     *
-     * body 传现成的 [RequestBody]，因为附件是 multipart、JSON 接口是字符串——两者只在这里汇合，
-     * 重试时会把同一个 body 再发一次（内存里的字节可重读）。
+     * 真正的传输：CSRF、Cookie、错误归一、403 重取一次。body 传现成 [RequestBody]（multipart 与
+     * JSON 只在这里汇合），重试时把同一个 body 再发一次。
      */
     private suspend fun send(
         method: String,
@@ -241,11 +219,8 @@ class ApiClient(
     }
 
     /**
-     * 整库替换（`POST /api/v1/import`）：服务端在**单个事务**里删掉全部会话再插入这一批。
-     * 附件必须已经上传；成功返回 204，没有响应体。
-     *
-     * 单独给一个更长的读超时：服务端提交后还要清理旧附件（最多 30 秒），
-     * 用默认的 20 秒会在「其实已经导入成功」时误报失败，用户一重试又多导一遍。
+     * 整库替换（`POST /api/v1/import`）：服务端单事务删掉全部会话再插入这一批，附件必须已上传。
+     * 单独给更长的读超时：服务端提交后还要清理旧附件（最多 30 秒），默认 20 秒会误报失败。
      */
     suspend fun importSessions(sessions: List<JsonObject>) {
         val payload = buildJsonObject {
@@ -265,6 +240,15 @@ class ApiClient(
         send("DELETE", "/api/v1/files", requestBody("DELETE", null))
     }
 
+    /** 发一个请求并把 IO 失败归一成 [ApiException]；返回的响应由调用方 close。 */
+    private suspend fun executeRaw(request: Request): Response = withContext(Dispatchers.IO) {
+        try {
+            client.newCall(request).execute()
+        } catch (e: IOException) {
+            throw ApiException.network(e)
+        }
+    }
+
     /**
      * 下载附件原件（`GET /api/v1/files/<id>`）。这个接口回的是**字节**而不是 JSON 信封，
      * 所以不能走 [send]——拿图片字节去反序列化会得到「响应不是 JSON 对象」。
@@ -276,11 +260,7 @@ class ApiClient(
             .header("Accept", "*/*")
             .get()
             .build()
-        val response = try {
-            client.newCall(request).execute()
-        } catch (e: IOException) {
-            throw ApiException.network(e)
-        }
+        val response = executeRaw(request)
         val code: Int
         val bytes: ByteArray
         try {
@@ -296,12 +276,9 @@ class ApiClient(
     }
 
     /**
-     * 语音识别：`POST /api/v1/speech/asr`，multipart 上传一段 WAV（单声道 16-bit PCM），
-     * 一次返回全文（`{"text":"…"}`）。服务端用保存的 API Key 代理 DeepSeek，限 120 秒 / 8 MiB。
-     *
-     * 走 [send] 的同一个汇合点（它接受现成 RequestBody，附件上传正是 multipart），
-     * 所以 CSRF、403 重取与错误归一都自动复用；响应里没有 `text` 字段按协议错误抛出，
-     * 不把空串当识别结果——否则界面会以为「听到了但没说话」。
+     * 语音识别：`POST /api/v1/speech/asr`，multipart 上传 WAV，一次返回全文 `{"text":"…"}`。
+     * 走 [send] 的同一个汇合点（CSRF/403/错误归一自动复用）；响应没有 `text` 按协议错误抛出，
+     * 不把空串当识别结果。
      */
     suspend fun transcribe(audio: ByteArray): String {
         val body = MultipartBody.Builder()
@@ -319,11 +296,8 @@ class ApiClient(
     }
 
     /**
-     * 朗读：`POST /api/v1/speech/tts` 回的是**裸 PCM 字节流**（24 kHz、单声道、16-bit 小端），
-     * 边合成边下发；与 [downloadFile] 一样不能走 [send]，否则会拿音频去反序列化 JSON。
-     *
-     * 用 [flow] 惰性发请求：界面点「朗读」之前不会占一次网络；首帧到达就开始出声，
-     * 不攒整段（Web 端同样是边收边排程）。出错时响应体仍是 JSON 信封，按同一套规则归一。
+     * 朗读：`POST /api/v1/speech/tts` 回的是**裸 PCM 字节流**，不能走 [send]（会拿音频去反序列化
+     * JSON）。[flow] 惰性发请求，首帧到达就开始出声；出错时响应体仍是 JSON 信封，按同一套归一。
      */
     fun synthesizeSpeech(text: String): Flow<ByteArray> = flow {
         ensureCsrf()
@@ -338,11 +312,7 @@ class ApiClient(
             .newBuilder()
             .header("Accept", "audio/pcm")
             .build()
-        val response = try {
-            withContext(Dispatchers.IO) { client.newCall(request).execute() }
-        } catch (e: IOException) {
-            throw ApiException.network(e)
-        }
+        val response = executeRaw(request)
         response.use { res ->
             val body = res.body
             if (res.code !in 200..299 || body == null) {
@@ -378,12 +348,7 @@ class ApiClient(
             return
         }
         if (me() == null) {
-            throw ApiException(
-                status = 401,
-                code = "unauthorized",
-                message = "未登录",
-                uiText = UiText.res(R.string.android_not_signed_in),
-            )
+            throw ApiException.unauthorized(uiText = UiText.res(R.string.android_not_signed_in))
         }
     }
 
@@ -424,13 +389,13 @@ class ApiClient(
 
     private fun parseObject(text: String): JsonObject =
         runCatching { json.parseToJsonElement(text).jsonObject }
-            .getOrElse { throw ApiException(status = -1, code = "invalid_response", message = "响应不是 JSON 对象") }
+            .getOrElse { throw ApiException.invalidResponse("响应不是 JSON 对象") }
 
     private fun decodeSession(body: JsonObject): Session {
         val parsed = runCatching {
             json.decodeFromString(SessionBody.serializer(), body.toString())
         }.getOrElse {
-            throw ApiException(status = -1, code = "invalid_response", message = "会话响应缺字段")
+            throw ApiException.invalidResponse("会话响应缺字段")
         }
         return Session(
             user = parsed.user,

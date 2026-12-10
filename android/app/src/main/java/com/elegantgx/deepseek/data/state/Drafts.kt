@@ -9,13 +9,11 @@ import com.elegantgx.deepseek.data.text.UiText
 /**
  * 输入框草稿，对应 `src/services/chat/drafts.ts`。
  *
- * 草稿只活在内存里（网页端同样只活在本页面内），键是会话 id，`null` 是「新对话」的草稿：
- * 在欢迎页打一半字、切到某个会话、再切回来，那段字还在。发送成功后草稿由会话接管，
- * 删除会话或整库替换历史时连同还没发的附件一起丢掉。
+ * 草稿只活在内存里，键是会话 id（`null` 是「新对话」）：切会话回来那段字还在；删除会话或
+ * 整库替换历史时连同未发送的附件一起丢掉。
  *
- * 与网页端的分工差别只有一处：网页端的 `DraftAttachment` 持有浏览器给的 `File`，另生成一个
- * 本地 id 作附件 id；Android 这边 `OutgoingFile` 本来就带着 id（服务端按它保存原件），
- * 所以直接用那个 id，不再另发一个。
+ * 与网页端的分工差别只有一处：网页端另生成一个本地附件 id，Android 的 `OutgoingFile`
+ * 本来就带着 id（服务端按它保存原件），所以直接用那个 id。
  */
 
 /** 草稿附件的上传进度，对应 `attachments.ts` 的 `UploadTask`。 */

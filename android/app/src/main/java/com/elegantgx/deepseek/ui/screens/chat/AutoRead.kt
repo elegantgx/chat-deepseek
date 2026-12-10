@@ -5,15 +5,9 @@ import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.model.ReplyStatus
 
 /**
- * 顶栏「静音」按钮 = 全局自动朗诵开关：开着时新回复定稿后自动朗读；关着就是静音。
- *
- * 手动点某条回复的「朗读」是**一次性**的，不改这个开关：播报完、或用户提出下一个问题
- * （发送时本来就会停掉朗读），仍然回到原来的状态（产品文档 §12.3）。
- *
- * 为什么落 SharedPreferences 而不是服务端 `preferences`：这是「这台手机要不要出声」，
- * 换服务器/换账号不该重置；而且 Web 保存设置时只写它认识的键，会把只属于 Android 的键抹掉
- * （`fontSize`/`fontFollowSystem` 已有这个已知行为），音频开关不该被连累。
- * 读写都走同一个进程，`LocaleStore` 也是同一套做法。
+ * 顶栏「静音」= 全局自动朗诵开关；手动朗读某条回复是一次性的，不改开关。
+ * 落 SharedPreferences 而不是服务端 preferences：这是「这台手机要不要出声」，换账号/服务器
+ * 不该重置，也不会被 Web 保存设置时抹掉未知键。
  */
 internal class AutoReadPrefs(context: Context) {
 
@@ -34,14 +28,8 @@ internal class AutoReadPrefs(context: Context) {
 }
 
 /**
- * 挑出「这一批消息里哪条回复该被自动朗诵」。
- *
- * 单独拿出来是为了能单测：界面只负责把候选交给朗读器，判定不写在 Composable 里。
- * 规则：
- * - 第一次看到消息（刚打开会话、旋转/重建）只登记已有回复，不重播历史；
- * - 之后只挑**本次新定稿**的回复：生成中、停止、失败、模板都不念；「定稿」按
- *   id + 正文长度认——同一句继续生成（续写）会变长，算新的一次定稿；
- * - 正文为空（没有文本块/只有模板）也不念。
+ * 挑出这一批消息里该自动朗诵的回复（纯函数，便于单测）：第一次看到只登记不重播；
+ * 之后只挑本次新定稿的（生成中/停止/失败/模板不念，「定稿」按 id + 正文长度认）。
  */
 internal class AutoReadTracker {
 

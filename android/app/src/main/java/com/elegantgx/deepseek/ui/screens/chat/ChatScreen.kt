@@ -131,17 +131,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 11（新对话）与 37（有消息）的聊天正文，外加盖在它上面的 38 长按菜单、39 选中态、42 来源卡。
- *
- * 这几屏在稿子里都是「37 上的一层」：38 是右下浮卡、39/42 是底部抽屉。
- * 视觉按 `docs/android-visual.md` 与 `docs/android/mockups/`：顶栏 66、气泡形状、
- * 输入卡、来源条、抽屉外形都从 `ui/theme` 的 token 取；层里的每一项仍接到真动作或真数据，
- * 不新增只用于调试的控件。
- *
- * 40/41 按住说话也画在这一屏上：录音状态（松开取消 / 上滑取消）用整屏浮层表达，
- * 但手势监听必须留在输入卡里——屏一换，正在进行的按下手势就会被组合销毁，
- * 松手就再也收不到了。所以 40/41 的路由由本 Composable 一并处理，跟 38/39/42 同一处。
- * 43 是独立的整页（`BrowseScreen`）。
+ * 11（新对话）与 37（有消息）的聊天正文，加 38 长按菜单、39 选中态、42 来源卡、
+ * 40/41 按住说话浮层——后两者必须与 37 共用同一个 Composable，否则按住中的手势会随换屏被销毁。
+ * 43 是独立整页（`BrowseScreen`）。
  */
 @Composable
 fun ChatScreen(
@@ -281,10 +273,8 @@ fun ChatScreen(
             PackageManager.PERMISSION_GRANTED
 
     /**
-     * 结束一次按住说话。[cancelled] 指「在取消区松手」，不是调用方被取消。
-     *
-     * 松手和「到 120 秒上限」两条路径共用这一个出口：先把路由退回 37，再等 ASR 返回；
-     * 识别结果追加到草稿末尾（Web 端插到光标处，Android 输入框还没暴露光标位置）。
+     * 结束一次按住说话（[cancelled] = 在取消区松手）。松手与 120 秒上限共用这一个出口：
+     * 先把路由退回 37，识别结果再追加到草稿末尾。
      */
     fun finishVoice(cancelled: Boolean) {
         if (voicePhase != VoicePhase.RECORDING) {
@@ -646,10 +636,8 @@ private fun menuCopyText(message: Message): String = when (message) {
 }
 
 /**
- * 38 长按菜单：稿子的浮卡，锚在右下（右缘 16、底边 244），不压输入卡与底部操作行。
- *
- * 没有遮罩：正文保持原亮度，点空白处或系统返回关闭。四个 52dp 行由数据层
- * `messageActions` 决定，不摆按下去没反应的项。
+ * 38 长按菜单：浮卡锚在右下，不压输入卡；无遮罩，点空白或返回关闭。
+ * 四行动作由数据层决定，不摆没反应的项。
  */
 @Composable
 private fun MessageMenuCard(
@@ -778,11 +766,8 @@ private fun SelectTextSheet(text: String?, onDismiss: () -> Unit) {
 }
 
 /**
- * 42 来源卡（底部抽屉）：站点 / 日期 / 标题 / 摘要，序号与正文角标一致。
- * 条目本身不设选中态（稿子明确要求）；点一条就在 App 内打开它（43）。
- *
- * 高度按内容走：只有一条来源时就只占一条的高度，不按稿子的 474dp 撑满留白；
- * 列表长了才封顶到 [DsDimens.sourceSheetHeight] 并在抽屉里滚动。
+ * 42 来源卡（底部抽屉）：站点/日期/标题/摘要，序号与正文角标一致。高度按内容走，
+ * 只有一条就只占一条；列表长了才封顶到 [DsDimens.sourceSheetHeight] 并滚动。
  */
 @Composable
 private fun SourceCardSheet(
@@ -1063,13 +1048,9 @@ private fun SaveErrorBanner(onRetry: () -> Unit) {
 }
 
 /**
- * 输入卡：文字 + 待发附件 + 两个开关 + 添加附件（一个 +）+ 发送/停止。
- *
- * 视觉照稿子 `.composer`：24 圆角、1px 描边、待发附件在边框内部文字上方、功能行 12dp 内边距、
- * 右侧只有 28dp 的「+」与发送/停止。语音不占按钮——输入为空时整块输入框盖一层手势层，
- * **按住说话**，点一下是正常聚焦。
- *
- * 手势必须挂在输入卡这里而不是 40/41 屏上：屏一换就换组合，按下中的手势会被销毁。
+ * 输入卡：文字 + 待发附件 + 两个开关 + 添加附件（+）+ 发送/停止，尺寸见 `.composer`。
+ * 语音不占按钮——输入为空时整块输入框盖一层手势层，按住说话、点一下聚焦。
+ * 手势必须挂在这里而不是 40/41 屏：屏一换就换组合，按下中的手势会被销毁。
  */
 @Composable
 private fun ChatInputBar(
@@ -1296,14 +1277,8 @@ private val VOICE_CANCEL_DP = 64.dp
 private val VOICE_RESUME_DP = 32.dp
 
 /**
- * 输入框空态上的一层手势：点一下 = 聚焦输入，按住超过系统长按阈值 = 开始说话。
- *
- * 为什么不挂在 TextField 自己身上：TextField 的按下/长按被它自己的选区逻辑消费，
- * 外面再挂一个 detectTapGestures 收不到长按（而且有文字时长按必须是选词）。
- * 所以只在「空输入」时盖一层透明层，把这一层的两种手势分开处理。
- *
- * 手势自己收：按住够时长 → 开始录音；上滑超过阈值 → 进取消区；滑回 32dp 以内 → 恢复；
- * 松手 → 按当前是否在取消区交给调用方。阈值换算成像素后在组合期算一次。
+ * 输入框空态上的一层手势：点一下聚焦，按住超过长按阈值开始说话。不挂在 TextField 上是因为
+ * 它的按下/长按被选区逻辑消费；只在空输入时盖透明层，上滑进取消区、滑回 32dp 恢复。
  */
 @Composable
 private fun HoldToTalkGestureLayer(
@@ -1435,12 +1410,8 @@ private fun VoiceHoldOverlay(cancelling: Boolean) {
 }
 
 /**
- * 输入卡投影（稿子 `mockup.css` 的 `--shadow-composer`）。
- *
- * 为什么不用 `Modifier.shadow`：平台 elevation 阴影是按高度算不透明度的实心黑，3dp 就比稿子重
- * （真机反馈「阴影偏重」）。稿子给的是三层极淡的投影，直接按 CSS 参数自绘：
- * `0 4px 12px rgba(0,0,0,.02)`、`0 2px 2px rgba(72,104,178,.01)`、`0 30px 60px rgba(72,104,178,.03)`。
- * CSS blur ≈ 2×sigma，所以 BlurMaskFilter 的 radius 取 blur/2；深色主题稿子是 none，调用方不挂。
+ * 输入卡投影（稿子 `--shadow-composer`）：平台 elevation 阴影比稿子重，按 CSS 三层极淡投影自绘，
+ * BlurMaskFilter 的 radius 取 blur/2；深色主题稿子是 none，调用方不挂。
  */
 private fun Modifier.composerShadow(): Modifier = drawBehind {
     // 与 DsShapes.composer 的 24dp 圆角一致。

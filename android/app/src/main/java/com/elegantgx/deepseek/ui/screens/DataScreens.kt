@@ -26,6 +26,9 @@ import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.ui.components.DsConfirmDialog
+import com.elegantgx.deepseek.ui.components.DsFormMessage
+import com.elegantgx.deepseek.ui.components.DsMessageTone
 import com.elegantgx.deepseek.ui.components.DsNote
 import com.elegantgx.deepseek.ui.components.DsPillField
 import com.elegantgx.deepseek.ui.components.DsPrimaryButton
@@ -45,14 +48,9 @@ import java.io.File
 import java.util.UUID
 
 /**
- * 30–33 数据管理（稿子 `data-manage` / `data-apikey` / `data-import-confirm` /
- * `data-delete-confirm`）。
- *
- * 导出/导入都走系统的文件选择器（SAF）：App 不需要存储权限，也不必自己挑目录。
- * 导入的文件先拷进 `cacheDir` 再交给 ZIP 读取器——SAF 给的是流，而归档读取要按偏移随机读。
- *
- * 32/33 在稿子里是「数据管理页上盖一层」，所以这两屏仍把 [DataManageScreen] 画在下面，
- * 只是确认框统一用共享的 `.modal`（[ConfirmDialog]）。视觉阶段不改跳转。
+ * 30–33 数据管理。导出/导入都走系统文件选择器（SAF），导入先拷进 `cacheDir` 再交给 ZIP 读取器
+ * （SAF 给的是流，归档读取要按偏移随机读）。32/33 在稿子里是「数据管理页上盖一层」，
+ * 底页仍画 [DataManageScreen]，确认框统一用共享的 `.modal`（[DsConfirmDialog]）。
  */
 
 @Composable
@@ -77,27 +75,19 @@ fun DataManageScreen(
         working = true
         error = null
         notice = null
-        scope.launch {
-            try {
-                // 归档里的错误/拒绝模板写「导出时界面上的话」：resolver 用当前 Context 构造。
-                val resolve: (UiText) -> String = { text -> text.resolve(context) }
-                val archive = runtime.exportHistory(resolve)
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(archive.bytes) }
-                        ?: error(context.getString(R.string.android_write_failed))
-                }
-                notice = UiText.res(R.string.android_exported, "name" to archive.name)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (e is ApiException && e.isSessionExpired()) {
-                    onEvent(UiEvent.AuthExpired)
-                } else {
-                    error = e.failureText()
-                }
-            } finally {
-                working = false
+        scope.launchApiAction(
+            onEvent = onEvent,
+            onFailure = { error = it.failureText() },
+            onFinally = { working = false },
+        ) {
+            // 归档里的错误/拒绝模板写「导出时界面上的话」：resolver 用当前 Context 构造。
+            val resolve: (UiText) -> String = { text -> text.resolve(context) }
+            val archive = runtime.exportHistory(resolve)
+            withContext(Dispatchers.IO) {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(archive.bytes) }
+                    ?: error(context.getString(R.string.android_write_failed))
             }
+            notice = UiText.res(R.string.android_exported, "name" to archive.name)
         }
     }
 
@@ -150,8 +140,8 @@ fun DataManageScreen(
 
             if (error != null || notice != null) {
                 Spacer(modifier = Modifier.height(16.dp))
-                FormError(error)
-                FormNotice(notice)
+                DsFormMessage(text = error?.text())
+                DsFormMessage(text = notice?.text(), tone = DsMessageTone.Success)
             }
 
             // 稿子 `.loop-note`：共享的 DsNote 已经是 12/18、左缩进 17、上留 24。
@@ -161,11 +151,8 @@ fun DataManageScreen(
 }
 
 /**
- * 31 API Key。服务端永远不返回明文，所以输入框**从空开始**；
- * 保存前先让服务端拿它请求一次 DeepSeek（与网页端一致），验不过就不落库。
- *
- * 稿子 `data-apikey` 只有「胶囊输入 + 整宽确认」两件东西——没有状态行、没有清除按钮、
- * 没有说明段落。换 Key 就是再输一次；已保存与否由 30 的 API Key 行负责说明。
+ * 31 API Key。服务端不返回明文，输入框从空开始；保存前先让服务端验一次（与网页端一致），
+ * 验不过不落库。稿子只有「胶囊输入 + 整宽确认」，没有状态行/清除按钮/说明段落。
  */
 @Composable
 fun DataApiKeyScreen(
@@ -192,7 +179,7 @@ fun DataApiKeyScreen(
             )
             if (error != null) {
                 Spacer(modifier = Modifier.height(12.dp))
-                FormError(error)
+                DsFormMessage(text = error?.text())
             }
             Spacer(modifier = Modifier.height(20.dp))
             DsPrimaryButton(
@@ -243,30 +230,25 @@ fun DataDeleteConfirmScreen(
     var error by remember { mutableStateOf<UiText?>(null) }
 
     DataManageScreen(ui, info, runtime, onEvent)
-    ConfirmDialog(
+    DsConfirmDialog(
         title = tr(R.string.android_delete_all_title),
         body = tr(R.string.android_delete_all_note),
         confirmText = tr(R.string.delete),
         danger = true,
         working = working,
-        error = error,
+        error = error?.text(),
         onConfirm = {
             working = true
             error = null
-            scope.launch {
-                try {
-                    runtime.clearHistory()
-                    onEvent(UiEvent.ConfirmDialog)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    if (e is ApiException && e.isSessionExpired()) {
-                        onEvent(UiEvent.AuthExpired)
-                    } else {
-                        error = e.failureText()
-                        working = false
-                    }
-                }
+            scope.launchApiAction(
+                onEvent = onEvent,
+                onFailure = {
+                    error = it.failureText()
+                    working = false
+                },
+            ) {
+                runtime.clearHistory()
+                onEvent(UiEvent.ConfirmDialog)
             }
         },
         onDismiss = { if (!working) onEvent(UiEvent.CancelDialog) },
@@ -326,7 +308,7 @@ fun DataImportConfirmScreen(
     }
 
     DataManageScreen(ui, info, runtime, onEvent)
-    ConfirmDialog(
+    DsConfirmDialog(
         title = tr(R.string.android_import_title),
         body = progress?.let { (done, total) ->
             tr(R.string.android_importing_progress, "done" to done, "total" to total)
@@ -334,7 +316,7 @@ fun DataImportConfirmScreen(
         confirmText = tr(R.string.android_import),
         danger = true,
         working = working,
-        error = error,
+        error = error?.text(),
         onConfirm = {
             error = null
             pick.launch(

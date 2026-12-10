@@ -11,11 +11,9 @@ import kotlinx.serialization.json.put
 /**
  * 会话里的一条消息，对应 `src/services/chat/types.ts` 的 `Message`。
  *
- * **原始 JSON 是唯一事实来源**：类型化属性只读；改内容用 `withX`，它只替换对应的键，
- * 消息上 Android 还不认识的字段（上游以后加的）原样留下。整包 `PUT` 的保存方式决定了
- * 漏掉一个字段就是静默丢数据，这比读不出来难查得多（同 [com.elegantgx.deepseek.data.chat.SessionDoc]）。
- *
- * 认不出的 `role`（以及根本不是对象的数组项）落进 [Other]，写回时仍是原样，不丢也不猜。
+ * **原始 JSON 是唯一事实来源**：类型化属性只读，改内容用 `withX`（只替换对应的键，不认识的字段
+ * 原样留下）。整包 `PUT` 下漏一个字段就是静默丢数据（同 [com.elegantgx.deepseek.data.chat.SessionDoc]）。
+ * 认不出的 `role` 落进 [Other]，写回时仍原样。
  */
 sealed class Message(open val raw: JsonElement) {
 
@@ -83,9 +81,7 @@ sealed class Message(open val raw: JsonElement) {
 
     /**
      * 模型回复。`blocks` 按接收顺序排列，续写产生的块追加在末尾。
-     *
-     * [prefix] 缺省按 false 处理：`src/` 里 `!reply.prefix` 直接挡掉续写，缺字段在 JS 里读出来是
-     * undefined，同样挡掉；不能用「默认允许」这种更宽松的猜测。
+     * [prefix] 缺省按 false 处理（`src/` 里 `!reply.prefix` 直接挡掉续写，缺字段在 JS 里也是 undefined）。
      */
     class Assistant internal constructor(override val raw: JsonObject) : Message(raw) {
 

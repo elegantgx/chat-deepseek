@@ -13,12 +13,9 @@ import kotlinx.serialization.json.jsonObject
 /**
  * `data:` 负载 → 类型化事件，对应 `src/services/api/parseEvent.ts` 的 `readMessageEvent`。
  *
- * 判据沿用 web 版的**严格**风格：认不出的 `type`、缺字段的帧、白名单外的 `stop_reason`
- * 一律丢弃。宁可少一个事件，也不要把半个事件传下去让界面自己判断。
- *
- * 唯一的放宽：`server_tool_use` / `web_search_tool_result` / `web_fetch_tool_result` / `tool_use`
- * 不在这里校验内部结构，原样装进 [ContentBlock.Opaque]。理由：这一阶段没有消费者，
- * 现在逐字段校验等于凭空猜测来源卡需要什么；数据留着，等做来源卡时再收窄。
+ * 判据沿用 web 版的**严格**风格：认不出的 `type`、缺字段的帧、白名单外的 `stop_reason` 一律丢弃。
+ * 唯一放宽：工具块（`server_tool_use` / 搜索结果 / `tool_use`）不校验内部结构，原样装进
+ * [ContentBlock.Opaque]，等做来源卡时再收窄。
  */
 class StreamEventParser(
     private val json: Json = ProfileStore.DEFAULT_JSON,

@@ -14,12 +14,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/**
- * 上传前缩放的装饰器语义（`ScalingFileUploader`）。
- *
- * 用 fake scaler 断言「图片走缩放、非图片原样、失败不退回原图」；真机上的解码/EXIF/编码
- * 由 AndroidUploadImageScaler 负责，JVM 上只有 stub，不在这里测。
- */
 class ScalingFileUploaderTest {
 
     private fun imageRequest() =
@@ -28,8 +22,7 @@ class ScalingFileUploaderTest {
     private fun textRequest() =
         UploadRequest("f2", "说明.txt", false, "text/plain", "user_data", byteArrayOf(4, 5))
 
-    /** 只记录收到的请求；可以指定返回值或抛错。 */
-    private class RecordingUploader : FileUploader {
+        private class RecordingUploader : FileUploader {
         val requests = mutableListOf<UploadRequest>()
         var result = "server-id"
         var failure: Throwable? = null

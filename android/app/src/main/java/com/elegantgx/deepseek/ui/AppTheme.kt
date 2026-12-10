@@ -34,11 +34,7 @@ import com.elegantgx.deepseek.ui.theme.LocalDsColors
 val LocalDarkTheme = staticCompositionLocalOf { false }
 
 /**
- * 过渡期 M3 默认排版：只给**还没换装**的连接/管理/设置屏兜底。
- *
- * 取值沿用 3a-1 的降档结果（Material3 默认比稿子偏大，真机反馈整体字号偏大）。
- * 换装后的屏不允许读 `MaterialTheme.typography`，只读 [DsType]；B 阶段全部换装后，
- * 这个对象和 [DeepseekTheme] 里的 `MaterialTheme` 一起删掉。
+ * 过渡期 M3 默认排版：只给还在用 M3 组件的地方兜底（取值比 M3 默认降一档，对齐稿子字号）。
  */
 private val FallbackTypography: Typography = Typography().let { base ->
     base.copy(
@@ -50,17 +46,11 @@ private val FallbackTypography: Typography = Typography().let { base ->
 }
 
 /**
- * 应用主题：**自有设计系统是事实源**（[LocalDsColors] / [DsType] / [DsShapes] / [DsDimens]）。
+ * 应用主题：自有设计系统是事实源（[LocalDsColors] / [DsType] / [DsShapes] / [DsDimens]）。
  *
- * `MaterialTheme` 在这里只做过渡期兜底：B 阶段还没换装的屏仍用 M3 组件，
- * 没有它会在深色模式下回落到 M3 默认浅色紫。它**不映射**自有 token，也不作为设计 API；
- * 换装后的屏不许读 `MaterialTheme.colorScheme` / `MaterialTheme.typography`。
- * B 完成、M3 组件清零后，把 `MaterialTheme` 整段删掉。
- *
- * 另外两件与视觉无关、但必须真的生效的事：
- * - `themePreference` 是 `light`/`dark` 时不再跟系统；`system`/未设置时跟系统。
- * - 自定义字号用 [LocalDensity] 的 `fontScale` 乘上去，所有 `sp` 一起变；
- *   「跟随系统」时倍数是 1（系统字号本来就由 `sp` 生效，不能乘两遍）。
+ * `MaterialTheme` 只给仍在用 M3 组件的地方兜底（ModalBottomSheet / Scaffold / Snackbar 等），
+ * 不映射自有 token，也不作为设计 API。`themePreference` 为 light/dark 时不跟系统；
+ * 自定义字号乘进 [LocalDensity] 的 fontScale，「跟随系统」时倍数为 1。
  */
 @Composable
 fun DeepseekTheme(

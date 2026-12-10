@@ -30,13 +30,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
-/** 状态层测试共用的假后端与假流；时序闸门都做成 `CompletableDeferred`，由测试逐个放行。 */
 internal class FakeSessions : ChatSessions {
 
     val docs = LinkedHashMap<String, SessionDoc>()
 
-    /** 每次保存传进来的快照；`saves.size` 就是「写了几次」。 */
-    val saves = mutableListOf<SessionDoc>()
+        val saves = mutableListOf<SessionDoc>()
 
     var listCalls = 0
     var getCalls = 0
@@ -47,11 +45,9 @@ internal class FakeSessions : ChatSessions {
     var saveError: Throwable? = null
     var deleteError: Throwable? = null
 
-    /** 删除成功过（或正在删除）的 id：之后再有保存进来就是「删除后写回」。 */
-    val deletedIds = mutableSetOf<String>()
+        val deletedIds = mutableSetOf<String>()
 
-    /** 删除之后仍然被保存的会话；正常应为空。 */
-    val savedAfterDelete = mutableListOf<SessionDoc>()
+        val savedAfterDelete = mutableListOf<SessionDoc>()
 
     var getGate: CompletableDeferred<Unit>? = null
     var saveGate: CompletableDeferred<Unit>? = null
@@ -104,7 +100,6 @@ internal class FakeSessions : ChatSessions {
     val imported = mutableListOf<List<SessionDoc>>()
     val deletedFiles = mutableListOf<String>()
     var deleteAllFilesCalls = 0
-    val downloads = mutableMapOf<String, ByteArray>()
     var importError: Throwable? = null
     var importGate: CompletableDeferred<Unit>? = null
     val importStarted = CompletableDeferred<Unit>()
@@ -128,26 +123,21 @@ internal class FakeSessions : ChatSessions {
         deleteAllFilesCalls += 1
     }
 
-    override suspend fun downloadFile(id: String): ByteArray? = downloads[id]
+    override suspend fun downloadFile(id: String): ByteArray? = null
 }
 
-/** 可编排的假流：先等闸门、再按顺序发事件，最后可以挂住（测停止）或抛错。 */
 internal class FakeReplySource : ReplySource {
 
-    /** 每次请求的请求体；顺序与发送顺序一致。 */
-    val bodies = mutableListOf<JsonObject>()
+        val bodies = mutableListOf<JsonObject>()
 
     var events: List<StreamEvent> = emptyList()
     var failure: Throwable? = null
 
-    /** 收集开始前等待：让测试先看到「占位回复已挂上、请求还没发」的中间态。 */
-    var startGate: CompletableDeferred<Unit>? = null
+        var startGate: CompletableDeferred<Unit>? = null
 
-    /** 事件发完后挂住不结束：用来测停止与删除。 */
-    var hold: CompletableDeferred<Unit>? = null
+        var hold: CompletableDeferred<Unit>? = null
 
-    /** 按请求顺序各抛一个错（先于事件抛出）；用完即弃，用来模拟「第一发失败、重发成功」。 */
-    val queue = mutableListOf<Throwable>()
+        val queue = mutableListOf<Throwable>()
 
     override fun stream(body: JsonObject): Flow<StreamEvent> = flow {
         bodies += body
@@ -178,14 +168,12 @@ internal fun CoroutineScope.newStore(
     stagingFiles = stagingFiles,
 )
 
-/** 可编排的上传：记录每次请求，可以让它失败，也可以把 id 改写成别的值。 */
 internal class FakeUploads : FileUploader {
 
     val requests = mutableListOf<UploadRequest>()
     var failure: Throwable? = null
 
-    /** 服务端给的 id；默认与本地 id 相同（服务端就是按这个 id 保存的）。 */
-    var serverId: (UploadRequest) -> String = { it.id }
+        var serverId: (UploadRequest) -> String = { it.id }
 
     override suspend fun upload(request: UploadRequest): String {
         requests += request
@@ -194,7 +182,6 @@ internal class FakeUploads : FileUploader {
     }
 }
 
-/** 内存版原件存储，替代网页端的 IndexedDB。 */
 internal class MemoryFiles : LocalFiles {
 
     val saved = LinkedHashMap<String, ByteArray>()
@@ -214,13 +201,11 @@ internal class MemoryFiles : LocalFiles {
     }
 }
 
-/** 默认开关的一次性快照；测试中途要改开关就直接传 `MutableStateFlow`。 */
 internal fun settingsOf(value: GenerationSettings): MutableStateFlow<GenerationSettings> =
     MutableStateFlow(value)
 
 private val counter = java.util.concurrent.atomic.AtomicInteger()
 
-/** 等到状态满足条件；流是异步的，断言前必须等它跑到。 */
 internal suspend fun ChatStore.awaitState(
     timeoutMs: Long = 5_000,
     predicate: (ChatState) -> Boolean,
@@ -248,10 +233,6 @@ internal fun doc(
     },
 )
 
-/**
- * 线性会话（没有 `rootMessageId`）：老数据与 Web 建的部分会话都是这个形状。
- * 注意别用 [doc]——它显式写 `rootMessageId: null`，那是「空的分支树」，可见路径会是空的。
- */
 internal fun linearDoc(id: String, messages: List<JsonElement>, title: String = id): SessionDoc =
     SessionDoc.from(
         buildJsonObject {
@@ -263,7 +244,6 @@ internal fun linearDoc(id: String, messages: List<JsonElement>, title: String = 
         },
     )
 
-/** 回放一段最常见的流：一个文本块、若干增量、可选标题，正常结束。 */
 internal fun textEvents(
     vararg parts: String,
     title: String? = null,
@@ -279,10 +259,6 @@ internal fun textEvents(
     return events
 }
 
-/**
- * 测试里的「打字 + 发送」：先把文字放进当前会话的草稿再提交，与界面走同一条路径。
- * 带附件时等上传收尾——界面这时发送按钮还是灰的；上传失败就直接发不出去。
- */
 internal suspend fun ChatStore.send(text: String, files: List<OutgoingFile> = emptyList()): Boolean {
     val target = state.value.activeId
     setDraftText(target, text)
@@ -296,7 +272,6 @@ internal suspend fun ChatStore.send(text: String, files: List<OutgoingFile> = em
     return sendMessage(target)
 }
 
-/** 等到条件成立；流是异步的，断言前必须等它跑到。 */
 internal suspend fun awaitCondition(timeoutMs: Long = 5_000, predicate: () -> Boolean) {
     withTimeout(timeoutMs) {
         while (!predicate()) {
@@ -305,6 +280,5 @@ internal suspend fun awaitCondition(timeoutMs: Long = 5_000, predicate: () -> Bo
     }
 }
 
-/** 读 JSON 里的字符串（`content` 可能是对象/数组，调用方自己保证类型）。 */
 internal fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 

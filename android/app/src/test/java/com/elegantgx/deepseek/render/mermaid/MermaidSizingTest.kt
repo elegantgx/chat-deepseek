@@ -5,29 +5,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 尺寸换算的边界：小图不拉伸（与 Web 的 max-width 行为一致）、大图不出界、
- * 超高/超大面积整体缩放、非法输入返回 null 让调用方降级。
- *
- * 这些断言同时钉住「canvas 像素 = 显示物理像素」这个前提：一旦算错，
- * 图不是被放大成糊图，就是每张都多占几 MB 内存。
- */
 class MermaidSizingTest {
 
     @Test
-    fun `dp 宽度换算成物理像素`() {
-        // 360dp × 2.625 = 945px
+    fun `dp 宽度换算成物理像素，有 4000px 上限，非法宽度退回 1`() {
         assertEquals(945, MermaidSizing.displayWidthPx(360f, 2.625f))
         assertEquals(4000, MermaidSizing.displayWidthPx(4000f, 1f))
-    }
-
-    @Test
-    fun `物理宽度有 4000px 上限`() {
         assertEquals(MermaidInfo.MAX_DIMENSION_PX, MermaidSizing.displayWidthPx(5000f, 2f))
-    }
-
-    @Test
-    fun `非法宽度退回 1 像素`() {
         assertEquals(1, MermaidSizing.displayWidthPx(-1f, 2f))
         assertEquals(1, MermaidSizing.displayWidthPx(Float.NaN, 2f))
         assertEquals(1, MermaidSizing.displayWidthPx(360f, 0f))
@@ -35,7 +19,6 @@ class MermaidSizingTest {
 
     @Test
     fun `小图按自身尺寸画，不撑满可用宽度`() {
-        // 108×358 的内容尺寸在 2.625 密度下是 284×941 物理像素，远小于 945 的可用宽度。
         val size = MermaidSizing.canvasSize(
             availableWidthPx = 945,
             density = 2.625f,
@@ -97,7 +80,6 @@ class MermaidSizingTest {
     fun `显示宽度是位图像素除以 density 且不超过可用宽度`() {
         assertEquals(360f, MermaidSizing.displayWidthDp(945, 2.625f, 360f), 0.001f)
         assertEquals(108.19f, MermaidSizing.displayWidthDp(284, 2.625f, 360f), 0.01f)
-        // 旧缓存来自更宽的窗口时要收敛到当前可用宽度，不然图会横向溢出。
         assertEquals(360f, MermaidSizing.displayWidthDp(4000, 2.625f, 360f), 0.001f)
         assertEquals(0f, MermaidSizing.displayWidthDp(0, 2.625f, 360f), 0.001f)
     }

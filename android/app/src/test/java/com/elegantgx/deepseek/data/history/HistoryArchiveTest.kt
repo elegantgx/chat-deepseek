@@ -25,13 +25,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/**
- * 归档的读、写与两侧转换，对应 `src/services/chat/history/`。
- *
- * 判据分两类：**结构**（父 id 小于子 id、状态映射、模板保留）与**拒绝面**
- * （CRC、路径穿越、重复条目、版本、容器字段）。后者错的后果是把畸形文件当成功导入，
- * 用户的历史被半份数据替换——所以每条拒绝规则都要有一个「必须失败」的用例。
- */
 class HistoryArchiveTest {
 
     // ---------- 归档 → 本地 ----------
@@ -63,9 +56,8 @@ class HistoryArchiveTest {
     }
 
     @Test
-    fun `toLocal 拒绝断裂的树`() {
-        // 父 id 大于子 id：排序后父还没出现过。
-        val broken = readSessionFile(
+    fun `toLocal 拒绝断裂的树与同角色的父子`() {
+        val brokenOrder = readSessionFile(
             archiveSession(
                 id = "s1",
                 current = 1,
@@ -74,13 +66,10 @@ class HistoryArchiveTest {
         )
         assertEquals(
             BackupError.InvalidBranches,
-            assertFailsWith<BackupException> { toLocalSession(broken) }.error,
+            assertFailsWith<BackupException> { toLocalSession(brokenOrder) }.error,
         )
-    }
 
-    @Test
-    fun `toLocal 拒绝同角色的父子`() {
-        val broken = readSessionFile(
+        val sameRole = readSessionFile(
             archiveSession(
                 id = "s1",
                 current = 2,
@@ -89,7 +78,7 @@ class HistoryArchiveTest {
         )
         assertEquals(
             BackupError.InvalidBranches,
-            assertFailsWith<BackupException> { toLocalSession(broken) }.error,
+            assertFailsWith<BackupException> { toLocalSession(sameRole) }.error,
         )
     }
 
@@ -213,8 +202,7 @@ class HistoryArchiveTest {
         assertTrue(templateA.content != templateB.content, "两份归档的模板文案必须不同")
     }
 
-    /** 测试用 resolver：模拟中文界面——500 错误取「服务器繁忙」那句，其余资源用 id 记账。 */
-    private fun zhResolve(text: UiText): String = when (text) {
+        private fun zhResolve(text: UiText): String = when (text) {
         is UiText.Raw -> text.text
         is UiText.Res -> when (text.id) {
             R.string.completion_server_busy_toast -> "服务器繁忙，请稍后再试"
@@ -312,7 +300,7 @@ class HistoryArchiveTest {
     }
 
     @Test
-    fun `ZIP 拒绝路径穿越的条目名`() {
+    fun `ZIP 拒绝路径穿越的条目名，写出时拒绝重复条目与非法路径`() {
         val archive = archiveOf(linearSession("s1", listOf(Message.user("u1", "问", 1_000))), emptyMap())
         // 把两个头部里的会话条目名换成同样长度的穿越路径，模拟手工构造的坏包。
         val accepted = sessionPath("s1").toByteArray()
@@ -320,10 +308,7 @@ class HistoryArchiveTest {
         assertEquals(accepted.size, evil.size)
         replaceAll(archive, accepted, evil)
         assertFailsWith<ArchiveException> { ZipReader(ByteArrayZipSource(archive)).entries() }
-    }
 
-    @Test
-    fun `ZIP 写出时拒绝重复条目与非法路径`() {
         val out = ByteArrayOutputStream()
         val writer = ZipWriter(out)
         writer.write("a.json", byteArrayOf(1))
@@ -331,8 +316,6 @@ class HistoryArchiveTest {
         assertFailsWith<IllegalArgumentException> { writer.write("../b.json", byteArrayOf(3)) }
         assertFailsWith<IllegalArgumentException> { writer.write("c/./d.json", byteArrayOf(4)) }
     }
-
-    // ---------- 清单与容器 ----------
 
     @Test
     fun `清单只接受当前版本`() {

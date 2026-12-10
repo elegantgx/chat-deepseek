@@ -4,13 +4,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 
 /**
- * 大图缩放后的平移边界与钳制。
- *
- * 放大到 `scale` 倍时，图片比视口多出来的部分每边是 `(scale - 1) * 视口 / 2`；
- * 平移超过这个量图就会被拖出屏幕、再也找不回来，所以在拖动时逐次钳制。
- * 1x 或更小时上限是 0（只剩完整显示，不需要平移）。
- *
- * 纯函数，JVM 单测覆盖（见 `AttachmentZoomTest`），组合里只负责把结果塞进 `graphicsLayer`。
+ * 大图缩放后的平移边界：放大到 `scale` 倍时每边可多出的量是 `(scale - 1) * 视口 / 2`，
+ * 拖动时逐次钳制；1x 或更小时上限为 0。纯函数，见 `AttachmentZoomTest`。
  */
 internal fun viewerOffsetLimit(scale: Float, viewport: Size): Offset {
     if (scale <= 1f) {

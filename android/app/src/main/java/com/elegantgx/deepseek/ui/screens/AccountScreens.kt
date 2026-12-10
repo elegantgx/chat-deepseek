@@ -80,13 +80,8 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 /**
- * 27–29 账号管理（稿子 `account-manage` / `account-username` / `account-password`）。
- *
- * 三屏都作用在**当前连接的服务器**上：本机改的是本机 `chat.db` 里的账户，远程改的是那台
- * 服务端的账户。所以这里只发 `/api/v1`，不碰 `ipc`——20/21 才是管理面。
- *
- * 27 是「大头像 + 两张卡 + 一句说明」；28/29 是单输入页：胶囊输入框 + 提示 + 52 高胶囊主按钮，
- * 与连接组的登录页共用同一套形态（`.pill-field` / `.pill-submit`）。
+ * 27–29 账号管理。三屏都作用在当前连接的服务器上：本机改本机 `chat.db`、远程改那台服务端，
+ * 所以只发 `/api/v1` 不碰 ipc（20/21 才是管理面）。28/29 与连接组登录页共用胶囊输入形态。
  */
 
 @Composable
@@ -115,22 +110,14 @@ fun AccountManageScreen(
         }
         working = true
         uploadError = null
-        scope.launch {
-            try {
-                // 解码/裁切/压 WebP 都在 IO 上：128px 的成图很小，但原图可能是 20MB 的照片。
-                val dataUrl = withContext(Dispatchers.IO) { readAvatarDataUrl(context, uri) }
-                runtime.updateAvatar(dataUrl)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (e is ApiException && e.isSessionExpired()) {
-                    onEvent(UiEvent.AuthExpired)
-                } else {
-                    uploadError = e.avatarFailureText()
-                }
-            } finally {
-                working = false
-            }
+        scope.launchApiAction(
+            onEvent = onEvent,
+            onFailure = { uploadError = it.avatarFailureText() },
+            onFinally = { working = false },
+        ) {
+            // 解码/裁切/压 WebP 都在 IO 上：128px 的成图很小，但原图可能是 20MB 的照片。
+            val dataUrl = withContext(Dispatchers.IO) { readAvatarDataUrl(context, uri) }
+            runtime.updateAvatar(dataUrl)
         }
     }
 
@@ -257,10 +244,8 @@ fun AccountManageScreen(
 private val AVATAR_SIZE = 72.dp
 
 /**
- * 27 的头像（稿子 `.avatar-lg` + `.badge`）：72dp 品牌圆、右下角 26dp 相机圆标。
- *
- * 有服务端头像时画真实圆形图片（data URL → bytes → BitmapFactory；解不出来回退首字母），
- * 没有时保持品牌底 + 首字母。点击/角标 = 换头像，长按 = 移除（由调用方决定弹不弹）。
+ * 27 的头像（稿子 `.avatar-lg` + `.badge`）：72dp 品牌圆 + 26dp 相机圆标。有服务端头像就画
+ * 真实圆图（解不出来回退首字母），点击/角标换头像、长按移除（由调用方决定弹不弹）。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -535,21 +520,13 @@ fun AccountUsernameScreen(
                 onClick = {
                     working = true
                     error = null
-                    scope.launch {
-                        try {
-                            runtime.changeUsername(trimmed)
-                            onEvent(UiEvent.SubmitUsername)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Throwable) {
-                            if (e is ApiException && e.isSessionExpired()) {
-                                onEvent(UiEvent.AuthExpired)
-                            } else {
-                                error = e.failureText()
-                            }
-                        } finally {
-                            working = false
-                        }
+                    scope.launchApiAction(
+                        onEvent = onEvent,
+                        onFailure = { error = it.failureText() },
+                        onFinally = { working = false },
+                    ) {
+                        runtime.changeUsername(trimmed)
+                        onEvent(UiEvent.SubmitUsername)
                     }
                 },
                 enabled = invalid == null && changed && !working && ui.busy == Busy.None,
@@ -638,21 +615,13 @@ fun AccountPasswordScreen(
                 onClick = {
                     working = true
                     error = null
-                    scope.launch {
-                        try {
-                            runtime.changePassword(current, next)
-                            onEvent(UiEvent.SubmitPassword)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Throwable) {
-                            if (e is ApiException && e.isSessionExpired()) {
-                                onEvent(UiEvent.AuthExpired)
-                            } else {
-                                error = e.failureText()
-                            }
-                        } finally {
-                            working = false
-                        }
+                    scope.launchApiAction(
+                        onEvent = onEvent,
+                        onFailure = { error = it.failureText() },
+                        onFinally = { working = false },
+                    ) {
+                        runtime.changePassword(current, next)
+                        onEvent(UiEvent.SubmitPassword)
                     }
                 },
                 enabled = ready && !working && ui.busy == Busy.None,

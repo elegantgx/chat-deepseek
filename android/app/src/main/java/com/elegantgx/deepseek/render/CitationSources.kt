@@ -7,13 +7,8 @@ import com.elegantgx.deepseek.data.model.SearchItem
 import java.net.URI
 
 /**
- * 正文引用能指向的一条来源。[index] 从 1 开始，就是 `[citation:N]` 里的 N。
- *
- * 来源编号按**搜索结果在回复里出现的顺序**排（不是正文引用的先后），与 Web 端
- * `src/services/chat/view.ts` 的 `SourceRegistry` 一致；两边打开同一条会话时角标数字必须相同。
- *
- * 编号之外还带上 42 来源卡要用的元数据（站点、日期、摘要、图标）：搜索结果块里本来就有这些
- * 字段，渲染时再拼一遍只会漏。`siteIcon` 由 UI 的 `SiteIcon` 异步加载，失败回退站点首字。
+ * 正文引用能指向的一条来源。[index] 从 1 开始，就是 `[citation:N]` 里的 N；编号按搜索结果出现
+ * 顺序排（与 Web 的 `SourceRegistry` 一致）。其余字段是 42 来源卡要用的元数据。
  */
 data class CitationSource(
     val index: Int,
@@ -38,11 +33,8 @@ internal data class SourceMetadata(
 )
 
 /**
- * 一次回复的渲染输入：[sources] 是全局来源表（42 来源卡与来源条计数用，含 deep_search 读过的
- * 网页），[searchResults] 是其中来自搜索结果的那些（保留与 Web 对齐/测试用），
- * [textGroups] 是按 Web `joinTextBlocks` 的规则**合并相邻文本块**后的正文组。
- *
- * 中间不暴露 commonmark 的 Java 类型：解析发生在渲染时，这边只负责「正文写什么」。
+ * 一次回复的渲染输入：[sources] 是全局来源表，[searchResults] 只含搜索结果，
+ * [textGroups] 是按 Web `joinTextBlocks` 规则合并相邻文本块后的正文组。
  */
 data class RenderedReply(
     val sources: List<CitationSource>,
@@ -52,23 +44,15 @@ data class RenderedReply(
 )
 
 /**
- * 42 来源卡要显示哪几条：[index] 是正文角标的来源编号，非 null 时只留这一条；
- * null 表示「N 个网页」入口，显示完整总览。编号不存在时返回空表（界面给「没有来源」），
- * 而不是退回总览——用户点的是第 3 条，塞给他另一份列表比空着更奇怪。
+ * 42 来源卡要显示哪几条：[index] 非 null 时只留那一条，null 表示「N 个网页」总览；
+ * 编号不存在时返回空表（而不是退回总览）。
  */
 fun RenderedReply.sourcesFor(index: Int?): List<CitationSource> =
     if (index == null) sources else sources.filter { it.index == index }
 
 /**
- * 一组被合并渲染的正文文本块。
- *
- * 服务端在挂过引用的文本块之后会另起一个文本块，句号常常落在后一块里。Web 的
- * `joinTextBlocks` 会把它们拼回同一份 markdown；Android 以前逐块渲染，句号就变成了
- * 独立段落（真机：每段引用后面的「。」单独占一行）。这里按同一规则先分组，界面层
- * 每组只渲染第一块，其余块跳过。
- *
- * [indexes] 保存组内文本块在 `reply.blocks` 里的下标（通常连续；夹在中间、不参与正文的
- * 搜索结果块不会把组切断，所以不假设一定是连续区间）。[firstIndex] 是界面渲染这一组的锚点。
+ * 一组被合并渲染的正文文本块：Web 的 `joinTextBlocks` 会把被服务端另起的句号块拼回同一份
+ * markdown（否则每段引用后面会多一个句号段落）。[indexes] 是组内块下标，[firstIndex] 是渲染锚点。
  */
 data class RenderedTextGroup(
     val indexes: List<Int>,
@@ -78,11 +62,8 @@ data class RenderedTextGroup(
 }
 
 /**
- * 把回复整理成可渲染的 markdown。
- *
- * 存储里的正文**没有** `[citation:N]` 标记——标记是 Web 端在渲染时按块尾插入的
- * （`joinTextBlocks`）。这里照同一套规则补上：相邻文本块先合并成 [RenderedTextGroup]，
- * 引用随文本块走、插在块尾空白之前，编号由 [SourceRegistry] 统一分配；同一个 URL 只占一个号。
+ * 把回复整理成可渲染的 markdown：正文没有 `[citation:N]`（Web 在渲染时按块尾插入），
+ * 这里照同一套规则补上——相邻文本块先合并，引用随文本块走，编号由 [SourceRegistry] 统一分配。
  */
 object ReplyMarkdown {
 
@@ -127,9 +108,7 @@ object ReplyMarkdown {
         }
 
         val textGroups = ArrayList<RenderedTextGroup>()
-        // 和 Web 的 pendingText 一样，先把相邻文本块攒起来；遇到思考/工具调用就收一段。
-        // 模板块在这里单独成段（Android 会把它画出来；不切断的话，组内后一段文字会跑到
-        // 模板块前面，顺序就错了）。
+        // 照 Web 的 pendingText 攒相邻文本块，遇到思考/工具调用或模板块就收一段。
         val pending = ArrayList<Pair<Int, Block.Text>>()
         fun flushTextGroup() {
             if (pending.isEmpty()) return
@@ -159,10 +138,7 @@ object ReplyMarkdown {
         return RenderedReply(registry.list(), searchResults, textGroups)
     }
 
-    /**
-     * 在块尾空白之前插入 `[citation:N]`；引用重复时只算一次（LinkedHashSet 保留首次出现的顺序）。
-     * 模板块在 [prepare] 里已被排除：它们是服务端给的提示文案，不参与正文渲染。
-     */
+    /** 在块尾空白之前插入 `[citation:N]`，重复引用只算一次（保留首次出现顺序）。 */
     private fun withCitations(block: Block.Text, registry: SourceRegistry): String {
         val indexes = LinkedHashSet<Int>()
         for (citation in block.citations) {
@@ -178,11 +154,8 @@ object ReplyMarkdown {
 }
 
 /**
- * 来源去重与编号，照搬 Web 的 `SourceRegistry`：
- *
- * - 非 http/https 的地址不进来（渲染层只放行网页链接）；
- * - 同一个 URL 只占一个号，后到的标题/站点/日期/摘要可以补全先到的占位，已有一律不覆盖；
- * - 编号就是加入顺序。
+ * 来源去重与编号（照搬 Web 的 `SourceRegistry`）：只收 http/https；同 URL 只占一个号，
+ * 后到的标题/站点等信息只补空位、不覆盖已有值；编号即加入顺序。
  */
 internal class SourceRegistry {
 

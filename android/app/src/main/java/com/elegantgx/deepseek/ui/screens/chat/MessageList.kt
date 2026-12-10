@@ -90,9 +90,6 @@ private val FOLLOW_RESTORE_THRESHOLD_DP = 48.dp
 /** 列表末尾锚点的高度；贴底位置与「距底多远」都用它。 */
 private val BOTTOM_ANCHOR_HEIGHT = 1.dp
 
-/** 思考区展开时只显示 5 行，窗口内部滚动；这是官方稿的默认高度。 */
-private const val THINKING_WINDOW_LINES = 5
-
 /** 新一轮开始后忽略发送按钮那一下的触摸信号；超过这个时间才算用户中途触摸。 */
 private const val TOUCH_GRACE_MS = 600L
 
@@ -100,19 +97,9 @@ private const val TOUCH_GRACE_MS = 600L
 private val REVEAL_OVERSHOOT_DP = 24.dp
 
 /**
- * 37 的消息流，视觉按 `docs/android-visual.md`：气泡 22/16/6/22、正文 16/26、
- * 思考条 34、来源条 30、操作行 28，全部从 `ui/theme` 的 token 取。
- *
- * 这一层只做「能读、能点」：思考折叠、复制/朗读/重新生成/续写、分支翻页、附件行；
- * 数据动作仍通过回调交给 [ChatScreen]，视觉改动不碰状态机。
- *
- * 数据动作都通过回调交给 [ChatScreen]（它持有 `ChatStore`），所以这里没有一条假数据，
- * 也没有按下去不发生的按钮。
- *
- * 滚动策略（对齐官方 App）：发送后以固定速度把**用户气泡**慢慢滚出视口，气泡完全移出就停；
- * 之后回答继续在下面生长也不再自动跟随，用户自己滚，或用右下角的下箭头一次跳到底部。
- * 「发送后滚多快 / 滚多久」在 [SendReveal] 里，是纯计算、有 JVM 单测；[FollowPolicy] 只负责
- * 「用户是否接管」和「换消息时要不要贴底」，不再驱动流式内容跟随。
+ * 37 的消息流，视觉按 `docs/android-visual.md`，尺寸/颜色全部取 token。这一层只做「能读、能点」，
+ * 数据动作全部回调给 [ChatScreen]。滚动策略对齐官方 App：发送后由 [SendReveal] 匀速滚一次把用户
+ * 气泡送出视口，之后不再自动跟随；[FollowPolicy] 只管换消息/切分支时的贴底与用户接管。
  */
 @Composable
 internal fun ChatMessageList(
@@ -172,11 +159,8 @@ internal fun ChatMessageList(
     val lastUserId = rows.lastOrNull { it is Message.User }?.id
 
     /**
-     * 立即贴底：只用于「换了一条消息 / 用户松手回到附近 / 点下箭头」这类离散动作。
-     * `requestScrollToItem` 在下一帧测量前落位、不带滚动动画，也不产生 `isScrollInProgress`。
-     *
-     * **流式内容增长不再走这里**：发送后由 [revealAfterSend] 匀速滚一次，之后保持不动。
-     * 手势/惯性期间绝不请求：这个 API 会取消正在进行的滚动，请求了就等于和用户抢位置。
+     * 立即贴底：只用于「换消息 / 松手回到附近 / 点下箭头」这类离散动作，不带滚动动画。
+     * 手势/惯性期间绝不请求：它会取消正在进行的滚动，等于和用户抢位置。
      */
     fun pinToBottom() {
         if (listState.isScrollInProgress) return
@@ -373,10 +357,7 @@ internal fun ChatMessageList(
 }
 
 /**
- * 用户消息：气泡和附件行都用默认样式。
- *
- * 气泡形状与颜色、附件缩略图/卡片都是 3a-2 的视觉，这里只保证「提问和附件都看得见」；
- * 附件缩略图还要下载与解码，属于功能之外的开销，视觉阶段再决定画不画。
+ * 用户消息：气泡与附件行都用默认样式；附件缩略图的解码属功能之外的开销，视觉阶段再定。
  */
 @Composable
 private fun UserMessageRow(
@@ -554,10 +535,8 @@ private fun ReplyNotice(text: String, error: Boolean) {
 }
 
 /**
- * 37 的来源条：`N 个网页`，点开 42 来源卡。
- *
- * 只在定稿后出现：流式中来源还在增加，数出来的「N 个网页」每一拍都会变；角标本身
- * 流式中也不插（尾巴是纯文本），所以这一行等到定稿再给，和角标同一时刻出现。
+ * 37 的来源条：`N 个网页`，点开 42 来源卡。只在定稿后出现——流式中来源还在变，
+ * 计数与正文角标要同一时刻给。
  */
 @Composable
 private fun SourceBar(message: Message.Assistant, onOpenSources: (String) -> Unit) {
@@ -586,10 +565,8 @@ private fun SourceBar(message: Message.Assistant, onOpenSources: (String) -> Uni
 }
 
 /**
- * 思考区：标题 + 展开/收起；展开时正文用更小、更浅的字，限高 5 行，窗口内部滚动。
- *
- * 思考进行中默认展开并自动跟到最新一行；回答一到，默认收起（用户手动展开过的保留）。
- * 5 行窗口只限制思考正文，不会把整条回答顶得很长。
+ * 思考区：标题 + 展开/收起；展开时小字浅色、限高 5 行并内部滚动。
+ * 思考进行中默认展开并跟到最新一行；回答到达后默认收起（用户手动展开过的保留）。
  */
 @Composable
 private fun ThinkingArea(
@@ -815,12 +792,8 @@ private fun BranchSwitcher(
 }
 
 /**
- * 一条助手回复的正文（Markdown / 流式尾巴）。
- *
- * 流式中同时读两条状态：
- * - [latest] 是刚到的文本，**每个增量都更新**，用来把新文字按纯文本接在上一拍后面；
- * - [display] 是上一拍（约 120ms，按长度放宽）的消息快照，用来**格式化前缀**。
- * 所以文字是连续的，只有「并入前缀、按 Markdown 排版」这件事是定帧的。
+ * 一条助手回复的正文：流式中 [latest] 每增量都更新，用来把新文字续在上一拍后面；
+ * [display] 是约 120ms 一拍的快照，用来格式化前缀——文字连续，只有排版是定帧的。
  */
 @Composable
 private fun AssistantBody(
@@ -954,10 +927,8 @@ private fun rememberStreamingDisplay(message: Message.Assistant): State<Message.
 }
 
 /**
- * 距列表末尾还有多少像素；输入取自 [LazyListState.layoutInfo]，语义见 [distanceToBottomPx]。
- *
- * `LazyListState` 没有现成的「距底距离」API，这里只做取值；判据与阈值都在纯函数里，
- * 便于单测覆盖「最后一条可见」「锚点可见」「最后一条比视口还高」「后面还隔着整条消息」。
+ * 距列表末尾的像素数：`LazyListState` 没有现成 API，这里只取值；
+ * 判据与阈值都在纯函数 [distanceToBottomPx] 里，便于单测。
  */
 private fun LazyListState.bottomDistancePx(anchorGapPx: Int): Int {
     val layout = layoutInfo
@@ -974,15 +945,8 @@ private fun LazyListState.bottomDistancePx(anchorGapPx: Int): Int {
 }
 
 /**
- * 发送后的匀速揭示：**固定速度**一直滚，直到用户气泡完全移出视口上沿。
- *
- * - 气泡不在视口内：先 `requestScrollToItem` **瞬移到最底部**，再看它在不在；
- *   仍在屏幕外（继续生成/重新生成）就不滚，到底部为止；
- * - 气泡可见：按一屏 / [SendReveal.screenSeconds] 的固定速度滚，气泡移出上沿就停；
- * - 用户触摸（按下那一刻）立即停，本轮不再恢复；下一轮发送/继续时重置；
- * - 生成结束后如果列表已到底、没有内容可滚，停；生成中滚不动就等下一帧的新内容。
- *
- * 程序化滚动用 `dispatchRawDelta`；它不置 `isScrollInProgress`，不会污染用户判据。
+ * 发送后的匀速揭示：用户气泡在视口内就按 [SendReveal] 固定速度滚到它移出上沿，触摸即停；
+ * 不在视口内先瞬移贴底再看一眼。程序化滚动用 `dispatchRawDelta`，不置 `isScrollInProgress`。
  */
 private suspend fun LazyListState.revealAfterSend(
     userMessageIndex: Int,

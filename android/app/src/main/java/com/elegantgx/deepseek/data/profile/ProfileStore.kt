@@ -7,11 +7,9 @@ import java.io.FileOutputStream
 /**
  * `accounts.json` 的读写。
  *
- * 刻意不做内存缓存：文件只有几 KB，每次都读盘，换来的是一条简单保证——**谁读到的都是最新的**。
- * 账号/档案的改动频率是「用户手动操作级」，不值得为它引一层缓存与失效逻辑。
- *
+ * 刻意不做内存缓存：文件只有几 KB，每次读盘换来「谁读到的都是最新的」。
  * 写盘必须原子（临时文件 + fsync + rename）：这个文件在 App 被杀、断电时都可能正在写，
- * 半截的 JSON 会让用户丢掉所有账号。
+ * 半截 JSON 会让用户丢掉所有账号。
  */
 class ProfileStore(
     private val file: File,

@@ -10,15 +10,8 @@ import androidx.compose.ui.res.stringResource
 private val PLACEHOLDER = Regex("""\{(\w+)\}""")
 
 /**
- * 把模板里的 `{name}` 换成参数值，语义照 Web 的 `createTranslate`：
- *
- * - 只有 String / Number 才替换，**缺参数或类型不认识时保留占位符原文**；
- * - 同一个占位符出现几次就换几次；
- * - 只认 `{name}`，不碰 `%s`、引号、换行——所以 `%` 与 `\` 不会被二次格式化，
- *   文案里出现这些字符不需要额外转义。
- *
- * 是纯函数（不碰 Android），单测见 `FormatTemplateTest`。生成的字符串资源都标了
- * `formatted="false"`，替换全走这里，不走 `Resources.getString(id, args)`。
+ * 把模板里的 `{name}` 换成参数值（语义照 Web `createTranslate`）：只有 String / Number 才替换，
+ * 缺参数或类型不认识时保留原文；只认 `{name}`，所以 `%` 与 `\` 不需要转义。纯函数，见单测。
  */
 fun formatTemplate(template: String, vararg args: Pair<String, Any?>): String {
     if (args.isEmpty()) {

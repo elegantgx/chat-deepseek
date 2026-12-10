@@ -4,22 +4,10 @@ import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.text.UiText
 
 /**
- * 开源许可清单，纯 Kotlin：不依赖 Android 框架，也不依赖 Compose。
- *
- * 之所以把数据单独拆出来：许可信息是分发义务（要能查、能测），不是界面；单测跑在
- * JVM 上，不该为了核对条目去启动 Compose。界面只把这份数据摆出来。
- *
- * **按许可证分组**，组标题就是许可证名（"MIT License"、"Apache License 2.0"…）：
- * 用户找的是「这个 App 用了哪些开源东西、各自什么许可」，不是按「宽松/copyleft」
- * 这种法务分类去猜。每条只留名称、版本和**许可全文的 assets 路径**；
- * 点开是那个组件的许可原文，离线可读。这里不写「为什么选这个版本」「哪个文件引用了它」
- * ——那是开发者文档的事，放在 App 里对用户没有意义。
- *
- * 文案（组件名、许可证名）全是 [UiText]：数据层只说是哪句话，界面层按当前语言取
- * （见 `LicenseScreen`）。英文的组件名/许可证名用 [UiText.Raw]——它们是专有名词。
- *
- * 版本号的唯一依据是 `android/gradle/libs.versions.toml`。改依赖时必须一起改，
- * 页面写着过期版本会由 [LicenseContentTest] 直接拦下。
+ * 开源许可清单，纯 Kotlin：许可信息是分发义务（要能查、能测），不该为了核对条目启动 Compose。
+ * 按许可证分组，组标题即许可证名；每条只留名称、版本与许可全文的 assets 路径（离线可读）。
+ * 文案全是 [UiText]（英文专有名词用 Raw）；版本号与 `android/gradle/libs.versions.toml` 对齐，
+ * 由 [LicenseContentTest] 拦截漂移。
  */
 data class LicenseEntry(
     val name: UiText,

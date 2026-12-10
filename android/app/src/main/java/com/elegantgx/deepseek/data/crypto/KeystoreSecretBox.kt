@@ -9,16 +9,13 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Android Keystore 里的 AES-256-GCM。密钥不可导出，只在本机、只在本 App 的进程里可用。
+ * Android Keystore 里的 AES-256-GCM。密钥不可导出，只在本机、本 App 的进程里可用。
  *
- * 为什么不用 `androidx.security:security-crypto`：那个库 2025 年整体废弃了
- * （`EncryptedSharedPreferences`/`EncryptedFile`/`MasterKey` 全标 deprecated，1.1.0 停止支持，
- * 官方没有 drop-in 替代）。为什么不用 Tink：这个场景只有一个 key、一种算法、一份 65 字节的
- * 凭据，用不上它的 keyset 管理与算法协商，却要多背 1 MB 与一份 keyset 的生命周期。
+ * 不用 `androidx.security:security-crypto`（2025 年整体废弃、无 drop-in 替代）与 Tink
+ * （只有一个 key、一种算法、一份 65 字节凭据，用不上 keyset 管理与算法协商）。
  *
- * IV 复用是 GCM 最致命的错误（同一 IV 下两段密文能反推出明文异或），这里靠机制堵死：
- * [KeyGenParameterSpec.Builder.setRandomizedEncryptionRequired] 为 true 时，Keystore
- * **拒绝**调用方在加密时指定 IV，必须由它生成随机 IV——所以 [seal] 故意不传 GCMParameterSpec。
+ * IV 复用是 GCM 最致命的错误，这里靠机制堵死：`setRandomizedEncryptionRequired(true)` 让
+ * Keystore **拒绝**调用方指定 IV，必须由它生成随机 IV——所以 [seal] 故意不传 GCMParameterSpec。
  */
 class KeystoreSecretBox(
     private val alias: String = DEFAULT_ALIAS,

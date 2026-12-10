@@ -4,7 +4,6 @@
      语言：en；zh / en 两侧的 key 必须一致。 -->
 <resources>
     <string name="android_account_create_failed" formatted="false">"Could not create the account. Try another username."</string>
-    <string name="android_account_created_starting" formatted="false">"The account is ready. Starting the service…"</string>
     <string name="android_account_local_note" formatted="false">"Avatar and username are stored only on the connected server."</string>
     <string name="android_account_manage" formatted="false">"Account management"</string>
     <string name="android_add_account" formatted="false">"Add account"</string>
@@ -23,12 +22,9 @@
     <string name="android_api_address_hint" formatted="false">"Takes effect after restarting the local service."</string>
     <string name="android_api_address_invalid" formatted="false">"API address must start with http:// or https://"</string>
     <string name="android_api_key_invalid" formatted="false">"This Key is invalid."</string>
-    <string name="android_api_key_none_body" formatted="false">"The Key is stored encrypted on the server only; neither the app nor the web UI can read it back."</string>
-    <string name="android_api_key_saved_body" formatted="false">"A Key is already saved on the server. Enter a new one to replace it; the old one stops working once the new one is saved."</string>
     <string name="android_appearance" formatted="false">"Appearance"</string>
     <string name="android_archive_invalid" formatted="false">"This file is not an importable history archive."</string>
     <string name="android_attachment" formatted="false">"Attachment"</string>
-    <string name="android_attachment_prefix" formatted="false">"Attachment: {name}"</string>
     <string name="android_attachment_read_failed" formatted="false">"Unable to read the attachment"</string>
     <string name="android_auto_read" formatted="false">"Auto read-aloud"</string>
     <string name="android_avatar_change" formatted="false">"Change avatar"</string>
@@ -38,7 +34,6 @@
     <string name="android_avatar_too_large" formatted="false">"Image is larger than 20 MB."</string>
     <string name="android_back" formatted="false">"Back"</string>
     <string name="android_backup" formatted="false">"Backup"</string>
-    <string name="android_backup_dir" formatted="false">"Backup directory: {dir}"</string>
     <string name="android_backup_dir_hint" formatted="false">"Leave empty to back up under the data directory."</string>
     <string name="android_backup_dir_invalid" formatted="false">"Backup directory must be an absolute path, or empty"</string>
     <string name="android_backup_missing" formatted="false">"This backup does not exist. Go back to the list and try again."</string>
@@ -48,22 +43,16 @@
     <string name="android_cd_add_attachment" formatted="false">"Add attachment"</string>
     <string name="android_cd_close_attachment_sources" formatted="false">"Close attachment sources"</string>
     <string name="android_choose_server" formatted="false">"Choose server"</string>
-    <string name="android_collapse" formatted="false">"Collapse"</string>
-    <string name="android_configured" formatted="false">"Configured"</string>
     <string name="android_confirm" formatted="false">"Confirm"</string>
     <string name="android_confirm_password" formatted="false">"Confirm password"</string>
     <string name="android_connect" formatted="false">"Connect"</string>
-    <string name="android_connect_failed" formatted="false">"Connection failed"</string>
     <string name="android_connect_local" formatted="false">"Connect to this device"</string>
     <string name="android_connect_remote" formatted="false">"Connect remotely"</string>
-    <string name="android_connect_success" formatted="false">"Connected"</string>
     <string name="android_connecting" formatted="false">"Connecting…"</string>
-    <string name="android_copy_all" formatted="false">"Copy all"</string>
     <string name="android_create" formatted="false">"Create"</string>
     <string name="android_create_local_account" formatted="false">"Create local account"</string>
     <string name="android_created_suffix" formatted="false">" · created {time}"</string>
     <string name="android_current_account" formatted="false">"Current account"</string>
-    <string name="android_current_server" formatted="false">"Current: {server}"</string>
     <string name="android_data_dir_detail" formatted="false">"Stores accounts, chats and attachments; cannot be changed inside the app."</string>
     <string name="android_data_manage" formatted="false">"Data management"</string>
     <string name="android_delete_all_note" formatted="false">"This cannot be undone. Attachments and drafts on the server are deleted too."</string>
@@ -75,22 +64,17 @@
     <string name="android_disabled_suffix" formatted="false">" · Disabled"</string>
     <string name="android_disconnect" formatted="false">"Disconnect"</string>
     <string name="android_download_unsupported" formatted="false">"In-app browsing does not support downloads. Open in an external browser instead."</string>
-    <string name="android_empty_chat_body" formatted="false">"Send your first message to start a new chat."</string>
     <string name="android_empty_chat_title" formatted="false">"Hi! What would you like to talk about?"</string>
-    <string name="android_expand" formatted="false">"Expand"</string>
     <string name="android_exported" formatted="false">"Exported {name}"</string>
     <string name="android_fact_account" formatted="false">"Account"</string>
     <string name="android_fact_address" formatted="false">"Address"</string>
     <string name="android_fact_backup_dir" formatted="false">"Backup directory"</string>
     <string name="android_fact_data_dir" formatted="false">"Data directory"</string>
-    <string name="android_fact_format" formatted="false">"{label}: {value}"</string>
     <string name="android_fact_listen" formatted="false">"Listen address"</string>
     <string name="android_fact_location" formatted="false">"Location"</string>
     <string name="android_fact_size" formatted="false">"Size"</string>
     <string name="android_fact_time" formatted="false">"Time"</string>
-    <string name="android_first_account_hint" formatted="false">"This is the first account on this server"</string>
     <string name="android_follow_system" formatted="false">"Follow system"</string>
-    <string name="android_font_follow_note" formatted="false">"While following the system, these steps are not used; turn it off to scale the app font by step."</string>
     <string name="android_font_large" formatted="false">"Large"</string>
     <string name="android_font_larger" formatted="false">"Larger"</string>
     <string name="android_font_preview_body1" formatted="false">"Drag the slider to change the font size."</string>
@@ -104,7 +88,6 @@
     <string name="android_group_account" formatted="false">"Account"</string>
     <string name="android_group_app" formatted="false">"App"</string>
     <string name="android_healthz_ok_body" formatted="false">"Connected. You can sign in to this server."</string>
-    <string name="android_healthz_subtitle" formatted="false">"Enter the server address and make sure it is reachable before signing in"</string>
     <string name="android_host_settings" formatted="false">"Host settings"</string>
     <string name="android_import" formatted="false">"Import"</string>
     <string name="android_import_body" formatted="false">"The file will replace all current chats and attachments; the previous content cannot be recovered."</string>
@@ -118,8 +101,6 @@
     <string name="android_input_placeholder" formatted="false">"Message, or hold to talk"</string>
     <string name="android_invalid_url" formatted="false">"Invalid web address; cannot open in the app"</string>
     <string name="android_language_zh" formatted="false">"Chinese"</string>
-    <string name="android_launch_first_use" formatted="false">"Run your own server on this phone, or connect to one you already have."</string>
-    <string name="android_launch_pick" formatted="false">"Choose the server to connect to."</string>
     <string name="android_license_gpl_linking_exception" formatted="false">"GPL-2.0 with linking exception"</string>
     <string name="android_license_gpl_note" formatted="false">"JLaTeXMath is released under GPL-2.0 with a linking exception: it may be linked with independent modules and distributed under a license of your choice. This app does not modify the library."</string>
     <string name="android_license_name_commonmark_autolink" formatted="false">"commonmark-java autolink extension"</string>
@@ -136,18 +117,14 @@
     <string name="android_loading_licenses" formatted="false">"Loading license…"</string>
     <string name="android_loading_sessions" formatted="false">"Loading chats…"</string>
     <string name="android_local" formatted="false">"This device"</string>
-    <string name="android_local_account_only" formatted="false">"Accounts exist only on this device; passwords are never uploaded anywhere."</string>
     <string name="android_local_accounts" formatted="false">"Local accounts"</string>
     <string name="android_local_accounts_note" formatted="false">"Accounts are stored only on this device and are not synced to remote servers."</string>
     <string name="android_local_backups" formatted="false">"Local backups"</string>
     <string name="android_local_detail" formatted="false">"The local service listens on 127.0.0.1 only and is not reachable from other devices."</string>
     <string name="android_local_init_body" formatted="false">"Setup creates the local account, which you then use to sign in to the local service."</string>
-    <string name="android_local_init_needed" formatted="false">"A data directory and database are needed first"</string>
     <string name="android_local_init_progress" formatted="false">"When setup finishes you can start chatting."</string>
     <string name="android_local_not_initialized" formatted="false">"Not initialized"</string>
-    <string name="android_local_process_not_started" formatted="false">"The local service process did not start."</string>
     <string name="android_local_service_no_response" formatted="false">"The local service did not respond. Check that it is still running."</string>
-    <string name="android_local_service_running" formatted="false">"The local service is running."</string>
     <string name="android_local_service_running_title" formatted="false">"Running"</string>
     <string name="android_local_service_stopped" formatted="false">"Stopped"</string>
     <string name="android_local_service_stopped_body" formatted="false">"Start it and sign in to the local service to chat."</string>
@@ -180,13 +157,9 @@
     <string name="android_no_message_actions" formatted="false">"No actions available for this message."</string>
     <string name="android_no_sessions" formatted="false">"No chats yet."</string>
     <string name="android_no_sources" formatted="false">"This reply has no sources to show."</string>
-    <string name="android_not_configured" formatted="false">"Not configured"</string>
     <string name="android_not_connected" formatted="false">"Not connected"</string>
     <string name="android_not_saved" formatted="false">"Not saved"</string>
     <string name="android_not_signed_in" formatted="false">"Not signed in"</string>
-    <string name="android_not_started" formatted="false">"Not running"</string>
-    <string name="android_off" formatted="false">"Off"</string>
-    <string name="android_on" formatted="false">"On"</string>
     <string name="android_open_in_browser" formatted="false">"Open in browser"</string>
     <string name="android_open_source_licenses" formatted="false">"Open-source licenses"</string>
     <string name="android_operation_failed" formatted="false">"Operation failed. Please try again later."</string>
@@ -199,7 +172,6 @@
     <string name="android_page_load_failed" formatted="false">"Unable to load the page"</string>
     <string name="android_password_empty" formatted="false">"Password is required"</string>
     <string name="android_password_min" formatted="false">"At least 8 characters."</string>
-    <string name="android_password_min_hint" formatted="false">"At least 8 characters"</string>
     <string name="android_password_mismatch" formatted="false">"The passwords do not match"</string>
     <string name="android_password_note" formatted="false">"The new password must be at least 8 characters. Your current session stays signed in."</string>
     <string name="android_password_too_long" formatted="false">"The new password is too long"</string>
@@ -214,16 +186,13 @@
     <string name="android_release_to_send" formatted="false">"Release to send"</string>
     <string name="android_remote" formatted="false">"Remote"</string>
     <string name="android_remote_detail" formatted="false">"You deploy and maintain the remote server yourself."</string>
-    <string name="android_remote_failed_body" formatted="false">"Cannot reach this server. Check the network and address, or try another server."</string>
     <string name="android_remote_offline" formatted="false">"Connection lost"</string>
-    <string name="android_remote_offline_body" formatted="false">"The connection is closed but credentials are kept; reconnecting does not need the password."</string>
     <string name="android_remote_server" formatted="false">"Remote server"</string>
     <string name="android_remote_still_unreachable" formatted="false">"Still cannot reach this server. Check your network and try again."</string>
     <string name="android_remote_unreachable" formatted="false">"Cannot reach this server. Check your network and try again."</string>
     <string name="android_remove" formatted="false">"Remove"</string>
     <string name="android_rename_chat" formatted="false">"Rename chat"</string>
     <string name="android_reply_failed" formatted="false">"Reply failed"</string>
-    <string name="android_replying" formatted="false">"Replying…"</string>
     <string name="android_restart" formatted="false">"Restart"</string>
     <string name="android_restore_and_restart" formatted="false">"Restore and restart"</string>
     <string name="android_restore_body" formatted="false">"This backup from {time} replaces the current data. This cannot be undone."</string>
@@ -244,19 +213,15 @@
     <string name="android_serve_failed_storage" formatted="false">"The service did not start. Check storage space and try again."</string>
     <string name="android_server" formatted="false">"Server"</string>
     <string name="android_server_address" formatted="false">"Server address"</string>
-    <string name="android_server_detail_local" formatted="false">"This device {listen}"</string>
     <string name="android_service_not_running" formatted="false">"Service not running"</string>
     <string name="android_session_expired" formatted="false">"Your session has expired. Please sign in again."</string>
     <string name="android_session_list_failed" formatted="false">"Unable to load the chat list."</string>
     <string name="android_session_list_unavailable" formatted="false">"Signed in, but the chat list could not be loaded"</string>
     <string name="android_session_load_failed" formatted="false">"Unable to load this chat."</string>
     <string name="android_session_save_failed" formatted="false">"This chat could not be saved; changes may not be persisted."</string>
-    <string name="android_sessions" formatted="false">"Chats"</string>
     <string name="android_settings" formatted="false">"Settings"</string>
     <string name="android_setup_complete" formatted="false">"Initialization complete"</string>
     <string name="android_sign_in_and_chat" formatted="false">"Sign in and start chatting"</string>
-    <string name="android_slide_back_to_continue" formatted="false">"Slide back to continue"</string>
-    <string name="android_slide_up_to_cancel" formatted="false">"Slide up to cancel"</string>
     <string name="android_source_camera" formatted="false">"Camera"</string>
     <string name="android_source_files" formatted="false">"Files"</string>
     <string name="android_source_gallery" formatted="false">"Gallery"</string>
@@ -266,16 +231,12 @@
     <string name="android_stop_service_first" formatted="false">"Stop the service first"</string>
     <string name="android_switch_or_add_server" formatted="false">"Switch or add server"</string>
     <string name="android_switch_user" formatted="false">"Switch user"</string>
-    <string name="android_tap_to_continue" formatted="false">"Tap to continue"</string>
     <string name="android_test_connection" formatted="false">"Test connection"</string>
     <string name="android_thinking_done" formatted="false">"Thought complete"</string>
     <string name="android_thinking_running" formatted="false">"Thinking…"</string>
     <string name="android_thinking_seconds" formatted="false">"Thought for {count} seconds"</string>
     <string name="android_thinking_stopped" formatted="false">"Thinking stopped"</string>
-    <string name="android_this_backup" formatted="false">"this backup"</string>
     <string name="android_title" formatted="false">"Title"</string>
-    <string name="android_todo_unimplemented" formatted="false">"This screen is not wired up yet ({route})."</string>
-    <string name="android_toggle_format" formatted="false">"{label}: {state}"</string>
     <string name="android_toggle_save_failed" formatted="false">"Unable to save the switch. Check your network and try again."</string>
     <string name="android_tool_find" formatted="false">"Find in page: {pattern}"</string>
     <string name="android_tool_open" formatted="false">"Open: {label}"</string>
@@ -294,7 +255,6 @@
     <string name="android_username_hint" formatted="false">"1-64 letters, digits or . _ -"</string>
     <string name="android_username_too_long" formatted="false">"Username must be at most 64 characters"</string>
     <string name="android_version" formatted="false">"Version"</string>
-    <string name="android_version_value" formatted="false">"Version {version}"</string>
     <string name="android_voice_empty" formatted="false">"No audio captured. Please try again."</string>
     <string name="android_voice_failed" formatted="false">"Speech recognition failed. Please try again later."</string>
     <string name="android_voice_unclear" formatted="false">"Didn\'t catch that. Please try again."</string>

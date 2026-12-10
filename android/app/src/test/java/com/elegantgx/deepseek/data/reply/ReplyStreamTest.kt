@@ -21,12 +21,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 流式归并与收尾的契约，逐条对照 `src/services/chat/reply.ts`。
- *
- * 这里断言的是**存下来的 JSON**，不是内存里的对象：两边写的是同一份会话，块顺序、思考块的
- * 起止时间、拒绝轮次丢掉哪些块，都要能被 Web 读到同样的结果。
- */
 class ReplyStreamTest {
 
     private val json = Json
@@ -174,13 +168,6 @@ class ReplyStreamTest {
             ),
             "模板提示不能当前缀",
         )
-    }
-
-    @Test
-    fun `思考用时至少一秒`() {
-        assertEquals(1L, getThinkingSeconds(0, 400))
-        assertEquals(2L, getThinkingSeconds(0, 1_700))
-        assertEquals(1L, getThinkingSeconds(1_700, 1_600))
     }
 
     private fun searchResult(toolUseId: String): Block = Block.from(

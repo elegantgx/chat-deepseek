@@ -8,7 +8,6 @@ import org.commonmark.parser.beta.InlineParserState
 import org.commonmark.parser.beta.ParsedInline
 import org.commonmark.parser.beta.Scanner
 import org.commonmark.parser.block.AbstractBlockParser
-import org.commonmark.parser.block.AbstractBlockParserFactory
 import org.commonmark.parser.block.BlockContinue
 import org.commonmark.parser.block.BlockParserFactory
 import org.commonmark.parser.block.BlockStart
@@ -16,31 +15,13 @@ import org.commonmark.parser.block.MatchedBlockParser
 import org.commonmark.parser.block.ParserState
 
 /**
- * 数学语法的 commonmark 扩展：分隔符、优先级与边界全部照 Web 端
- * `micromark-extension-llm-math`（`singleDollarTextMath: true`）的行为抄。
+ * 数学语法的 commonmark 扩展：分隔符、优先级与边界照 Web 的 `micromark-extension-llm-math`
+ *（`singleDollarTextMath: true`）。挂到 commonmark 的两个扩展点而不是预处理文本，
+ * 才能让代码块/行内代码/HTML/链接目的地里的 `$`、`\(` 不被误改。
  *
- * 为什么不用「先预处 markdown 再解析」：那样会把代码块、行内代码、转义里的 `$`/`\(` 一起改掉，
- * 而这些正是 Web 端靠解析器优先级保护的东西。这里挂到 commonmark 的两个扩展点上，
- * 代码块、行内代码、HTML、链接目的地都会在这些扩展之前被吃掉。
- *
- * 实测（对照脚本跑的是 `src/services/markdown/parse.ts` 同一套扩展）支持的写法：
- *
- * | 写法 | 结果 | 说明 |
- * | --- | --- | --- |
- * | `$a$` | 行内 | 一个 `$` 即可（`singleDollarTextMath: true`） |
- * | `$$a$$` 单独一行 | **行内** | 块级要求 `$$` 后面换行；同一行有余下字符的话 micromark 的 meta 遇到 `$` 会让块级构造失败 |
- * | `$$` + 换行 + 内容 + 换行 + `$$` | 块级 | 开栏行 `$$` 之后到行尾是 meta（忽略，`$$asciimath` 同理） |
- * | `\(a\)` | 行内 | 反斜杠 + 圆括号，**行首也是行内**（块级只有 `\[`） |
- * | `\[` + 内容 + `\]` | 块级 | `\[` 在行首；内容可在同一行，`\]` 可在任意行的行尾（前面有内容也行） |
- * | `$$a+b$$` 单独一行 | 行内 | 见上一条 |
- * | `\$` | 文本 | 反斜杠转义优先于公式 |
- * | `$…$` 跨软换行 | 行内 | 不能跨空行（跨段落） |
- * | `` `$a$` `` / 代码块 | 不是公式 | 代码解析先于行内扩展 |
- * | `[citation:N]` | 不受影响 | 角标在模型层处理，数学节点独立 |
- *
- * Web 端「怪癖」也照抄：`$a$$b$` 的 tex 是 `a$$b`（闭合定界符必须与开栏**等长**，不等长的 `$` 串算内容）；
- * `x $$a$ y` 不成公式（紧挨未转义 `$` 的 `$` 不能再开公式）；`$ a $` 裁成 `a`、`$  a  $` 裁成 ` a `
- *（只剥一层 padding）。
+ * 语义（与 Web 实测一致）：`$a$`、`\(a\)` 行内（行首也是行内）；`$$`/`\[` 后换行才成块级，
+ * 开栏行余下内容全是 meta；`$$a$$` 单行退回行内；`\$` 转义优先；不能跨空行。
+ * 怪癖照抄：`$a$$b$` 的 tex 是 `a$$b`（闭合定界符须与开栏等长）；`$ a $` 只剥一层首尾 padding。
  */
 internal object MathInlineParserFactory : InlineContentParserFactory {
 
@@ -49,19 +30,13 @@ internal object MathInlineParserFactory : InlineContentParserFactory {
     override fun create(): InlineContentParser = MathInlineParser()
 }
 
-/**
- * 行内公式解析器。**每个「一段行内内容」创建一个实例并复用到该段的每个触发字符**（commonmark 的约定），
- * 因此可以用实例字段记住「上一个入口是不是 `\$`」，见 [escapedDollarBefore]。
- */
+/** 行内公式解析器：每个「一段行内内容」创建一个实例并复用，因此可用实例字段记住 `\$` 状态。 */
 private class MathInlineParser : InlineContentParser {
 
     /**
-     * 上一个被消费的行内内容是不是转义美元 `\$`。
-     *
-     * 为什么需要它：micromark 的开栏规则是「紧挨未转义 `$` 的 `$` 不能开公式」。反斜杠转义的 `$`
-     * 在原文里紧挨着下一个 `$`，但语义上它不是定界符，`\$$a$` 里的 `$a$` 应该能开公式（Web 端实测如此）。
-     * 本解析器在 `\` 触发时能看到下一个字符是不是 `$`，而 commonmark 会在失败时把扫描位置复位，
-     * 所以可以安全地先看一眼再返回「不处理」，等反斜杠解析器吃掉 `\$` 后，下一个触发位置正好是这里记的 `$`。
+     * 上一个被消费的是不是转义美元 `\$`。micromark 规定紧挨未转义 `$` 的 `$` 不能开公式，
+     * 但 `\$$a$` 里的 `$a$` 应能开（Web 实测）；commonmark 失败时会复位扫描位置，
+     * 所以可以先试探再返回「不处理」，等反斜杠解析器吃掉 `\$`。
      */
     private var escapedDollarBefore = false
 
@@ -181,10 +156,7 @@ private class MathInlineParser : InlineContentParser {
             scanner.position(),
         )
 
-    /**
-     * 与 micromark-extension-llm-math 的 resolver 一致：内容**首尾都是**空格/换行、且中间有实质字符时，
-     * 两端各去掉一个字符。所以 `$ a $` → `a`，而 `$  a  $` → ` a `（它只标一个 padding 事件）。
-     */
+    /** 与 Web 的 resolver 一致：首尾都是空格/换行且中间有实质字符时，两端各去掉一个字符。 */
     private fun normalize(content: String): String {
         if (content.length < 2) {
             return content
@@ -201,10 +173,8 @@ private class MathInlineParser : InlineContentParser {
 }
 
 /**
- * 块级公式的起点判定：`$$`（至少两个美元）与 `\[`。
- *
- * 缩进 >= 4 的交回 commonmark 的缩进代码块：Web 端关掉了 `codeIndented`，所以 4 空格缩进的公式
- * 在 Web 上是块级公式、在 Android 上是代码块——这是 §8 已记录的既有差异，不在这一步扩大修。
+ * 块级公式起点：`$$`（至少两个）与 `\[`。缩进 >=4 的交回缩进代码块——Web 关掉了
+ * `codeIndented`，这是 §8 已记录的既有差异。
  */
 internal object MathBlockParserFactory : BlockParserFactory {
 
@@ -235,8 +205,7 @@ internal object MathBlockParserFactory : BlockParserFactory {
         if (fenceLength < 2) {
             return null
         }
-        // 开栏行 `$$` 之后到行尾是 meta，忽略；但 micromark 的 meta 遇到 `$` 会让整个块级构造失败，
-        // 于是 `$$a$$` 这种单行写法在 Web 端会退回行内公式。这里必须同样放弃，否则两端解析不一致。
+        // 开栏行余下是 meta，但遇到 `$` 会让块级构造失败（`$$a$$` 退回行内）；这里同样放弃。
         for (i in end until line.length) {
             if (line[i] == '$') {
                 return null
@@ -256,13 +225,8 @@ internal object MathBlockParserFactory : BlockParserFactory {
 }
 
 /**
- * 块级公式解析器。两种开栏共用「内容按行收集、用 `\n` 拼起来」的模型：
- *
- * - `$$`：开栏行余下内容全是 meta（丢弃），内容从下一行开始；关栏行必须只有空白 + 至少开栏长度的 `$` + 空白。
- * - `\[`：开栏行余下内容就是第一行内容；关栏 `\]` 可以在行首（任意缩进）也可以在内容行行尾（其后只允许空白）。
- *
- * 值的前后处理对齐 `mdast-util-math`：块级值 = 内容行用 `\n` 拼接；开栏行是空的时候不额外记空行
- *（`\[\na\n\]` → `a`，`\[\n\na\n\]` → `\na`），这等价于它「去掉首尾各一个换行」的规则。
+ * 块级公式解析器，两种开栏共用「按行收集、`\n` 拼接」模型：`$$` 关栏行须只有空白 + 至少开栏
+ * 长度的 `$` + 空白；`\[` 关栏 `\]` 可在行首或内容行行尾（其后只允许空白）。
  */
 internal class MathBlockParser private constructor(
     private val kind: Kind,
@@ -281,8 +245,7 @@ internal class MathBlockParser private constructor(
 
     override fun tryContinue(state: ParserState): BlockContinue? {
         if (closed) {
-            // 关栏在上一次 addLine 里已经吃掉（`\]` 可以在内容行行尾），这一行不属于公式。
-            // 返回 null（= BlockContinue.none）让 commonmark 关掉本块、把这一行重新交给别的块解析器。
+            // 关栏已被 addLine 吃掉（`\]` 可在内容行行尾），本行交给别的块解析器。
             return null
         }
         val line = state.line.content
@@ -290,8 +253,7 @@ internal class MathBlockParser private constructor(
             // 关栏整行消费掉（与围栏代码块一致），不用 addLine。
             return BlockContinue.finished()
         }
-        // 内容行：去掉与开栏行同量的缩进。实测 Web 端就是去掉开栏缩进这么多空格，
-        // 比开栏缩进更深的空格会留在内容里（`  $$\n    a\n  $$` → `  a`）。
+        // 内容行去掉与开栏行同量的缩进，更深的空格留在内容里（与 Web 实测一致）。
         var newIndex = state.index
         var strip = fenceIndent
         while (strip > 0 && newIndex < line.length && line[newIndex] == ' ') {
@@ -332,10 +294,7 @@ internal class MathBlockParser private constructor(
         }
     }
 
-    /**
-     * 关栏行判定：跳过空白后是至少 [fenceLength] 个 `$`，其后只剩空白。
-     * `$$\na\n$$ tail` 之类不算关栏（实测 Web 会把整段吞进公式），所以末尾必须干净。
-     */
+    /** 关栏行判定：跳过空白后是至少 [fenceLength] 个 `$`，且其后只剩空白。 */
     private fun isDollarClosing(line: CharSequence, from: Int, fenceLength: Int): Boolean {
         var i = from
         while (i < line.length && (line[i] == ' ' || line[i] == '\t')) {
@@ -380,12 +339,7 @@ internal class MathBlockParser private constructor(
 
         fun bracket(fenceIndent: Int): MathBlockParser = MathBlockParser(Kind.BRACKET, 1, fenceIndent)
 
-        /**
-         * 找 `\]` 关栏：返回反斜杠的位置，找不到返回 -1。其后只允许空白。
-         *
-         * `\` + 非 `]` 的两字符按内容跳过（`\alpha` 这种命令不会把后面的 `]` 吃掉），
-         * 与行内 `\(...\)` 的转义处理保持一致。
-         */
+        /** 找 `\]` 关栏：返回反斜杠位置，找不到返回 -1。`\` + 其他字符按内容跳过。 */
         private fun findBracketClosing(text: String): Int {
             var i = 0
             while (i < text.length) {

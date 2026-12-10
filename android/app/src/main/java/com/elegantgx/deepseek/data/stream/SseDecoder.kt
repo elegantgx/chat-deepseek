@@ -9,14 +9,13 @@ package com.elegantgx.deepseek.data.stream
  *   这条差异是**有意**的，改服务端换行方式时必须回来改这里。
  *
  * 语义照抄规范：空行派发；`:` 开头是注释（服务端保活就是它）；多行 `data` 用 `\n` 连接；
- * `event` 缺省为 `message`；`id` 只记不派发；其余字段忽略。
+ * `event` 缺省为 `message`；`id` 与其余字段忽略（没有消费者）。
  */
 class SseDecoder {
 
     private val data = StringBuilder()
     private var hasData = false
     private var eventType = ""
-    private var lastEventId = ""
 
     /** 喂一行（不含换行符），返回这一行凑齐的事件。 */
     fun push(line: String): List<RawSseEvent> {
@@ -41,8 +40,6 @@ class SseDecoder {
             }
 
             "event" -> eventType = value
-            // id 里的 NUL 按规范忽略；lastEventId 目前没有消费者，照着记下来备用。
-            "id" -> if (!value.contains('\u0000')) lastEventId = value
             else -> Unit
         }
         return emptyList()
@@ -51,7 +48,7 @@ class SseDecoder {
     private fun dispatch(): RawSseEvent? {
         // 没有 data 字段的空行不产生事件（规范如此，也是服务端注释保活能工作的原因）。
         val event = if (hasData) {
-            RawSseEvent(eventType.ifEmpty { "message" }, data.toString(), lastEventId)
+            RawSseEvent(eventType.ifEmpty { "message" }, data.toString())
         } else {
             null
         }
@@ -66,5 +63,4 @@ class SseDecoder {
 data class RawSseEvent(
     val event: String,
     val data: String,
-    val lastEventId: String,
 )

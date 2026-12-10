@@ -27,17 +27,9 @@ import com.elegantgx.deepseek.ui.theme.DsType
 import com.elegantgx.deepseek.ui.theme.dsColors
 
 /**
- * 13 设置（稿子 `settings.html`）。出口表里的八行在这里：服务器、账号管理、数据管理、
- * 语言、外观、字体大小、开源许可、退出登录。**没有**「关于我们」「检查更新」这类没有后端的按钮。
- *
- * 结构照稿：四组带标题的卡（服务器 / 账户 / 应用 / 关于）、一张独立卡（退出登录）、
- * 最后是两行页脚小字。**页脚是长页面的一部分**（跟着内容滚、滚到底才看到），不是贴底浮层：
- * 设置页在真机上装不下时，声明必须留在最底部而不是一直压在屏幕上。
- * 稿子的设置卡**行与行之间没有分隔线**，这里也不画。
- * 行左侧一律是稿子的手抄图标（`res/drawable/ds_*.xml`），右侧值与箭头交给共享的
- * [DsSettingsRow]；组间距用 [DsDimens.settingsGroupGap] / [DsDimens.settingsStandaloneGap]。
- *
- * [dialog] 给 35/36 用：那两屏是「设置页上盖一层」，内容不另画一遍。
+ * 13 设置：出口表八行都在这里，没有「关于我们」「检查更新」这类没有后端的按钮。结构照稿：
+ * 四组带标题的卡 + 退出登录独立卡 + 两行页脚小字（页脚在长页面末尾，不贴底）。
+ * [dialog] 给 35/36 用：设置页上盖一层，内容不另画一遍；行内控件交给 [DsSettingsRow]。
  */
 @Composable
 fun SettingsScreen(

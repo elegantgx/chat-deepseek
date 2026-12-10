@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
-import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.data.settings.Preferences
@@ -58,24 +57,12 @@ import com.elegantgx.deepseek.ui.theme.DsDimens
 import com.elegantgx.deepseek.ui.theme.DsShapes
 import com.elegantgx.deepseek.ui.theme.DsType
 import com.elegantgx.deepseek.ui.theme.dsColors
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * 34–36 应用偏好（稿子 `font-size` / `appearance-dialog` / `language-dialog`）。
- *
- * 34 是整屏：上方聊天预览（右侧用户气泡 + 两段说明），下方是`ScreenScaffold` 页脚槽里的
- * 调节面板（跟随系统开关 + 五档滑块）——稿子这里是**贴底通栏**面板，滚动壳做不出通栏，
- * 所以按「页脚槽里的卡片」近似（左右各内缩 18、底部 12，见汇报里的偏差）。
- * 35/36 是 13 上盖的一层：`设置页 + 居中弹窗`，弹窗是稿子 `.modal` 的
- * 「图标/标题 + 单选列表 + 整行确认」，**没有取消行**（取消走遮罩/返回，与稿子一致）。
- *
- * 三者都写服务端 `preferences`：13 的每一行显示的就是服务端上的值，换设备/换端不会各说各话。
- *
- * 语言会真实生效：`preferences.locale` 变化后由 `MainActivity` 落本地缓存并 `recreate()`，
- * 界面文案来自生成的 `strings_web.xml` 与手写的 `strings_android.xml`（见产品文档 §9）。
- * 36 弹窗开着时不重建——等确认把路由弹回 13 再换语言，否则确认框会跟着 Activity 一起消失。
+ * 34–36 应用偏好。34 是整屏（聊天预览 + 页脚槽里的调节面板，稿子要求贴底通栏，按内缩卡片记为偏差）；
+ * 35/36 是 13 上盖的居中单选弹窗，确认后才写服务端 `preferences`。语言变化由 MainActivity 落缓存
+ * 并 recreate()；36 弹窗开着时不重建。
  */
 
 @Composable
@@ -102,20 +89,12 @@ fun FontSizeScreen(
         }
         working = true
         error = null
-        scope.launch {
-            try {
-                runtime.updatePreferences(update)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (e is ApiException && e.isSessionExpired()) {
-                    onEvent(UiEvent.AuthExpired)
-                } else {
-                    error = e.failureText()
-                }
-            } finally {
-                working = false
-            }
+        scope.launchApiAction(
+            onEvent = onEvent,
+            onFailure = { error = it.failureText() },
+            onFinally = { working = false },
+        ) {
+            runtime.updatePreferences(update)
         }
     }
 
@@ -200,10 +179,8 @@ private fun fontSizeLabel(percent: Int, follow: Boolean): String {
 }
 
 /**
- * 底部调节面板（稿子 `.fontpanel`）：card 底、上角 24、最小高 244，开关在上、滑块贴底。
- *
- * 稿子里它是**通栏且贴底**的；这里挂在 [ScreenScaffold] 的页脚槽上，只能拿到壳的 18dp
- * 左右留白，所以是一个内缩的卡片（汇报里记为偏差）。
+ * 底部调节面板（稿子 `.fontpanel`）。稿子要求通栏贴底，挂在 [ScreenScaffold] 页脚槽上只能
+ * 拿到 18dp 内缩，所以是内缩卡片（记为视觉偏差）。
  */
 @Composable
 private fun FontSizePanel(
@@ -258,10 +235,8 @@ private fun FontSizePanel(
 }
 
 /**
- * 滑块上方的三个标签（`.slider-labels`）：左侧小 A、右侧大 A、当前档位名跟着滑块走。
- *
- * 档位名按当前档位比例水平居中在滑块正上方（稿子 `left: 25%` 是示例值），
- * 用一个与轨道等宽的 Box + 偏移放置，文字长度变化时也不换行。
+ * 滑块上方的三个标签（`.slider-labels`）：左侧小 A、右侧大 A、当前档位名居中在滑块正上方
+ * （与轨道等宽的 Box + 偏移放置，文字变化不换行）。
  */
 @Composable
 private fun FontSizeSliderLabels(step: Int, count: Int, label: String) {
@@ -299,10 +274,8 @@ private fun FontSizeSliderLabels(step: Int, count: Int, label: String) {
 }
 
 /**
- * 五档滑块（`.slider-track` + `.tick` + `.thumb`）：4 高轨道、5 个刻度、26 圆钮。
- *
- * 交互与 M3 `Slider` 一致（点哪跳哪、拖动跟手、松手才落库），只是外观按稿子重画；
- * 拖动结束才回调 `onChangeFinished`，避免每一帧都写一次服务端偏好。
+ * 五档滑块（`.slider-track` + `.tick` + `.thumb`）：交互与 M3 `Slider` 一致、外观按稿重画；
+ * 拖动结束才回调 `onChangeFinished`，避免每帧写服务端偏好。
  */
 @Composable
 private fun FontSizeSliderTrack(
@@ -375,10 +348,8 @@ private fun FontSizeSliderTrack(
 }
 
 /**
- * 稿子 `.switch`：51×31 胶囊、27 圆钮、开是 brand 绿、关是 line 灰。
- *
- * M3 的 `Switch` 是 52×32 且配色走 Material 主题，所以这里按 token 重画一个；
- * 只有 34 一屏用（组内一次性小件）。
+ * 稿子 `.switch`：51×31 胶囊、27 圆钮、开 brand 绿 / 关 line 灰。M3 `Switch` 尺寸与配色
+ * 都不对，所以按 token 重画；只有 34 一屏用。
  */
 @Composable
 private fun PreferenceSwitch(
@@ -436,20 +407,15 @@ fun AppearanceDialogScreen(
         }
         working = true
         error = null
-        scope.launch {
-            try {
-                runtime.updatePreferences { it.withThemePreference(choice) }
-                onEvent(UiEvent.ConfirmDialog)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (e is ApiException && e.isSessionExpired()) {
-                    onEvent(UiEvent.AuthExpired)
-                } else {
-                    error = e.failureText()
-                    working = false
-                }
-            }
+        scope.launchApiAction(
+            onEvent = onEvent,
+            onFailure = {
+                error = it.failureText()
+                working = false
+            },
+        ) {
+            runtime.updatePreferences { it.withThemePreference(choice) }
+            onEvent(UiEvent.ConfirmDialog)
         }
     }
 
@@ -508,22 +474,17 @@ fun LanguageDialogScreen(
         }
         working = true
         error = null
-        scope.launch {
-            try {
-                runtime.updatePreferences {
-                    if (choice == "system") it.withoutLocale() else it.withLocale(choice)
-                }
-                onEvent(UiEvent.ConfirmDialog)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (e is ApiException && e.isSessionExpired()) {
-                    onEvent(UiEvent.AuthExpired)
-                } else {
-                    error = e.failureText()
-                    working = false
-                }
+        scope.launchApiAction(
+            onEvent = onEvent,
+            onFailure = {
+                error = it.failureText()
+                working = false
+            },
+        ) {
+            runtime.updatePreferences {
+                if (choice == "system") it.withoutLocale() else it.withLocale(choice)
             }
+            onEvent(UiEvent.ConfirmDialog)
         }
     }
 
@@ -565,12 +526,8 @@ fun LanguageDialogScreen(
 }
 
 /**
- * 35/36 的居中单选弹窗（稿子 `.modal` + `.modal-list`/`.modal-option`/`.modal-confirm`）：
- * 可选圆图标 + 标题 + 分隔线 + 选项列表 + 整行确认。
- *
- * 稿子没有「取消」行：取消走遮罩点击与系统返回（与 [DsConfirmDialog] 同一套语义，
- * 遮罩铺满全屏）。选项行用共享的 [DsChoiceRow]（52 高；稿子 56，差 4dp 属 Compose 侧取整）。
- * 只有 35/36 两屏用，是组内一次性弹窗，所以留在本文件。
+ * 35/36 的居中单选弹窗：可选圆图标 + 标题 + 分隔线 + 选项列表 + 整行确认，没有取消行
+ * （取消走遮罩/返回，与 [DsConfirmDialog] 同语义）。选项行用共享的 [DsChoiceRow]。
  */
 @Composable
 private fun PreferenceChoiceDialog(

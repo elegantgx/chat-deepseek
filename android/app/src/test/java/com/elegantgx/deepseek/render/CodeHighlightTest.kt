@@ -6,12 +6,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 代码高亮的分词契约：区间必须首尾相接覆盖原文、别名要落到实际语法、不支持的语言一律纯文本。
- *
- * 这些断言钉的是「Prism4j 的输出能被安全地贴 SpanStyle」——一旦某套语法返回的偏移与原文对不上，
- * 颜色就会错位到别的字上，比不高亮更难看，所以宁可在测试里红掉。
- */
 class CodeHighlightTest {
 
     private fun tokensOf(code: String, language: String?): List<CodeToken> {
@@ -20,8 +14,7 @@ class CodeHighlightTest {
         return tokens!!
     }
 
-    /** 区间有序、非空、无空隙、不越过原文。 */
-    private fun assertCovers(code: String, language: String) {
+        private fun assertCovers(code: String, language: String) {
         val tokens = tokensOf(code, language)
         var expected = 0
         tokens.forEach { token ->

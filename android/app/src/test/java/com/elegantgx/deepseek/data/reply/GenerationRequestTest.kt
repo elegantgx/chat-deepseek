@@ -9,12 +9,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * 生成请求体的逐键契约，对应 `src/services/chat/store.ts` 里 `streamReply` 拼 body 的那一段。
- *
- * 这些键服务端都读：`system` 定助手身份、`safety_check` 定审核等级、`tools` 决定能不能读链接与搜索、
- * `title` 决定会不会顺带生成标题。拼错了不会有编译错误，只会在真机上表现为「回答变怪」或「没有标题」。
- */
 class GenerationRequestTest {
 
     @Test
@@ -60,30 +54,20 @@ class GenerationRequestTest {
     }
 
     @Test
-    fun `关掉搜索时只声明读链接`() {
+    fun `关掉搜索只声明读链接，续写沿用旧模型，标题关掉时没有 title 键`() {
         assertEquals(
             listOf("deepseek_read_url"),
             serverTools(search = false).map { (it as JsonObject).str("name") },
         )
-    }
-
-    @Test
-    fun `续写沿用旧回复记录的模型`() {
-        val body = generationBody(
-            messages = emptyList(),
-            thinking = false,
-            search = false,
-            title = false,
-            model = "deepseek-reasoner",
+        assertEquals(
+            "deepseek-reasoner",
+            generationBody(emptyList(), thinking = false, search = false, title = false, model = "deepseek-reasoner")
+                .str("model"),
+            "旧回复没有模型时才回落到默认值",
         )
-        assertEquals("deepseek-reasoner", body.str("model"), "旧回复没有模型时才回落到默认值")
-    }
-
-    @Test
-    fun `标题关掉时不出现 title 键`() {
-        val body = generationBody(emptyList(), thinking = false, search = false, title = false)
-        assertFalse(body.containsKey("title"))
-        assertTrue(body.containsKey("safety_check"))
+        val noTitle = generationBody(emptyList(), thinking = false, search = false, title = false)
+        assertFalse(noTitle.containsKey("title"))
+        assertTrue(noTitle.containsKey("safety_check"))
     }
 
     private fun JsonObject.str(key: String): String? =

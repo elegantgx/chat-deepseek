@@ -5,6 +5,7 @@ import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.model.Ref
 import com.elegantgx.deepseek.data.reply.GenerationSettings
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -16,12 +17,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 重新生成的语义，对应 `src/services/chat/store.ts` 的 `regenerateReply`。
- *
- * 这是第一处**往树上加兄弟**的动作：写错一个字段，用户就会看到「旧回答消失」或
- * 「Web 端 1/2 对不上」。所以断言集中在树的形状上，而不是「有回复回来了」。
- */
 class ChatStoreRegenerateTest {
 
     @Test
@@ -50,14 +45,12 @@ class ChatStoreRegenerateTest {
             as Message.Assistant
         assertEquals("第二答", fresh.text)
         assertEquals(Ref.Id(question.id), fresh.parent, "新回复挂在同一个提问下")
-        // 会话是不可变的：改完之后要重读，手里那个 question 还是改之前的快照。
         val questionAfter = session.messages.single { it.id == question.id }
         assertEquals(fresh.id, questionAfter.selectedChildId, "选中位要切到新版本")
         assertEquals("第一答", (session.messages.single { it.id == old.id } as Message.Assistant).text)
         assertEquals(fresh.id, (session.visibleMessages[1] as Message.Assistant).id, "当前路径看到新版本")
         assertEquals("潮汐", session.title, "会话没标题时，重新生成也要请求并采用自动标题")
 
-        // 落盘的树重新打开后，可见路径仍是新版本，版本组里两个回答互为兄弟。
         val written = ChatSession.from(fake.docs[id]!!)
         assertEquals(3, written.messages.size)
         assertEquals("第二答", (written.visibleMessages[1] as Message.Assistant).text)
@@ -102,7 +95,7 @@ class ChatStoreRegenerateTest {
     fun `重新生成用当前开关而不是照抄旧回答`() = runBlocking {
         val fake = FakeSessions()
         val source = FakeReplySource().apply { events = textEvents("第一答") }
-        val settings = settingsOf(GenerationSettings())
+        val settings = MutableStateFlow(GenerationSettings())
         val store = newStore(fake, source, settings)
         store.init()
         store.newChat()
@@ -148,39 +141,7 @@ class ChatStoreRegenerateTest {
     }
 
     @Test
-    fun `非回答、找不到的消息、空会话与生成中都拒绝重新生成`() = runBlocking {
-        val fake = FakeSessions()
-        val source = FakeReplySource().apply { events = textEvents("答") }
-        val store = newStore(fake, source)
-        store.init()
-        store.newChat()
-
-        assertFalse(store.regenerateReply("没有这个会话"), "会话不在缓存里不能动手")
-
-        store.send("一个问题")
-        store.awaitIdle()
-        val id = store.state.value.activeId!!
-        val question = store.session(id)!!.visibleMessages[0]
-
-        assertFalse(store.regenerateReply(id, question.id), "提问不是回答，不能在它下面加兄弟")
-        assertFalse(store.regenerateReply(id, "不存在"), "找不到的消息不能猜")
-        assertEquals(2, store.session(id)!!.messages.size, "被拒的调用不能留下半条消息")
-
-        // 生成中再点一次：直接拒绝，不能出现两条同时进行的流。
-        source.events = textEvents("慢慢写")
-        source.hold = CompletableDeferred()
-        assertTrue(store.regenerateReply(id))
-        awaitCondition { id in store.state.value.streaming }
-        assertFalse(store.regenerateReply(id), "生成中不排队")
-        assertEquals(3, store.session(id)!!.messages.size)
-
-        store.stopReply(id)
-        store.awaitIdle()
-        assertNull(store.session(id)!!.messages[2].selectedChildId)
-    }
-
-    @Test
-    fun `空会话与只有提问的会话都拒绝`() = runBlocking {
+    fun `非回答、找不到的消息、空会话、只有提问与生成中都拒绝重新生成`() = runBlocking {
         val fake = FakeSessions()
         fake.docs["empty"] = doc("empty", messages = emptyList())
         fake.docs["asking"] = doc(
@@ -194,16 +155,37 @@ class ChatStoreRegenerateTest {
                 },
             ),
         )
-        val store = newStore(fake)
+        val source = FakeReplySource().apply { events = textEvents("答") }
+        val store = newStore(fake, source)
         store.init()
 
         store.selectSession("empty")
         store.ensureSessionLoaded("empty").join()
         assertFalse(store.regenerateReply("empty"), "空会话没有可替换的回答")
-
         store.selectSession("asking")
         store.ensureSessionLoaded("asking").join()
-        assertFalse(store.regenerateReply("asking"), "最后一条是提问时没有东西可重新生成")
-        assertEquals(1, store.session("asking")!!.messages.size, "被拒的调用不能加占位回复")
+        assertFalse(store.regenerateReply("asking"), "只有提问也没有可替换的回答")
+
+        store.newChat()
+        assertFalse(store.regenerateReply("没有这个会话"), "会话不在缓存里不能动手")
+        store.send("一个问题")
+        store.awaitIdle()
+        val id = store.state.value.activeId!!
+        val question = store.session(id)!!.visibleMessages[0]
+
+        assertFalse(store.regenerateReply(id, question.id), "提问不是回答，不能在它下面加兄弟")
+        assertFalse(store.regenerateReply(id, "不存在"), "找不到的消息不能猜")
+        assertEquals(2, store.session(id)!!.messages.size, "被拒的调用不能留下半条消息")
+
+        source.events = textEvents("慢慢写")
+        source.hold = CompletableDeferred()
+        assertTrue(store.regenerateReply(id))
+        awaitCondition { id in store.state.value.streaming }
+        assertFalse(store.regenerateReply(id), "生成中不排队")
+        assertEquals(3, store.session(id)!!.messages.size)
+
+        store.stopReply(id)
+        store.awaitIdle()
+        assertNull(store.session(id)!!.messages[2].selectedChildId)
     }
 }

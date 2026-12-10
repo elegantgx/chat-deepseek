@@ -61,26 +61,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 会话状态层，对应 `src/services/chat/store.ts` 里「会话列表 / 打开 / 改名 / 删除 / 落盘」
- * 与「发送 + 流式生成」这一圈。
+ * 会话状态层，对应 `src/services/chat/store.ts` 的「会话列表 / 打开 / 改名 / 删除 / 落盘」
+ * 与「发送 + 流式生成」。
  *
- * - 保存链按会话串行：后一次保存排在旧保存之后，快照顺序不会倒过来；
- * - 删除期间不会再写回（`deleting`），删除前先停生成、再等在途保存收尾；
- * - 打开会话时把 `pending`/`streaming` 的遗留回复按 `stopped` 收尾并落盘（`settleInterrupted`）；
- * - 缓存最多 5 条，当前会话、生成中、未保存、删除中的不淘汰；
- * - 生成中的回复**只改内存**，开始与收尾各落盘一次：每次增量都整包 PUT 会把服务端打满；
- * - 自动标题只在会话还没有标题、用户没手动改名、且服务端正常结束时写入。
- * - 重新生成走 `appendBranch`，在原问题下加一条兄弟回复：旧回答与后续对话一条都不改，
- *   版本切换仍由 `selectedChildId` 决定。
- * - 编辑提问同样走 `appendBranch`，新提问挂在旧提问的父节点下；旧分支整棵留着，附件随提问复制。
- * - 切版本只改选中位（`selectVersion`），不动任何消息内容；续写沿用原回复的块与快照，
- *   把原回答当 prefill 一起发，流里的新块追加到已有块之后。
- * - 草稿（`Drafts.kt`）也归这里管：按会话（`null` 是新对话）存文字与附件，选中附件即上传，
- *   传完才允许发送；删除会话与整库替换历史会连同未发送的附件一起丢掉。
+ * 关键约束：保存链按会话串行；删除期间不再写回；生成中的回复只改内存（开始与收尾各落盘一次）；
+ * 重新生成/编辑提问走 `appendBranch`，切版本只改选中位；草稿（`Drafts.kt`）也归这里管。
  *
- * 与 Web 的差异只有两处，都是为了不丢用户动作：改名失败会进 `sessionSaveErrors`（Web 只写控制台）；
- * 删除前等的是「保存链」而不是动画帧。草稿也并进同一个快照（Web 是独立的 zustand store），
- * 界面只需要订阅一个 `StateFlow`。
+ * 与 Web 的差异只有两处：改名失败会进 `sessionSaveErrors`（Web 只写控制台）；删除前等的是
+ * 「保存链」而不是动画帧。草稿并进同一个快照，界面只需要订阅一个 `StateFlow`。
  */
 class ChatStore(
     private val backend: ChatSessions,
@@ -203,11 +191,9 @@ class ChatStore(
     }
 
     /**
-     * 提交指定会话的最新草稿（`store.ts` 的 `sendMessage`）：欢迎页就先建会话，然后把
-     * 「提问 + 占位回复」挂到当前路径上并开始生成；[target] 为 null 表示新对话。
-     *
-     * 返回 false 表示这次提交没有发生：未加载完、内容为空、附件还没传完、会话正被删除或
-     * 正在生成。与 Web 一样**不排队**——草稿这时还在，用户点一下重试就行。
+     * 提交指定会话的最新草稿（`sendMessage`）：欢迎页先建会话，再把「提问 + 占位回复」挂到
+     * 当前路径并开始生成。返回 false 表示未加载完/内容为空/附件没传完/会话正被删除或生成中；
+     * 与 Web 一样**不排队**。
      */
     fun sendMessage(target: String?): Boolean {
         if (!mutable.value.ready || mutable.value.importingHistory) {
@@ -273,10 +259,8 @@ class ChatStore(
     }
 
     /**
-     * 选中文件（`addDraftFiles`）：先整批校验，通过后加进草稿并**立刻**开始上传——
-     * 用户还在打字的时候附件就已经传完了，点发送时不用等。
-     *
-     * 返回 null 表示已加入；否则是拒绝原因，草稿一个字节都不动。
+     * 选中文件（`addDraftFiles`）：先整批校验，通过后加进草稿并**立刻**开始上传，
+     * 用户还在打字时附件已经传完了。返回 null 表示已加入；否则是拒绝原因，草稿不动。
      */
     fun addDraftFiles(target: String?, files: List<OutgoingFile>): DraftError? {
         if (files.isEmpty()) {
@@ -417,11 +401,8 @@ class ChatStore(
     }
 
     /**
-     * 重新生成（`store.ts` 的 `regenerateReply`）：在原问题下挂一条**兄弟**回复，旧的回答与
-     * 它后面的对话都不动，用户可以用 `selectedChildId` 在版本之间切回。
-     *
-     * [messageId] 默认为当前路径最后一条；只有「前一条是提问、这一条是回答」才动手。
-     * 与 Web 一致：新回复按**当前**开关生成（不是照抄上一条回答的设置），系统信息快照也重新取。
+     * 重新生成（`regenerateReply`）：在原问题下挂一条**兄弟**回复，旧回答与后续对话不动。
+     * 与 Web 一致：新回复按**当前**开关生成，系统信息快照也重新取。
      */
     /** 这个会话现在能不能改：历史替换期间一律不行（写入会落到即将被替换掉的旧记录上）。 */
     private fun blocked(sessionId: String): Boolean =
@@ -453,11 +434,8 @@ class ChatStore(
     }
 
     /**
-     * 编辑提问（`store.ts` 的 `editMessage`）：在**原地**换一条新的提问，旧提问连同它下面
-     * 已有的回答与后续对话全部保留，用户可以在两个版本之间来回切。
-     *
-     * 新提问挂在「旧提问的父节点」下（第一条提问没有父节点，就变成新的根分支），
-     * 并复制旧提问的附件——附件属于服务端文件，不是文本的一部分，不能因为改字就丢掉。
+     * 编辑提问（`editMessage`）：在**原地**换一条新的提问，旧提问连同它下面的回答与后续对话
+     * 全部保留。新提问挂在「旧提问的父节点」下并复制附件（附件属于服务端文件，不能因为改字丢掉）；
      * 只有文字、没有附件的提问不允许被清空。
      */
     fun editMessage(sessionId: String, messageId: String, content: String): Boolean {
@@ -490,10 +468,8 @@ class ChatStore(
     }
 
     /**
-     * 切换版本（`store.ts` 的 `selectMessageVersion`）：只改「选中的下一条」，消息内容一个字不动。
-     *
-     * 只允许切当前路径上某条消息的兄弟——这是 `branches.ts` 的规则，越界的请求原样返回。
-     * 与 Web 一样不碰 `updatedAt`：翻版本不该把会话顶到列表最前面。
+     * 切换版本（`selectMessageVersion`）：只改「选中的下一条」，消息内容不动；只允许切当前路径上
+     * 某条消息的兄弟（`branches.ts` 规则）。与 Web 一样不碰 `updatedAt`。
      */
     fun selectMessageVersion(sessionId: String, messageId: String): Boolean {
         if (blocked(sessionId)) {
@@ -509,11 +485,8 @@ class ChatStore(
     }
 
     /**
-     * 续写（`store.ts` 的 `continueReply`）：把被停止/被截断的最后一条回答接着写完。
-     *
-     * 不新建消息，只把**同一条回复**重新置为 `pending`，并把原回答当 prefill 一起发，
-     * 流回来的新块追加到已有块之后。快照沿用原回复的那一份（它们属于同一轮对话），
-     * 请求开关与模型沿用原回复，缺失时才回落到当前设置。
+     * 续写（`continueReply`）：把被停止/截断的最后一条回答接着写完。不新建消息，只把**同一条**
+     * 回复重新置为 `pending`，原回答当 prefill 一起发，快照与开关沿用原回复。
      */
     fun continueReply(sessionId: String, messageId: String): Boolean {
         if (blocked(sessionId)) {
@@ -732,13 +705,9 @@ class ChatStore(
     }
 
     /**
-     * 整库替换历史（`store.ts` 的 `replaceHistory`）：先让 `write` 把内容演进暂存，成功后原子替换；
-     * 写入为空就是「清空全部」。
-     *
-     * 期间停止生成并禁止一切会话修改；失败时清掉暂存、旧数据一个字节都不动。
-     * 所有在途读取/保存都靠 [historyEpoch] 作废——否则一个慢请求会在替换之后把旧会话写回缓存。
-     *
-     * 返回替换后的会话数。
+     * 整库替换历史（`replaceHistory`）：先让 `write` 把内容演进暂存，成功后原子替换；写入为空
+     * 就是「清空全部」。期间停止生成并禁止修改；失败时清暂存、旧数据不动。在途读写靠
+     * [historyEpoch] 作废。返回替换后的会话数。
      */
     suspend fun replaceHistory(write: suspend () -> Unit): Int {
         check(!mutable.value.importingHistory) { "历史替换已在进行" }
@@ -797,10 +766,8 @@ class ChatStore(
     }
 
     /**
-     * 导入历史（`backup.ts` 的 `importHistory`）：先只读 manifest 校验格式与版本，
-     * 不合格时**不打断**正在生成的回答；通过后才锁写、清暂存、流式解析并替换。
-     *
-     * 返回导入的会话数。
+     * 导入历史（`importHistory`）：先只读 manifest 校验格式与版本，不合格时**不打断**正在生成的
+     * 回答；通过后才锁写、清暂存、流式解析并替换。返回导入的会话数。
      */
     suspend fun importHistory(source: ZipSource, onProgress: ImportProgress? = null): Int =
         historyQueue.withLock {
@@ -809,10 +776,8 @@ class ChatStore(
         }
 
     /**
-     * 导出全部会话为归档（`backup.ts` 的 `exportHistory`）。
-     *
-     * 列表与已加载的会话取导出**开始时**的快照；没打开的逐条读，读完不回填详情缓存。
-     * 读取期间会话被删（读不到）时整次失败——导出半份历史比报错更糟。
+     * 导出全部会话为归档（`exportHistory`）。列表与已加载会话取导出**开始时**的快照；读取期间
+     * 会话被删（读不到）时整次失败——导出半份历史比报错更糟。
      */
     suspend fun exportHistory(
         resolve: ResolveText = FIXED_TEXT_RESOLVER,
@@ -858,12 +823,9 @@ class ChatStore(
     }
 
     /**
-     * 删掉一批本地原件：只删「确定不再被引用」的。
-     *
-     * 服务端会清独占附件，但 App 私有目录里的原件不会自己消失。判断依据是当前内存状态：
-     * 其它已加载会话的附件、草稿里的附件、还没上传到服务端的原件都保留。没加载过的会话若
-     * 恰好引用同一个 id，这里看不见——那种情况下原件丢了也只是退化成「从服务端重下」
-     * （[loadOriginal] 有兜底），不会坏数据；反过来留着没人引用的字节才是纯占空间。
+     * 删掉一批本地原件：只删「确定不再被引用」的。服务端会清独占附件，App 私有目录里的原件
+     * 不会自己消失；判断依据是当前内存状态（其它已加载会话、草稿、未上传原件都保留）。
+     * 没加载过的会话若引用同一 id 会退化成「从服务端重下」（[loadOriginal] 有兜底）。
      */
     private suspend fun deleteLocalOriginals(ids: Set<String>) {
         if (ids.isEmpty()) {
@@ -974,10 +936,8 @@ class ChatStore(
     }
 
     /**
-     * 消费一条流并把增量写回内存（`store.ts` 的 `streamReply`）。
-     *
-     * 落盘只在两处：拿到快照时（此时回复里已经有 `latestReminder`）与收尾时。
-     * 中间每来一个增量都整包 PUT 会把服务端打满，Web 靠动画帧合并，Android 干脆不写。
+     * 消费一条流并把增量写回内存（`streamReply`）。落盘只在拿到快照时与收尾时两处；
+     * 中间每个增量都整包 PUT 会把服务端打满，Web 靠动画帧合并，Android 干脆不写。
      */
     private fun startStream(
         sessionId: String,
@@ -1123,12 +1083,9 @@ class ChatStore(
     )
 
     /**
-     * 发送前补齐附件的 serverId（`store.ts` 的 `prepareFiles`）。
-     *
-     * - 本轮提问的附件**并行**补齐，任一失败整体失败；已经成功的照常写回，用户点重试时直接复用；
-     * - 历史轮次（只有进入上下文的那些）里没有 serverId 的附件逐张补传，失败静默跳过——
-     *   它们多半是导入的历史，本地没有原件，补不上就不进本次请求；
-     * - 最后从会话里重新取一遍消息，保证请求里带的是补齐后的 serverId。
+     * 发送前补齐附件的 serverId（`prepareFiles`）。本轮提问的附件并行补，任一失败整体失败；
+     * 历史轮次里没有 serverId 的附件逐张补、失败静默跳过（多半是导入的、本地没有原件）；
+     * 最后从会话里重取一遍消息，保证请求带的是补齐后的 id。
      */
     private suspend fun prepareFiles(sessionId: String, request: StreamRequest): StreamRequest {
         val epoch = historyEpoch
@@ -1219,11 +1176,8 @@ class ChatStore(
 
     /**
      * 把 serverId 写回所有引用同一附件的消息；传 null 表示清除（失效重传用）。
-     *
-     * `imageSizeChecked` 只在「图片且拿到了有效 serverId」时为真：写回的非空 id 一定来自
-     * [uploads]（也就是包了缩放装饰器的上传），本地保留的却是原图，Web 端刷新后可以按
-     * 「已检查」直接复用这份已缩小的上传副本。清成 null 的附件下次补传会重新走缩放，
-     * 标记随新 id 一起写回；与 `store.ts` 的 `file.isImage && serverId !== null` 一致。
+     * `imageSizeChecked` 只在「图片且拿到了有效 serverId」时为真（本地保留的是原图，Web 刷新后可
+     * 按「已检查」复用缩小后的上传副本）；与 `store.ts` 的 `file.isImage && serverId !== null` 一致。
      */
     private fun saveServerIds(sessionId: String, serverIds: Map<String, String?>) {
         if (serverIds.isEmpty()) {
@@ -1265,10 +1219,8 @@ class ChatStore(
     }
 
     /**
-     * 服务端判定 file_id 失效时，清掉对应附件的 serverId，下一次补齐会重新上传。
-     *
-     * 报错里点名了 file_id 就只重置这些；没点名（代理模式下点名的是上游 id，匹配不到本地附件）
-     * 就退化为重置本次请求用到的全部附件。返回 true 表示值得重发一次。
+     * 服务端判定 file_id 失效时，清掉对应附件的 serverId，下一次补齐会重新上传。报错点名了就只
+     * 重置这些；没点名（代理模式下点名的是上游 id）退化为重置本次请求用到的全部附件。
      */
     private fun reuploadInvalidatedFiles(
         sessionId: String,

@@ -17,13 +17,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 附件上传的语义，对应 `src/services/chat/store.ts` 的 `prepareFiles` / `retryUpload` /
- * `reuploadInvalidatedFiles`。
- *
- * 判据都是「发出去的请求长什么样」与「会话里留下的 serverId 对不对」——上传本身在真机上验，
- * 这里用假上传器把失败、失效、重试这些分支控住。
- */
 class ChatStoreUploadTest {
 
     private fun imageFile(id: String = "f1") =
@@ -69,56 +62,20 @@ class ChatStoreUploadTest {
         val written = ChatSession.from(fake.docs[id]!!).visibleMessages[0] as Message.User
         assertEquals("f1", written.files[0].serverId, "serverId 要落盘")
         assertEquals(ReplyStatus.DONE, (store.session(id)!!.visibleMessages[1] as Message.Assistant).status)
+
+        val bareSource = FakeReplySource().apply { events = textEvents("图里有猫") }
+        val bare = newStore(FakeSessions(), bareSource)
+        bare.init()
+        bare.newChat()
+        assertTrue(bare.send("", listOf(imageFile())))
+        bare.awaitIdle()
+        val bareQuestion = bare.session(bare.state.value.activeId!!)!!.visibleMessages[0] as Message.User
+        assertEquals("", bareQuestion.content)
+        assertEquals(1, bareQuestion.files.size)
     }
 
     @Test
-    fun `只有附件没有文字也能发送`() = runBlocking {
-        val fake = FakeSessions()
-        val source = FakeReplySource().apply { events = textEvents("图里有猫") }
-        val store = newStore(fake, source)
-        store.init()
-        store.newChat()
-
-        assertTrue(store.send("", listOf(imageFile())))
-        store.awaitIdle()
-
-        val question = store.session(store.state.value.activeId!!)!!.visibleMessages[0] as Message.User
-        assertEquals("", question.content)
-        assertEquals(1, question.files.size)
-    }
-
-    @Test
-    fun `草稿附件传不上去时留在输入框，发送被拒且不建会话`() = runBlocking {
-        val fake = FakeSessions()
-        val uploads = FakeUploads().apply { failure = ApiException(0, "network", "连不上服务器") }
-        val source = FakeReplySource().apply { events = textEvents("不该走到这里") }
-        val store = newStore(fake, source, uploads = uploads)
-        store.init()
-        store.newChat()
-
-        store.setDraftText(null, "看图")
-        assertNull(store.addDraftFiles(null, listOf(imageFile())))
-        // 还在传：发送按钮点不动，也不建会话。
-        assertFalse(store.send("看图"))
-        assertTrue(store.state.value.sessions.isEmpty())
-        store.awaitState { store.getDraft(null).attachments.single().upload is DraftUpload.Failed }
-
-        // 传失败：文字与附件都还在草稿里（与 Web 的 `prepareDraftMessage` 同一条规则）。
-        assertFalse(store.send("看图"))
-        store.awaitIdle()
-
-        val draft = store.getDraft(null)
-        assertEquals("看图", draft.text, "发送失败不该清掉文字")
-        val attachment = draft.attachments.single()
-        val failed = attachment.upload as? DraftUpload.Failed ?: error("应为 Failed：${attachment.upload}")
-        assertTrue(failed.retryable, "网络错误值得重试")
-        assertTrue(store.state.value.sessions.isEmpty(), "发送被拒就不该建会话")
-        assertTrue(source.bodies.isEmpty(), "附件没传上去就不该发请求")
-        assertTrue(fake.docs.isEmpty(), "更不该落盘")
-    }
-
-    @Test
-    fun `草稿附件重试成功后可以发送`() = runBlocking {
+    fun `草稿附件传不上去时留在输入框，发送被拒；重试成功后可以发送`() = runBlocking {
         val fake = FakeSessions()
         val uploads = FakeUploads().apply { failure = ApiException(0, "network", "连不上服务器") }
         val source = FakeReplySource().apply { events = textEvents("好了") }
@@ -128,8 +85,19 @@ class ChatStoreUploadTest {
 
         store.setDraftText(null, "看图")
         assertNull(store.addDraftFiles(null, listOf(imageFile())))
-        store.awaitState { store.getDraft(null).attachments.single().upload is DraftUpload.Failed }
         assertFalse(store.send("看图"))
+        assertTrue(store.state.value.sessions.isEmpty())
+        store.awaitState { store.getDraft(null).attachments.single().upload is DraftUpload.Failed }
+
+        assertFalse(store.send("看图"))
+        store.awaitIdle()
+        val draft = store.getDraft(null)
+        assertEquals("看图", draft.text, "发送失败不该清掉文字")
+        val failed = draft.attachments.single().upload as? DraftUpload.Failed
+            ?: error("应为 Failed：${draft.attachments.single().upload}")
+        assertTrue(failed.retryable, "网络错误值得重试")
+        assertTrue(fake.docs.isEmpty(), "更不该落盘")
+        assertTrue(source.bodies.isEmpty(), "附件没传上去就不该发请求")
 
         uploads.failure = null
         store.retryDraftAttachment(null, "f1")
@@ -184,8 +152,6 @@ class ChatStoreUploadTest {
 
     @Test
     fun `回复上的重试入口能重新补传历史附件`() = runBlocking {
-        // 草稿传不上去时根本发不出去（上一条测试），所以「upload 错 + 重试」只剩一条来源：
-        // 从服务端读回的历史提问里有附件、本地有原件但没有 DeepSeek file_id，补传失败。
         val fake = FakeSessions()
         fake.docs["s1"] = linearDoc(
             "s1",
@@ -236,7 +202,6 @@ class ChatStoreUploadTest {
         store.selectSession("s1")
         store.ensureSessionLoaded("s1").join()
 
-        // 第一次重试：补传仍失败 → 还是 upload 错，用户可以再点。
         assertTrue(store.retryUpload("s1", "a1"))
         store.awaitIdle()
         val failedAgain = store.session("s1")!!.visibleMessages[1] as Message.Assistant
@@ -317,7 +282,6 @@ class ChatStoreUploadTest {
 
         val body = source.bodies.single()
         val messages = body["messages"] as JsonArray
-        // 历史里那张只有元数据的图片不该出现文件块：这一轮只剩文本（没有快照，所以提问在第一条）。
         assertEquals(4, messages.size, "历史一轮 + 本轮快照 + 新提问")
         assertEquals("这张图里是什么", (messages[0] as JsonObject).str("content"))
         assertTrue(body.toString().contains("再问一次"))

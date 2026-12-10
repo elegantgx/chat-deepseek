@@ -1,25 +1,14 @@
 package com.elegantgx.deepseek.data.connection
 
 /**
- * 一屏一个对象，名字照抄 `docs/android/mockups/screens/` 下每张稿子的文件名。
+ * 一屏一个对象，名字照抄 `docs/android/mockups/screens/` 的稿子名，对着
+ * `docs/android-product.md` §8.1 的出口表能一行一行对。
  *
- * 不另起一套「连接状态」名字，是因为「代码状态」和「设计稿」只要有两套名字，
- * 早晚会漂：多一个状态没人发现，少一个状态要到真机才看见。对象名等于稿子名，
- * 对着 `docs/android-product.md` §8.1 那张出口表能一行一行对。
+ * 07 / 15 / 17 不占路由：它们是 06 / 14 / 16 的错误渲染（看 `UiState.error`）。
  *
- * 07 / 15 / 17 不在这里：它们是 06 / 14 / 16 的**错误渲染**，同一屏换文案，
- * 不占路由。要判「现在是不是错误态」看 `UiState.error`。
- *
- * **服务器是屏的属性，不是 `UiState` 的属性**（2026-11-30 改）。以前
- * `UiState.origin: String?` 一个可空字段同时表示「本机」和「还没选」，于是
- * 「本机屏 + 远程地址」这种自相矛盾的状态**能被构造出来**，真机上就串了台
- * （46 上输本机密码、请求打到远程）。现在分三类：
- *
- * - [LocalRoute]：本机屏，**没有地方存地址**，想串也串不了；
- * - [RemoteRoute]：远程屏，[RemoteRoute.origin] 是必填构造参数，**不可能没有地址**；
- * - 通用屏：带一个 [Server]，用 `Local` / `Remote(地址)` 明确说出站在哪台上。
- *
- * 于是「本机屏带着远程地址」在类型上就写不出来，不再靠约定和测试兜底。
+ * **服务器是屏的属性，不是 `UiState` 的属性**：本机屏 [LocalRoute] 没地方存地址，
+ * 远程屏 [RemoteRoute] 的地址是必填参数，通用屏带一个 [Server]。这样「本机屏带着
+ * 远程地址」在类型上就写不出来。
  */
 sealed interface Route {
     /** 这一屏站在哪台服务器上；`null` = 还没选（只有 01/02/03/14，它们不属于任何一台）。 */
@@ -42,11 +31,8 @@ sealed interface Route {
     }
 
     /**
-     * 02 切换或添加服务器。首次进来只有「连接本机 / 连接远程」，日常有「当前」徽章。
-     *
-     * [current] 是「**从哪台切走**」：本屏不属于任何一台（所以 [server] 永远是 null），
-     * 但换服务器时要靠它决定收尾动作——从远程切走要先关掉那个会话。
-     * 它和 `server` 是两个问题，别合并成一个可空值，那正是这轮重构要清掉的老毛病。
+     * 02 切换或添加服务器。[current] 是「从哪台切走」（本屏不属于任何一台，[server] 恒为 null），
+     * 换服务器时靠它决定收尾——从远程切走要先关掉那个会话。
      */
     data class Picker(val current: Server?) : Route {
         override val server: Server? get() = null
@@ -211,10 +197,7 @@ sealed interface Route {
 }
 
 /**
- * 日志与临时脚手架用的短名。
- *
- * 刻意不写成稿子编号（「09」那种）：编号只在 `docs/android-product.md` 的表里稳定，
- * 代码里改名时它就该跟着变，写死编号反而要求两处同时维护。
+ * 日志与临时脚手架用的短名。刻意不写稿子编号：编号只在 `docs/android-product.md` 表里稳定。
  */
 fun Route.label(): String = when (this) {
     Route.Launch -> "① 启动"

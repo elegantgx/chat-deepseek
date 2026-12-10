@@ -10,19 +10,12 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * 删除会话 / 清空历史时，App 私有目录（`files/attachments`）里原件的清理。
- *
- * 服务端会清掉独占附件，但本地那几份字节不会自己消失（见产品文档 §12.3 的已知缺口）。
- * 判据是「删完之后本地还剩哪些原件」，不是调了几次 delete；删除失败必须一个字节都不动。
- */
 class ChatStoreDeleteTest {
 
     private fun imageFile(id: String = "f1") =
         OutgoingFile(id, "图.png", isImage = true, mimeType = "image/png", bytes = byteArrayOf(1, 2, 3))
 
-    /** 一份带附件的历史提问：「会话不在内存里」时只能靠 GET 补读来知道它用了哪些原件。 */
-    private fun sessionWithAttachment(id: String, fileId: String) = linearDoc(
+        private fun sessionWithAttachment(id: String, fileId: String) = linearDoc(
         id,
         listOf(
             buildJsonObject {

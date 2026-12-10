@@ -25,13 +25,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 状态层的整库替换，对应 `src/services/chat/store.ts` 的 `replaceHistory` 与
- * `backup.ts` 的三个入口。
- *
- * 这几条错了的后果都是「历史没了或混了」：导入失败却清掉旧记录、导入期间用户还能发消息把
- * 旧会话写回去、导出读到一半被清空。所以每条都同时断言**结果**与**期间的守卫**。
- */
 class ChatStoreHistoryTest {
 
     private val png = byteArrayOf(
@@ -229,8 +222,7 @@ class ChatStoreHistoryTest {
 
     // ---------- helpers ----------
 
-    /** 捕获一次应当失败的挂起调用；返回的异常由调用方断言类型。 */
-    private suspend fun failureOf(block: suspend () -> Unit): Throwable = try {
+        private suspend fun failureOf(block: suspend () -> Unit): Throwable = try {
         block()
         throw AssertionError("这次调用应当失败")
     } catch (e: Throwable) {

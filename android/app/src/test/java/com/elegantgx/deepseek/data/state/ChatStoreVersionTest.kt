@@ -16,13 +16,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * 切版本与续写的语义，对应 `src/services/chat/store.ts` 的
- * `selectMessageVersion` / `continueReply`。
- *
- * 切版本只改「选中的下一条」，续写是把同一条回复接着写完——两者都不新建消息（续写不新建，
- * 只把原回复重新置为 pending），所以断言重点是**树的选中位**与**块有没有接在后面**。
- */
 class ChatStoreVersionTest {
 
     @Test
@@ -189,8 +182,7 @@ class ChatStoreVersionTest {
         put("createdAt", 1)
     }
 
-    /** 被停止的回复：`prefix=true` 才能续写，`status=stopped` 才允许。 */
-    private fun stoppedReply(
+        private fun stoppedReply(
         id: String,
         text: String,
         thinking: Boolean = false,

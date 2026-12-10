@@ -72,18 +72,6 @@ internal class ByteSizedLruCache<K : Any, V : Any>(
             totalBytes -= sizeOf(entry.value)
         }
     }
-
-    @Synchronized
-    fun clear() {
-        entries.clear()
-        totalBytes = 0
-    }
-
-    @Synchronized
-    fun sizeBytes(): Int = totalBytes
-
-    @Synchronized
-    fun size(): Int = entries.size
 }
 
 /** 内存里的位图缓存，逐出看的是 Bitmap 的 `byteCount`（像素字节数）。 */
@@ -93,10 +81,6 @@ internal object MermaidImageCache {
     fun get(cacheKey: String): Bitmap? = cache.get(cacheKey)
 
     fun put(cacheKey: String, bitmap: Bitmap) = cache.put(cacheKey, bitmap)
-
-    fun clear() = cache.clear()
-
-    fun sizeBytes(): Int = cache.sizeBytes()
 }
 
 /**

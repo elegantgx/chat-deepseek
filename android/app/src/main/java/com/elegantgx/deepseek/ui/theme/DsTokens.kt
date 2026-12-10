@@ -13,14 +13,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 自有设计系统的原始 token，**唯一事实源**是 `docs/android/mockups/mockup.css`。
- *
- * 这里刻意只放稿子里出现的色值，不映射 Material3 的语义角色（primary/surfaceVariant…）：
- * 稿子用的是 `--bg`/`--text-2`/`--brand-soft` 这类原始 token，M3 的槽位对不齐，
- * 硬映射会得到「颜色对了但控件还是 Material 味」的第二套事实源。
- *
- * 明暗两套同名 token 由 [DeepseekTheme][com.elegantgx.deepseek.ui.DeepseekTheme] 切换；
- * 需要区分明暗的地方读 `LocalDarkTheme`（代码块、Mermaid 仍照 Web 的主题表）。
+ * 自有设计系统的原始 token，唯一事实源是 `docs/android/mockups/mockup.css`。只放稿子里出现的
+ * 原始值，不映射 M3 语义角色——硬映射会得到第二套事实源。明暗两套由 [DeepseekTheme] 切换。
  */
 @Immutable
 data class DsColors(
@@ -267,8 +261,6 @@ object DsShapes {
     val attachImage = RoundedCornerShape(10.dp)
     val attachFile = RoundedCornerShape(18.dp)
     val attachSent = RoundedCornerShape(14.dp)
-    val iconBlock = RoundedCornerShape(12.dp)
-    val closeCircle = RoundedCornerShape(999.dp)
 }
 
 /** 稿子里的关键尺寸；写在这里，不散落到各屏。 */
@@ -303,17 +295,9 @@ object DsDimens {
     val actionIcon = 16.dp
     val actionGap = 10.dp
     val branchButtonW = 22.dp
-    val branchButtonH = 24.dp
     val branchIcon = 14.dp
     val scrollBottom = 36.dp
 
-    val composerDockH = 16.dp
-    val composerDockBottom = 6.dp
-    val composerPadH = 12.dp
-    val composerPadV = 6.dp
-    val inputLineMin = 42.dp
-    val inputPadH = 16.dp
-    val inputPadTop = 12.dp
     val toggleHeight = 34.dp
     val togglePadH = 12.dp
     val toggleGap = 10.dp
@@ -322,7 +306,6 @@ object DsDimens {
     val sendMargin = 14.dp
     val sendIcon = 14.dp
     val addIcon = 30.dp
-    val caveatTop = 6.dp
 
     val sheetHead = 56.dp
     val sheetClose = 32.dp

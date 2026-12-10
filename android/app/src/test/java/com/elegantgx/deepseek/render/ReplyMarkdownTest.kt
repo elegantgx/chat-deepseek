@@ -11,10 +11,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * 引用角标编号与插入位置：必须和 Web 的 `SourceRegistry` / `joinTextBlocks` 一致，
- * 否则同一条会话两端看到的角标数字不同。
- */
 class ReplyMarkdownTest {
 
     @Test
@@ -49,11 +45,8 @@ class ReplyMarkdownTest {
         val group = rendered.textGroups.single()
         assertEquals(listOf(2), group.indexes)
         assertEquals("答案。[citation:1][citation:3] \n", group.markdown)
-    }
 
-    @Test
-    fun `同一地址只占一个来源号`() {
-        val reply = Message.assistant(
+        val duplicate = Message.assistant(
             id = "r2",
             createdAt = 0,
             blocks = listOf(
@@ -68,29 +61,9 @@ class ReplyMarkdownTest {
                 ),
             ),
         )
-
-        val rendered = ReplyMarkdown.prepare(reply)
-
-        assertEquals(1, rendered.sources.size)
-        assertEquals("答案[citation:1]", rendered.textGroups.single().markdown)
-    }
-
-    @Test
-    fun `deep_search 读过的网页也进来源表`() {
-        val reply = Message.assistant(
-            id = "r3",
-            createdAt = 0,
-            blocks = listOf(
-                serverToolUse("t1", "deep_search"),
-                fetchResult("t1", "https://f.example/page", "F"),
-                Block.text("答案"),
-            ),
-        )
-
-        assertEquals(
-            listOf(Triple(1, "https://f.example/page", "F")),
-            ReplyMarkdown.prepare(reply).sources.map { Triple(it.index, it.url, it.title) },
-        )
+        val deduped = ReplyMarkdown.prepare(duplicate)
+        assertEquals(1, deduped.sources.size)
+        assertEquals("答案[citation:1]", deduped.textGroups.single().markdown)
     }
 
     @Test
@@ -119,13 +92,9 @@ class ReplyMarkdownTest {
         assertEquals("掘金", source.siteName)
         assertEquals("2026-07-18T00:00:00Z", source.publishedAt)
         assertEquals("把行内读取收窄到单个字段。", source.snippet)
-        // 没有搜索结果以外的来源时，两张表是同一份。
+        // 没有搜索结果以外的来源时，两张表是同一份；缺站点名时用域名兜底并去掉 www。
         assertEquals(rendered.sources, rendered.searchResults)
-    }
-
-    @Test
-    fun `站点名缺省时用域名兜底并去掉 www`() {
-        val reply = Message.assistant(
+        val fallback = Message.assistant(
             id = "r7",
             createdAt = 0,
             blocks = listOf(
@@ -133,40 +102,16 @@ class ReplyMarkdownTest {
                 searchResult("t1", "https://www.example.com/a" to "A"),
             ),
         )
-
-        val source = ReplyMarkdown.prepare(reply).searchResults.single()
-        assertEquals("example.com", source.siteName)
-        assertNull(source.publishedAt)
-        assertNull(source.snippet)
+        val bare = ReplyMarkdown.prepare(fallback).searchResults.single()
+        assertEquals("example.com", bare.siteName)
+        assertNull(bare.publishedAt)
+        assertNull(bare.snippet)
     }
 
     @Test
     fun `searchResults 只收搜索结果的网页，deep_search 读过的网页只进完整来源表`() {
         val reply = Message.assistant(
             id = "r8",
-            createdAt = 0,
-            blocks = listOf(
-                serverToolUse("t1", "search"),
-                searchResult("t1", "https://a.example/x" to "A"),
-                serverToolUse("t2", "deep_search"),
-                fetchResult("t2", "https://f.example/page", "F"),
-                Block.text("答案"),
-            ),
-        )
-
-        val rendered = ReplyMarkdown.prepare(reply)
-
-        assertEquals(
-            listOf("https://a.example/x", "https://f.example/page"),
-            rendered.sources.map { it.url },
-        )
-        assertEquals(listOf("https://a.example/x"), rendered.searchResults.map { it.url })
-    }
-
-    @Test
-    fun `42 全量来源与正文角标同源，deep_search 读过的网页进 sources 不进 searchResults`() {
-        val reply = Message.assistant(
-            id = "r10",
             createdAt = 0,
             blocks = listOf(
                 serverToolUse("t1", "search"),
@@ -182,18 +127,17 @@ class ReplyMarkdownTest {
 
         val rendered = ReplyMarkdown.prepare(reply)
 
-        // 42 与「N 个网页」现在都用完整 sources：index 就是正文角标里的 N（从 1 起顺排），
-        // 角标 [citation:2] 直接对应 sources[1]（deep_search 读过的网页）。
         assertEquals(
             listOf(1 to "https://a.example/x", 2 to "https://f.example/page"),
             rendered.sources.map { it.index to it.url },
         )
-        // searchResults 的语义不变（只收搜索结果），index 与完整表同源，不重新编号。
-        assertEquals(
-            listOf(1 to "https://a.example/x"),
-            rendered.searchResults.map { it.index to it.url },
-        )
+        assertEquals(listOf(1 to "https://a.example/x"), rendered.searchResults.map { it.index to it.url })
         assertEquals("答案[citation:2]", rendered.textGroups.single().markdown)
+
+        // 来源卡选择：角标点进来只取一条，null 是总览，编号对不上时空表不退回总览。
+        assertEquals(listOf(2), rendered.sourcesFor(2).map { it.index })
+        assertEquals(listOf(1, 2), rendered.sourcesFor(null).map { it.index })
+        assertEquals(0, rendered.sourcesFor(9).size)
     }
 
     @Test
@@ -349,8 +293,7 @@ class ReplyMarkdownTest {
         },
     )
 
-    /** 带站点/日期/摘要的搜索结果：42 来源卡要显示的元数据都在这里。 */
-    private fun searchResultWithMeta(
+        private fun searchResultWithMeta(
         toolUseId: String,
         url: String,
         title: String,

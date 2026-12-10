@@ -10,17 +10,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 冷启动「回到上次那台」的选人规则。
- *
- * 这一层不碰 ipc/网络/Keystore，纯数据，所以能在 JVM 里钉住：
- * 登出只清当前服务器的凭据，但「上次用的是谁」不能跟着被清掉。
- */
 class ProfilePickTest {
 
     @Test
     fun 最近用过的那台优先_哪怕它已经登出() {
-        // 真机那一串：本机最后在用、刚登出（没有凭据）；远程更早登录、cookie 还在。
         val local = profile(
             id = "local",
             kind = ServerProfile.Kind.LOCAL,
@@ -37,7 +30,6 @@ class ProfilePickTest {
 
         val picked = pickLastUsed(ProfileBook(profiles = listOf(remote, local)))
 
-        // 不能因为本机没 cookie 就跳到远程：那等于用户没让换服务器，App 自己换了。
         assertEquals("local", picked?.profile?.id)
         assertFalse(picked!!.account.hasLiveCredential())
     }

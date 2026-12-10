@@ -51,14 +51,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 消息里的图片附件：缩略图与全屏查看。
- *
- * 3a-1 只保证「看得见、点得开」：缩略图是原生 Material3 的方块（圆角 96dp），
- * 点开是全屏黑底大图 + 「关闭」；海报式网格、按比例裁切、手势缩放、保存都留 3a-2。
- *
- * 原件读取走 [com.elegantgx.deepseek.data.runtime.ChatRuntime.attachmentBytes]：
- * 本地那份优先，导入的历史附件再问服务端要。解码放在 IO 线程并按目标长边采样
- * （[displayImageSampleSize]），缩略图和大图分别进同一个按字节数封顶的 LruCache。
+ * 消息里的图片附件：缩略图与全屏查看。原件读取走 ChatRuntime.attachmentBytes（本地优先），
+ * 解码在 IO 上并按目标长边采样，缩略图/大图共用一个按字节封顶的 LruCache。
  */
 
 /** 96dp 缩略图在 3x 屏上约 288px；取 256 让它落在 [256, 512) 的采样档里，够清晰也不费内存。 */

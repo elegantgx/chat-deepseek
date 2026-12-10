@@ -5,13 +5,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * SSE 分帧与事件映射的纯逻辑测试。
- *
- * 用例的形状来自真机抓到的流（`docs/android-render.md` §5.1）：`message_start, content_block_start,
- * ping, content_block_delta, content_block_stop, message_delta, message_stop`。
- * `ping` 必须被忽略——它出现的次数不确定，把它当事件或当结束都会让界面错乱。
- */
 class StreamParsingTest {
 
     private val parser = StreamEventParser()
@@ -36,25 +29,19 @@ class StreamParsingTest {
     }
 
     @Test
-    fun `event 缺省为 message，冒号后的一个空格被吃掉`() {
+    fun `event 缺省为 message，冒号后的一个空格被吃掉，空行切事件`() {
         val decoder = SseDecoder()
         decoder.push("data:{x:1}")
-        val event = decoder.push("").single()
+        val plain = decoder.push("").single()
+        assertEquals("message", plain.event)
+        assertEquals("{x:1}", plain.data, "冒号后没有空格时不能吃掉第一个字符")
 
-        assertEquals("message", event.event)
-        assertEquals("{x:1}", event.data, "冒号后没有空格时不能吃掉第一个字符")
-    }
-
-    @Test
-    fun `两个事件按空行切开`() {
-        val decoder = SseDecoder()
         decoder.push("event: a")
         decoder.push("data: 1")
         val first = decoder.push("").single()
         decoder.push("event: b")
         decoder.push("data: 2")
         val second = decoder.push("").single()
-
         assertEquals("a" to "1", first.event to first.data)
         assertEquals("b" to "2", second.event to second.data)
     }
@@ -87,30 +74,24 @@ class StreamParsingTest {
     }
 
     @Test
-    fun `message_delta 带自动标题且原样保留空白`() {
-        // 去空白是状态层的决定（trim 后再判空），解析层只负责搬字段。
-        val event = parser.parse(
+    fun `message_delta 带自动标题且保留空白，拒绝细节与搜索用量原样解析`() {
+        val titled = parser.parse(
             """{"type":"message_delta","delta":{"stop_reason":"end_turn","title":" 潮汐是怎么形成的 "},"usage":{"input_tokens":9,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":2}}""",
         ) as StreamEvent.MessageDelta
+        assertEquals(" 潮汐是怎么形成的 ", titled.title)
 
-        assertEquals(" 潮汐是怎么形成的 ", event.title)
-    }
-
-    @Test
-    fun `message_delta 带拒绝细节与搜索用量`() {
-        val event = parser.parse(
+        val refused = parser.parse(
             """{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","category":null,"explanation":null}},"usage":{"input_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5,"server_tool_use":{"web_search_requests":2,"tool_search":1}}}""",
         ) as StreamEvent.MessageDelta
-
-        assertEquals(StopReason.REFUSAL, event.stopReason)
+        assertEquals(StopReason.REFUSAL, refused.stopReason)
         assertEquals(
             """{"type":"refusal","category":null,"explanation":null}""",
-            event.stopDetails?.toString(),
+            refused.stopDetails?.toString(),
             "拒绝细节原样保存，不在解析层解释",
         )
-        assertEquals(2, event.usage?.webSearchRequests)
-        assertEquals(1, event.usage?.toolSearch)
-        assertEquals(5, event.usage?.outputTokens)
+        assertEquals(2, refused.usage?.webSearchRequests)
+        assertEquals(1, refused.usage?.toolSearch)
+        assertEquals(5, refused.usage?.outputTokens)
     }
 
     @Test
@@ -125,7 +106,7 @@ class StreamParsingTest {
     }
 
     @Test
-    fun `思考块与签名增量`() {
+    fun `思考块与签名增量按类型解析`() {
         val start = parser.parse(
             """{"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":""}}""",
         ) as StreamEvent.BlockStart
@@ -135,6 +116,13 @@ class StreamParsingTest {
             """{"type":"content_block_delta","index":1,"delta":{"type":"signature_delta","signature":"sig"}}""",
         ) as StreamEvent.BlockDelta
         assertEquals(Delta.Signature("sig"), delta.delta)
+
+        val opaque = parser.parse(
+            """{"type":"content_block_start","index":2,"content_block":{"type":"web_search_tool_result","tool_use_id":"t1","kind":"search","content":[]}}""",
+        ) as StreamEvent.BlockStart
+        val block = opaque.block as ContentBlock.Opaque
+        assertEquals("web_search_tool_result", block.type)
+        assertEquals("t1", block.payload["tool_use_id"].toString().trim('"'))
     }
 
     @Test
@@ -148,16 +136,5 @@ class StreamParsingTest {
 
         val block = start.block as ContentBlock.Text
         assertEquals(listOf(Citation("https://a.example", "A", "x")), block.citations)
-    }
-
-    @Test
-    fun `联网工具块原样保留，不在这里猜结构`() {
-        val start = parser.parse(
-            """{"type":"content_block_start","index":2,"content_block":{"type":"web_search_tool_result","tool_use_id":"t1","kind":"search","content":[]}}""",
-        ) as StreamEvent.BlockStart
-
-        val block = start.block as ContentBlock.Opaque
-        assertEquals("web_search_tool_result", block.type)
-        assertEquals("t1", block.payload["tool_use_id"].toString().trim('"'))
     }
 }

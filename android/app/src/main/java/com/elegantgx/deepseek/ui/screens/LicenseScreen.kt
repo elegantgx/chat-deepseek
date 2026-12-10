@@ -30,17 +30,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 开源许可（13 的「开源许可」出口）。
- *
- * 这一页是分发义务的一环：安装包里带着 GPL-2.0 + 链接例外的 JLaTeXMath、Apache-2.0 的
- * Compose/Kotlin、MIT 的 Mermaid 等第三方代码，许可要求「随产物提供可查的许可信息」。
- * 所以照成熟许可页的形态做：
- * - 顶部一句说明，然后**按许可证分组**列组件（组标题就是许可证名）；
- * - 每行「组件名 + 版本」，点开是这个组件的许可全文（assets 的 `licenses` 目录，离线可读）；
- * - 正文页用返回钮/系统返回都退回列表，不换路由（13 的返回仍然回设置）。
- *
- * 读这个页面的是**用户**：不写实现细节、不写仓库路径、不写「哪个文件引用了它」。
- * GPL 组需要一句人话解释「MIT 的 App 里为什么有 GPL 的库」，见 `android_license_gpl_note`。
+ * 开源许可（13 的出口）。这一页是分发义务的一环：安装包带着 GPL-2.0+例外的 JLaTeXMath、
+ * Apache-2.0 的 Compose/Kotlin、MIT 的 Mermaid 等，许可要求随产物提供可查信息。
+ * 按许可证分组列组件，点开是 assets 里的许可全文（离线可读）；正文页用返回退回列表、不换路由。
+ * 读页面的是用户：不写实现细节与仓库路径。GPL 组另有一句人话解释。
  */
 @Composable
 fun LicenseScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
@@ -90,10 +83,8 @@ fun LicenseScreen(ui: UiState, onEvent: (UiEvent) -> Unit) {
 private data class OpenedLicense(val entry: LicenseEntry, val licenseTitle: UiText)
 
 /**
- * 许可全文页：组件名作标题、许可证名作副标题，正文原样显示 assets 里的文本。
- *
- * 许可原文是英文法条，按 14/21 排版（`DsType.legal`），换行保留；不做 Markdown 解析，
- * 因为原文就是纯文本，解析反而可能吃掉制表/缩进。
+ * 许可全文页：组件名作标题、许可证名作副标题，正文原样显示 assets 文本（14/21 排版、保留
+ * 换行，不做 Markdown 解析——原文就是纯文本，解析反而会吃掉缩进）。
  */
 @Composable
 private fun LicenseTextScreen(

@@ -19,14 +19,11 @@ import java.io.IOException
 /**
  * `POST /api/v1/stream` 的读取端，对应 web 的 `streamMessage`。
  *
- * 契约（真机实测过，见 `docs/android-render.md` §5.1）：
- * - 响应头 `Content-Type` 不是 `text/event-stream` 时，body 是普通 JSON 错误；
- * - 事件稀疏，`ping` 与未知类型必须忽略，不能当结束；
- * - **收到 `message_stop` 才算正常结束**，在此之前 EOF 一律算 `interrupted`；
- * - 流内 `error` 帧要抛出，而不是当普通事件吞掉。
+ * 契约（真机实测过，见 `docs/android-render.md` §5.1）：`Content-Type` 不是 `text/event-stream`
+ * 时 body 是普通 JSON 错误；`ping` 与未知类型必须忽略；**收到 `message_stop` 才算正常结束**，
+ * 之前 EOF 一律算 `interrupted`；流内 `error` 帧要抛出。
  *
- * 取消的局限要写清楚：[flow] 里的读是阻塞的，收集方取消后要等下一行到达才会真正停下。
- * 聊天界面落地时若需要「点停止立刻断」，换成 `callbackFlow` + `call.cancel()`；现在不提前抽象。
+ * 局限：[flow] 里的读是阻塞的，取消要等下一行到达才真正停下；现在不提前换成 `callbackFlow`。
  */
 class StreamClient(
     private val http: OkHttpClient,

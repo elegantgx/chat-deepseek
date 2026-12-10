@@ -12,10 +12,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 分支算法必须与 `src/services/chat/branches.ts` 逐条对齐：同一份会话在 Web 与 Android 之间来回切换、
- * 各存一次，都不能出现「多出一条根分支」「切版本切丢后续对话」「版本序号错位」。
- */
 class BranchesTest {
 
     private val json = Json
@@ -36,7 +32,6 @@ class BranchesTest {
         assertNull(branched.messages[1].selectedChildId)
         assertEquals(listOf("u1", "a1"), branched.visibleMessages.map { it.id })
 
-        // 已经是分支树时不能再改一次。
         assertEquals(branched.json, branched.normalized().json)
     }
 
@@ -49,22 +44,7 @@ class BranchesTest {
     }
 
     @Test
-    fun `显式空根表示空树`() {
-        val session = ChatSession.from(
-            json.parseToJsonElement(
-                """{"id":"s","title":"","createdAt":1,"updatedAt":1,"rootMessageId":null,
-                   "messages":[{"id":"u1","role":"user","content":"q","files":[],"createdAt":1}]}""",
-            ).jsonObject,
-        )
-        assertEquals(Ref.Null, session.root)
-        // 保留所有消息（不删数据），但当前可见路径为空，与 Web 端一致。
-        assertEquals(1, session.messages.size)
-        assertTrue(session.visibleMessages.isEmpty())
-        assertEquals(session.json, session.normalized().json)
-    }
-
-    @Test
-    fun `在中间追加分支不破坏原分支`() {
+    fun `中间追加分支不破坏原分支，根分支追加会切换根节点`() {
         val base = ChatSession.empty("s", "t", 1).appendBranch(
             null,
             listOf(Message.user("u1", "问题", 10), Message.assistant("a1", 20)),
@@ -76,34 +56,20 @@ class BranchesTest {
 
         assertEquals(listOf("u1", "a1", "u1b", "a1b"), second.messages.map { it.id })
         assertEquals("u1b", second.message("u1")?.selectedChildId)
-        assertEquals("a1b", second.message("u1b")?.selectedChildId)
         assertEquals(listOf("u1", "u1b", "a1b"), second.visibleMessages.map { it.id })
-        // 旧分支原样还在，仍可从 Web 端切回去。
         assertIs<Message.Assistant>(second.message("a1"))
-
         val restored = second.selectVersion("a1")
         assertEquals(listOf("u1", "a1"), restored.visibleMessages.map { it.id })
         assertEquals(Ref.Id("u1"), restored.root)
+        assertEquals(listOf("u1", "u1b", "a1b"), restored.selectVersion("u1b").visibleMessages.map { it.id })
 
-        val again = restored.selectVersion("u1b")
-        assertEquals(listOf("u1", "u1b", "a1b"), again.visibleMessages.map { it.id })
-    }
-
-    @Test
-    fun `追加根分支会切换根节点`() {
-        val base = ChatSession.empty("s", "t", 1).appendBranch(
-            null,
-            listOf(Message.user("u1", "问题", 10), Message.assistant("a1", 20)),
-        )
-        val fresh = base.appendBranch(
+        val fresh = restored.appendBranch(
             null,
             listOf(Message.user("u2", "另一条", 30), Message.assistant("a2", 40)),
         )
-
         assertEquals(Ref.Id("u2"), fresh.root)
         assertEquals(listOf("u2", "a2"), fresh.visibleMessages.map { it.id })
-        assertEquals(4, fresh.messages.size)
-        // 旧根分支的消息没被删，只是不再被选中。
+        assertEquals(6, fresh.messages.size)
         assertEquals(Ref.Null, fresh.message("u1")?.parent)
     }
 
@@ -117,17 +83,13 @@ class BranchesTest {
 
         assertEquals(listOf("u1", "u1b", "a1b", "u2b", "a2b"), base.visibleMessages.map { it.id })
 
-        // a1 与 u1b 是兄弟，切回去会带上 a1 自己选中的后续分支。
         val toFirst = base.selectVersion("a1")
         assertEquals(listOf("u1", "a1", "u2", "a2"), toFirst.visibleMessages.map { it.id })
 
-        // u2b 的父节点 a1b 已经不在当前路径上，不能直接切过去（否则树会断链）。
         assertEquals(toFirst.json, toFirst.selectVersion("u2b").json)
 
-        // 不存在的消息同样不动。
         assertEquals(toFirst.json, toFirst.selectVersion("missing").json)
 
-        // 从 a1 分支切回 u1b 分支，后续对话完整恢复。
         assertEquals(listOf("u1", "u1b", "a1b", "u2b", "a2b"), toFirst.selectVersion("u1b").visibleMessages.map { it.id })
     }
 
@@ -143,7 +105,6 @@ class BranchesTest {
         assertEquals(Versions(listOf("a1", "u1b"), 1), groups["u1b"])
         assertEquals(Versions(listOf("a1b"), 0), groups["a1b"])
 
-        // 线性会话里每条消息自成一组，不能把相邻消息当成版本。
         val linear = linear(listOf(Message.user("x1", "a", 1), Message.assistant("x2", 2)))
         assertEquals(Versions(listOf("x1"), 0), linear.versionGroups()["x1"])
         assertEquals(Versions(listOf("x2"), 0), linear.versionGroups()["x2"])

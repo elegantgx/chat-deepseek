@@ -15,20 +15,14 @@ import com.elegantgx.deepseek.data.stream.Usage as StreamUsage
 
 /**
  * 流式事件 → 消息，以及回复收尾/续写资格，对应 `src/services/chat/reply.ts` 的
- * `applyEvent` / `settleReply` / `canContinueReply` / `getThinkingSeconds`。
- *
- * 语义必须与 Web 一致，因为两边写的是同一份会话：Web 打开 Android 正在写的回复、或者反过来，
- * 块顺序、思考块的起止时间、拒绝轮次的处理都不能有两套。
- *
- * 这里仍然是**纯函数**：不改传入的消息，也不碰存储；什么时候落盘由状态层决定。
+ * `applyEvent` / `settleReply` / `canContinueReply`。语义必须与 Web 一致（两边写同一份会话）；
+ * 这里是**纯函数**：不改传入的消息，也不碰存储，落盘时机由状态层决定。
  */
 
 /**
  * 把一个流式事件合并进回复：只追加可识别的内容块，用本次请求的临时索引映射处理增量。
- * 跳过的块不占位；续写直接追加到已有内容之后，`message_delta` 更新结束原因与累计用量。
- *
- * [blockIndexes] 是「流里的块序号 → `blocks` 下标」的映射，调用方每次请求新建一个、全程复用；
- * 跳过（不保存）的块不会进去，所以服务端给的 index 出现空洞也不会错位。
+ * [blockIndexes] 是「流里的块序号 → `blocks` 下标」的映射，跳过（不保存）的块不占位，
+ * 服务端给的 index 有空洞也不会错位。
  */
 fun applyEvent(
     reply: Message.Assistant,
@@ -108,10 +102,8 @@ fun settleReply(
 }
 
 /**
- * 只有正常达到输出上限或被停止的回复可续写，报错回复不能续写。
- * 末条限制由调用方判断，拒绝和客户端工具调用不能续写。
- * 本轮含服务端工具调用或结果（含 READ_LINK 和孤立结果块）的回复不能续写。
- * 服务端模板提示不能作为续写前缀。
+ * 只有正常达到输出上限或被停止的回复可续写：报错、拒绝、客户端工具调用、本轮含服务端工具调用
+ * 或结果、服务端模板提示都不能当前缀；末条限制由调用方判断。
  */
 fun canContinueReply(reply: Message.Assistant): Boolean {
     if (!reply.prefix) {
@@ -127,10 +119,6 @@ fun canContinueReply(reply: Message.Assistant): Boolean {
     return reply.status == ReplyStatus.STOPPED ||
         (reply.status == ReplyStatus.DONE && stopReason == StopReason.MAX_TOKENS.wire)
 }
-
-/** 思考用时（秒），至少 1 秒。 */
-fun getThinkingSeconds(startedAt: Long, endedAt: Long): Long =
-    maxOf(1L, Math.round((endedAt - startedAt) / 1000.0))
 
 private fun Block.blocksContinue(): Boolean =
     this is Block.ServerToolUse ||

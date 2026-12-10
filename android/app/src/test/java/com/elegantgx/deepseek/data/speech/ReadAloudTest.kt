@@ -17,18 +17,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 朗读播放器的收尾语义，对应 Web 端 `src/services/speech/readAloud.ts`：
- * 同一条再点 = 停止；换一条 = 停旧读新；读完/异常/停止/释放都要把状态、Job、出口收干净。
- *
- * 音频焦点部分用 fake 驱动：起播前申请、被拒不建轨道、读完/异常/停止/释放归还、
- * 永久失焦停止、短暂失焦暂停与恢复、DUCK 降音量。真正的 AudioTrack 与 AudioManager
- * 不在这里出现——JVM 上 android.media 只是 stub。
- *
- * 全部跑在 `Dispatchers.Unconfined` 上：toggle 后 Job 立刻开始收集，emit 的副作用同步可见，
- * 用例不依赖延迟。断言前统一用 [awaitCondition] 等副作用：SharedFlow 的 emit 返回与消费者
- * 处理之间没有顺序保证。
- */
 class ReadAloudTest {
 
     @Test
@@ -191,126 +179,99 @@ class ReadAloudTest {
     }
 
     @Test
-    fun `起播前先申请焦点，被拒时不建轨道并走错误通道`() = runBlocking {
-        val h = Harness()
-        h.focus.granted = false
+    fun `起播前先申请焦点，拿到之后才建轨道，被拒时走错误通道`() = runBlocking {
+        val denied = Harness()
+        denied.focus.granted = false
         val errors = mutableListOf<UiText>()
-        h.scope.launch { h.player.errors.collect { errors += it } }
+        denied.scope.launch { denied.player.errors.collect { errors += it } }
 
-        h.player.toggle("m1") { error("没拿到焦点就不该开始收流") }
+        denied.player.toggle("m1") { error("没拿到焦点就不该开始收流") }
 
-        assertEquals(1, h.focus.requestCount)
-        assertEquals(0, h.factoryCalls, "没拿到焦点就不能建 AudioTrack")
-        assertNull(h.player.playingMessageId.value)
-        assertEquals(0, h.focus.abandonCount, "没拿到焦点就没有可归还的")
+        assertEquals(1, denied.focus.requestCount)
+        assertEquals(0, denied.factoryCalls, "没拿到焦点就不能建 AudioTrack")
+        assertNull(denied.player.playingMessageId.value)
+        assertEquals(0, denied.focus.abandonCount, "没拿到焦点就没有可归还的")
         awaitCondition { errors.isNotEmpty() }
         assertEquals(
             listOf(UiText.res(R.string.android_tts_audio_focus)),
             errors,
             "要告诉用户为什么没声",
         )
-        assertEquals(listOf("request"), h.order, "顺序必须是先申请焦点")
-        h.release()
-    }
+        assertEquals(listOf("request"), denied.order, "顺序必须是先申请焦点")
+        denied.release()
 
-    @Test
-    fun `拿到焦点之后才建轨道`() = runBlocking {
         val h = Harness()
-        val sink = FakeSink()
-        h.queue(sink)
-        val chunks = MutableSharedFlow<ByteArray>()
-
-        h.player.toggle("m1") { chunks }
-
+        h.queue(FakeSink())
+        h.player.toggle("m1") { MutableSharedFlow() }
         assertEquals(listOf("request", "sink"), h.order.take(2), "先申请焦点、再建轨道")
         assertEquals(1, h.focus.requestCount)
         h.release()
     }
 
     @Test
-    fun `永久失焦停止播放并清理`() = runBlocking {
-        val h = Harness()
-        val sink = FakeSink()
-        h.queue(sink)
-        val chunks = MutableSharedFlow<ByteArray>()
-        h.player.toggle("m1") { chunks }
-        chunks.send(byteArrayOf(1, 2))
-        awaitCondition { sink.written.size == 2 }
+    fun `永久失焦停止并清理，短暂失焦暂停恢复，DUCK 降音`() = runBlocking {
+        val lost = Harness()
+        val lostSink = FakeSink()
+        lost.queue(lostSink)
+        val lostChunks = MutableSharedFlow<ByteArray>()
+        lost.player.toggle("m1") { lostChunks }
+        lostChunks.send(byteArrayOf(1, 2))
+        awaitCondition { lostSink.written.size == 2 }
+        lost.focus.emit(FocusChange.LOSS)
+        assertNull(lost.player.playingMessageId.value, "永久失焦要停止")
+        assertEquals(1, lostSink.releaseCount, "永久失焦要释放轨道")
+        assertEquals(1, lost.focus.abandonCount, "永久失焦要归还焦点")
+        lostChunks.send(byteArrayOf(9, 9))
+        assertTrue(lostSink.written.contentEquals(byteArrayOf(1, 2)), "停止后不能再有写入")
+        assertEquals(0, lostSink.pauseCount + lostSink.resumeCount, "永久失焦是停止，不该走暂停/恢复")
+        lost.release()
 
-        h.focus.emit(FocusChange.LOSS)
-
-        assertNull(h.player.playingMessageId.value, "永久失焦要停止")
-        assertEquals(1, sink.releaseCount, "永久失焦要释放轨道")
-        assertEquals(1, h.focus.abandonCount, "永久失焦要归还焦点")
-        chunks.send(byteArrayOf(9, 9))
-        assertTrue(sink.written.contentEquals(byteArrayOf(1, 2)), "停止后不能再有写入")
-        assertEquals(0, sink.pauseCount + sink.resumeCount, "永久失焦是停止，不该走暂停/恢复")
-        h.release()
-    }
-
-    @Test
-    fun `短暂失焦暂停，恢复后继续播放`() = runBlocking {
-        val h = Harness()
-        val sink = FakeSink()
-        h.queue(sink)
-        val chunks = MutableSharedFlow<ByteArray>()
-        h.player.toggle("m1") { chunks.take(2) }
-        chunks.send(byteArrayOf(1, 2))
-        awaitCondition { sink.written.size == 2 }
-
-        h.focus.emit(FocusChange.LOSS_TRANSIENT)
-
-        awaitCondition { sink.pauseCount == 1 }
-        assertEquals("m1", h.player.playingMessageId.value, "短暂失焦是暂停，不是停止")
-        assertEquals(0, h.focus.abandonCount, "暂停期间还持有焦点")
-
-        h.focus.emit(FocusChange.GAIN)
-
-        awaitCondition { sink.resumeCount == 1 }
-        // 恢复后同一位置继续写：这一条还能正常读完。
-        chunks.send(byteArrayOf(3, 4))
-        awaitCondition { h.player.playingMessageId.value == null }
+        val pause = Harness()
+        val pauseSink = FakeSink()
+        pause.queue(pauseSink)
+        val pauseChunks = MutableSharedFlow<ByteArray>()
+        pause.player.toggle("m1") { pauseChunks.take(2) }
+        pauseChunks.send(byteArrayOf(1, 2))
+        awaitCondition { pauseSink.written.size == 2 }
+        pause.focus.emit(FocusChange.LOSS_TRANSIENT)
+        awaitCondition { pauseSink.pauseCount == 1 }
+        assertEquals("m1", pause.player.playingMessageId.value, "短暂失焦是暂停，不是停止")
+        assertEquals(0, pause.focus.abandonCount, "暂停期间还持有焦点")
+        pause.focus.emit(FocusChange.GAIN)
+        awaitCondition { pauseSink.resumeCount == 1 }
+        pauseChunks.send(byteArrayOf(3, 4))
+        awaitCondition { pause.player.playingMessageId.value == null }
         assertTrue(
-            sink.written.contentEquals(byteArrayOf(1, 2, 3, 4)),
+            pauseSink.written.contentEquals(byteArrayOf(1, 2, 3, 4)),
             "恢复后要接着写，不重放也不丢字节",
         )
-        h.release()
+        pause.release()
+
+        val duck = Harness()
+        val duckSink = FakeSink()
+        duck.queue(duckSink)
+        val duckChunks = MutableSharedFlow<ByteArray>()
+        duck.player.toggle("m1") { duckChunks }
+        duckChunks.send(byteArrayOf(1, 2))
+        awaitCondition { duckSink.written.size == 2 }
+        duck.focus.emit(FocusChange.DUCK)
+        awaitCondition { duckSink.volume == 0.2f }
+        assertEquals("m1", duck.player.playingMessageId.value, "DUCK 不停止播放")
+        duck.focus.emit(FocusChange.GAIN)
+        awaitCondition { duckSink.volume == 1f }
+        assertEquals("m1", duck.player.playingMessageId.value)
+        duck.release()
     }
 
-    @Test
-    fun `DUCK 降低音量，GAIN 恢复`() = runBlocking {
-        val h = Harness()
-        val sink = FakeSink()
-        h.queue(sink)
-        val chunks = MutableSharedFlow<ByteArray>()
-        h.player.toggle("m1") { chunks }
-        chunks.send(byteArrayOf(1, 2))
-        awaitCondition { sink.written.size == 2 }
-
-        h.focus.emit(FocusChange.DUCK)
-
-        awaitCondition { sink.volume == 0.2f }
-        assertEquals("m1", h.player.playingMessageId.value, "DUCK 不停止播放")
-
-        h.focus.emit(FocusChange.GAIN)
-
-        awaitCondition { sink.volume == 1f }
-        assertEquals("m1", h.player.playingMessageId.value)
-        h.release()
-    }
-
-    /** 每个用例一套干净的作用域、假出口与假焦点；`io` 也用 Unconfined，播放逻辑同步跑完。 */
-    private class Harness {
+        private class Harness {
         private val scopeJob = Job()
         val scope = CoroutineScope(Dispatchers.Unconfined + scopeJob)
         private val pending = mutableListOf<FakeSink>()
 
-        /** 焦点申请/建轨/归还的先后顺序，用来断言「先申请、后建轨」。 */
-        val order = mutableListOf<String>()
+                val order = mutableListOf<String>()
         val focus = FakeAudioFocus(order)
 
-        /** 建了几次出口；用来断言「同一条停止时不该多建一条」。 */
-        var factoryCalls = 0
+                var factoryCalls = 0
             private set
 
         val player = ReadAloudPlayer(
@@ -334,8 +295,7 @@ class ReadAloudTest {
         }
     }
 
-    /** 假出口：记下写进来的字节与焦点动作；释放做成幂等，和 [AudioTrackSink] 的契约一致。 */
-    private class FakeSink : PcmSink {
+        private class FakeSink : PcmSink {
         private val data = mutableListOf<Byte>()
         private var closed = false
 
@@ -346,12 +306,10 @@ class ReadAloudTest {
         var resumeCount = 0
             private set
 
-        /** AudioTrack 的默认音量是 1f；DUCK 断言看它。 */
-        var volume = 1f
+                var volume = 1f
             private set
 
-        /** 所有写入按顺序拼起来；播放器会切片写，断言看内容而不是每次 write 的边界。 */
-        val written: ByteArray
+                val written: ByteArray
             get() = synchronized(this) { data.toByteArray() }
 
         override fun write(buffer: ByteArray, offset: Int, size: Int): Int = synchronized(this) {
@@ -385,11 +343,7 @@ class ReadAloudTest {
         }
     }
 
-    /**
-     * 假音频焦点：只有拿到并真正持有焦点才算「held」，[abandonCount] 只为真实归还计数，
-     * 这样「重复 stop 不该重复归还」也能断言。
-     */
-    private class FakeAudioFocus(private val order: MutableList<String>) : AudioFocus {
+        private class FakeAudioFocus(private val order: MutableList<String>) : AudioFocus {
         var granted = true
         var requestCount = 0
             private set
@@ -427,12 +381,10 @@ class ReadAloudTest {
     }
 }
 
-/** 发一块假 PCM；带超时，避免取消后的残留订阅让 emit 永远挂着把测试拖死。 */
 private suspend fun MutableSharedFlow<ByteArray>.send(chunk: ByteArray) {
     withTimeout(5_000) { emit(chunk) }
 }
 
-/** 等条件成立；流式副作用是异步的，断言前必须等它跑到。 */
 private suspend fun awaitCondition(predicate: () -> Boolean) {
     withTimeout(5_000) {
         while (!predicate()) {

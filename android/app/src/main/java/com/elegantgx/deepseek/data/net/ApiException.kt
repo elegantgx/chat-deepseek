@@ -36,5 +36,20 @@ class ApiException(
             message = "连不上服务器：${cause.message ?: cause.javaClass.simpleName}",
             cause = cause,
         )
+
+        /** 响应读不懂（服务端没给出合法信封）：`status = -1`。 */
+        fun invalidResponse(message: String) = ApiException(
+            status = -1,
+            code = "invalid_response",
+            message = message,
+        )
+
+        /** 未登录/会话失效；[uiText] 给界面一句准确的本地文案。 */
+        fun unauthorized(message: String = "未登录", uiText: UiText? = null) = ApiException(
+            status = 401,
+            code = "unauthorized",
+            message = message,
+            uiText = uiText,
+        )
     }
 }

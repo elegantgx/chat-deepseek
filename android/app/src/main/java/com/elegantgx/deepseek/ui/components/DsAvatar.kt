@@ -13,12 +13,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * 服务端头像（data URL）→ [ImageBitmap]，解码在 IO 上；空串或解不出来返回 null。
- *
- * 27 账号页（72dp 大头像）与 12 抽屉底部账户行（36dp 小头像）显示的是**同一张**服务端头像，
- * 所以解码只留这一份，调用方只决定尺寸/回退画法（首字母或稿子的人像图标）。
- *
- * 键是 data URL 本身：上传成功回填 `ConnectionInfo.avatar` 后自动重解。
- * 只解自己写进服务端的 `data:image/...;base64,...`；任何异常都回退给调用方，不把解码细节带进组合。
+ * 27 账号页与 12 抽屉账户行显示同一张头像，所以解码只留这一份；键是 data URL 本身。
  */
 @Composable
 fun rememberAvatarBitmap(dataUrl: String): ImageBitmap? {

@@ -18,40 +18,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * 录音器的状态机：松手拿到全部 PCM、取消丢弃、到上限自动收尾、设备异常上报。
- *
- * 真机的 `AudioRecord` 在 JVM 上只是 stub，所以录音出口换成脚本化的 [PcmSource]；
- * 这里验的是「读循环 / 停止 / 取消 / 上限」之间那几处最容易写错的地方。
- */
 class VoiceRecorderTest {
 
     @Test(timeout = 10_000)
-    fun `停止时返回松手前的全部 PCM`() = runBlocking {
+    fun `停止时返回松手前的全部 PCM，取消则丢弃已录到的数据`() = runBlocking {
         val first = ByteArray(10) { 1 }
         val second = ByteArray(10) { 2 }
         val source = ScriptedSource(listOf(first, second))
         val recorder = VoiceRecorder(this, Dispatchers.Default) { source }
-
         recorder.start(onLimit = {})
         withTimeout(5_000) { while (source.readCount.get() < 2) delay(5) }
-
         val pcm = recorder.stop()
-
         assertEquals(20, pcm!!.size)
         assertArrayEquals(first + second, pcm)
-    }
 
-    @Test(timeout = 10_000)
-    fun `取消丢弃已录到的数据`() = runBlocking {
-        val source = ScriptedSource(listOf(ByteArray(32) { 3 }))
-        val recorder = VoiceRecorder(this, Dispatchers.Default) { source }
-
-        recorder.start(onLimit = {})
-        withTimeout(5_000) { while (source.readCount.get() < 1) delay(5) }
-        recorder.cancel()
-
-        assertNull("取消的录音不能返回给界面上传", recorder.stop())
+        val cancelSource = ScriptedSource(listOf(ByteArray(32) { 3 }))
+        val cancelled = VoiceRecorder(this, Dispatchers.Default) { cancelSource }
+        cancelled.start(onLimit = {})
+        withTimeout(5_000) { while (cancelSource.readCount.get() < 1) delay(5) }
+        cancelled.cancel()
+        assertNull("取消的录音不能返回给界面上传", cancelled.stop())
     }
 
     @Test(timeout = 20_000)
@@ -69,39 +55,26 @@ class VoiceRecorderTest {
     }
 
     @Test(timeout = 10_000)
-    fun `设备打不开时上报文案并返回空录音`() = runBlocking {
+    fun `设备打不开时上报文案并返回空录音，录音中不能重复开始`() = runBlocking {
         val source = ScriptedSource(failOnStart = true)
         val recorder = VoiceRecorder(this, Dispatchers.Default) { source }
         val error = async(start = CoroutineStart.UNDISPATCHED) { recorder.errors.first() }
 
         assertTrue("建出口成功就算 start 成功，设备错误在后台报", recorder.start(onLimit = {}))
-
-        assertEquals(
-            UiText.res(R.string.android_recording_failed),
-            withTimeout(5_000) { error.await() },
-        )
+        assertEquals(UiText.res(R.string.android_recording_failed), withTimeout(5_000) { error.await() })
         assertNull(recorder.stop())
+
+        val repeatSource = ScriptedSource(emptyList())
+        val repeat = VoiceRecorder(this, Dispatchers.Default) { repeatSource }
+        assertTrue(repeat.start(onLimit = {}))
+        assertFalse(repeat.start(onLimit = {}))
+        repeat.cancel()
+        repeat.stop()
+        repeat.release()
+        assertFalse(repeat.start(onLimit = {}))
     }
 
-    @Test(timeout = 10_000)
-    fun `录音中不能重复开始，release 之后也不能再开始`() = runBlocking {
-        val source = ScriptedSource(emptyList())
-        val recorder = VoiceRecorder(this, Dispatchers.Default) { source }
-
-        assertTrue(recorder.start(onLimit = {}))
-        assertFalse(recorder.start(onLimit = {}))
-        recorder.cancel()
-        recorder.stop()
-        recorder.release()
-
-        assertFalse(recorder.start(onLimit = {}))
-    }
-
-    /**
-     * 脚本化录音出口：[chunks] 顺序吐出，吐完就阻塞等 [release]——真实 AudioRecord 的
-     * read 也是阻塞的，停止必须能把它叫醒，否则这里会挂住测试。
-     */
-    private class ScriptedSource(
+        private class ScriptedSource(
         private val chunks: List<ByteArray> = emptyList(),
         private val failOnStart: Boolean = false,
         private val endless: Boolean = false,

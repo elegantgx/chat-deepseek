@@ -9,23 +9,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 逐行照 `docs/android-product.md` §8.1 的出口表断言。
- *
- * 两个方向都要：表里有的边必须走通（[出口表逐行成立]），表外的任何「状态 × 事件」
- * 必须原样返回（[表外的事件一律原样返回]）。后者才是防 if 地狱的那一半——漏写的行为
- * 会以「多了条边」的形式红出来。
- *
- * 服务器现在跟着屏走（[Route.server]），所以每行不再有「origin 该不该是空」这种断言，
- * 只剩「去哪一屏」和「这一屏带着哪台」。比较用 [Route.label]，载荷由各行的 `check` 单独断言。
- */
-/** 输入被拒的本地文案（用例只关心「事件原样进 UiState.error」，不关心具体措辞）。 */
 private val HOST_MISSING = UiText.res(R.string.android_origin_no_host, "url" to "https://x")
 private val BACKUP_Failed = UiText.raw("归档损坏")
 
 class ConnectionMachineTest {
-    /** 「这一屏 × 这一类事件」在表里有没有被断言过。按**类**记，不按载荷：同屏不同服务器是同一条边。 */
-    private val handled = mutableSetOf<Pair<Class<*>, Class<*>>>()
+        private val handled = mutableSetOf<Pair<Class<*>, Class<*>>>()
 
     private fun edge(from: UiState, event: UiEvent, to: Route? = null, check: (UiState) -> Unit = {}) {
         handled += from.route.javaClass to event.javaClass
@@ -570,13 +558,7 @@ class ConnectionMachineTest {
         allRows()
     }
 
-    /**
-     * 没有任何一屏只有入口没有出口。
-     *
-     * 这一条是「真机上点进去出不来」的直接翻译：凡是能画的屏，扫一遍全部事件，
-     * 至少要有一个能让 [UiState.route] 变。01/11/37 是根，它们本身也有出口（选服务器、抽屉）。
-     */
-    @Test
+        @Test
     fun 每一屏都至少有一个出口() {
         val dead = allRoutes.filter { route ->
             allEvents.none { transition(UiState(route = route), it).route != route }
@@ -584,14 +566,7 @@ class ConnectionMachineTest {
         assertEquals(emptyList(), dead, "这些屏点了没反应：$dead")
     }
 
-    /**
-     * 挂上忙碌状态，就必须有命令把它解下来。
-     *
-     * 反面例子就是真机上那一屏：按钮按下去、转圈出来、然后永远转下去——因为
-     * [effects] 对那一格返回了空表，没有任何事件会再回来。忙碌态不是一个装饰，
-     * 它意味着「有一条命令在飞」，所以必须能在命令表里找到它。
-     */
-    @Test
+        @Test
     fun 挂上忙碌就必须有命令解下来() {
         for (route in allRoutes) {
             for (event in allEvents) {
@@ -606,14 +581,7 @@ class ConnectionMachineTest {
         }
     }
 
-    /**
-     * **登录命令带走的是这一屏的服务器，不是某个可空字段。**
-     *
-     * 真机那一串（46 上输本机密码、请求打到远程、连撞三次 401）能发生，就是因为命令
-     * 自己不带目标，执行时去读一个可能过期的共享字段。现在 46 与 16 是两个不同的屏，
-     * 目标由屏的类型给出，这条断言把「命令里的目标」钉死。
-     */
-    @Test
+        @Test
     fun 登录命令带走当前屏的服务器() {
         val local = effects(UiState(route = Route.LocalLogin), UiEvent.SubmitLogin("u", "p"))
         assertEquals(listOf<Effect>(Effect.Login(Server.Local, "u", "p")), local)
@@ -633,16 +601,7 @@ class ConnectionMachineTest {
         )
     }
 
-    /**
-     * 返回栈里不能混两台服务器，也不能和当前屏对不上。
-     *
-     * 服务器现在是每屏自带的（[Route.server]），「本机屏带着远程地址」这种状态写不出来，
-     * 所以剩下唯一会漂的东西是**栈**：压进去的时候还对着上一台。换服务器时整条清空
-     * 就是这条不变量的保证，这里穷举输入把它钉住。
-     *
-     * 穷举输入而不是可达状态：可达状态是无限的（抽屉 → 设置 → … 可以一直压栈不返回）。
-     */
-    @Test
+        @Test
     fun 栈里不会混两台服务器() {
         val frames = listOf(
             Route.Launch,
@@ -670,13 +629,7 @@ class ConnectionMachineTest {
         }
     }
 
-    /**
-     * 真机上串台那一串，原样再走一遍：换服务器之后不能再返回到上一台的屏。
-     *
-     * 上面那条断言的是「单步输出自洽」；这条断言的是**跨步的后果**——
-     * 换服务器是硬重置，旧屏必须从栈里消失，而不只是「暂时没人看」。
-     */
-    @Test
+        @Test
     fun 换服务器后返回不落回上一台() {
         // 18（远程详情）→ 02 → 选远程 → 03 → 返回 → 02 → 返回
         var s = UiState(
@@ -709,13 +662,7 @@ class ConnectionMachineTest {
         assertFalse(t.route is Route.RemoteDetail, "选本机后一路返回落回了远程 18")
     }
 
-    /**
-     * 起点要自洽：栈里最多一台服务器，且不能和当前屏打架。
-     *
-     * 不带上这条，穷举里会混进「02 声称从没选过、栈里却压着一台远程」「01 带着来路」
-     * 这种**根本走不到**的输入，然后要求实现迁就它们——那是测试在制造 bug，不是抓 bug。
-     */
-    private fun selfConsistent(route: Route, stack: List<Route>): Boolean {
+        private fun selfConsistent(route: Route, stack: List<Route>): Boolean {
         val servers = stack.mapNotNull { it.server }.distinct()
         if (servers.size > 1) return false
         when (route) {
@@ -740,8 +687,7 @@ class ConnectionMachineTest {
         }
     }
 
-    /** 冷启动直接落在非根屏（栈是空的）时，返回必须有个去处，不能原地不动。 */
-    @Test
+        @Test
     fun 栈空时返回到01() {
         for (route in allRoutes) {
             if (route == Route.Launch) continue
@@ -766,8 +712,7 @@ class ConnectionMachineTest {
     private companion object {
         const val REMOTE = "https://chat.example.com"
 
-        /** 聊天子屏（38/39/42/43）的载荷：哪条消息、哪个网页。 */
-        const val MSG = "msg-1"
+                const val MSG = "msg-1"
         const val PAGE_URL = "https://a.example/x?y=1"
         const val PAGE_TITLE = "示例网页"
 
@@ -805,7 +750,7 @@ class ConnectionMachineTest {
             UiEvent.OpenDataManage, UiEvent.OpenLanguage, UiEvent.OpenAppearance, UiEvent.OpenFontSize,
             UiEvent.OpenLicense, UiEvent.OpenUsername, UiEvent.OpenPassword, UiEvent.SubmitUsername,
             UiEvent.SubmitPassword, UiEvent.SwitchUser, UiEvent.OpenApiKey, UiEvent.SubmitApiKey,
-            UiEvent.ExportHistory, UiEvent.OpenImport, UiEvent.OpenDeleteAll, UiEvent.Logout,
+            UiEvent.OpenImport, UiEvent.OpenDeleteAll, UiEvent.Logout,
             UiEvent.ConfirmLogout, UiEvent.SubmitOrigin(REMOTE), UiEvent.SubmitLogin("u", "p"),
             UiEvent.Connect, UiEvent.Disconnect, UiEvent.Reconnect, UiEvent.LongPressMessage(MSG),
             UiEvent.SelectText(MSG), UiEvent.CopyText, UiEvent.SelectAll, UiEvent.Regenerate, UiEvent.Speak,

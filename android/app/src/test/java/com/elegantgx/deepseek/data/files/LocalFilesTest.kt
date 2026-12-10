@@ -12,11 +12,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 原件存储：发送前落一份，之后即使进程重启也能补传（网页端靠 IndexedDB 做这件事）。
- *
- * 两个判据：写进去能一模一样读回来；id 不能变成路径——附件 id 来自界面，不能假设它干净。
- */
 class LocalFilesTest {
 
     private lateinit var dir: File
@@ -39,7 +34,6 @@ class LocalFilesTest {
         store.save("f1", bytes)
         assertContentEquals(bytes, store.load("f1"))
 
-        // 覆盖写：同一 id 再存一次要拿到新内容，且不留临时文件。
         store.save("f1", byteArrayOf(7))
         assertContentEquals(byteArrayOf(7), store.load("f1"))
         assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") }, "临时文件必须收掉")

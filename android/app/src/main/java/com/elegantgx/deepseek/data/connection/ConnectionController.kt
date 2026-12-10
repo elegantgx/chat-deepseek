@@ -20,15 +20,10 @@ import javax.inject.Singleton
 
 /**
  * 状态机的执行器：**收事件 → 查表转移 → 发命令 → 把结果当事件再喂回去**。
+ * 这一层没有任何「如果……就去……」，分支都在 [transition] 与 [effects] 两张纯函数表里。
  *
- * 这一层里没有任何「如果……就去……」。所有分支要么在 [transition] 的表里，
- * 要么在 [effects] 的命令表里，两处都是纯函数、都有测试。这里只剩机械动作。
- *
- * **为什么所有事件串行**：现在命令会真的发网络/起进程，两个事件交错时后到的可能基于
- * 已经被推翻的状态做决定（旧代码里「登出请求在飞时用户又点了连接」就是这个坑）。
- * 一把 [gate] 把整条链路锁成串行，命令的回报也在这把锁里回灌，所以状态推进永远是一步一步的。
- *
- * 进程级单例：Activity 重建不能重来一次冷启动，[boot] 自己幂等。
+ * 一把 [gate] 把整条链路（含命令回报）锁成串行，避免两个事件基于已被推翻的状态做决定。
+ * 进程级单例：Activity 重建不能重来一次冷启动。
  */
 @Singleton
 class ConnectionController @Inject constructor(
@@ -76,10 +71,8 @@ class ConnectionController @Inject constructor(
     }
 
     /**
-     * 走一步：先转移，再执行这一步要求的命令，把命令的结果当事件递归回灌。
-     *
-     * 递归而不是循环，是因为每条命令最多回报一个事件、回报的事件不会再发命令（表里没有
-     * 「命令的结果直接产生命令」的边），所以深度天然是 1。真正的顺序写在 [effects] 里。
+     * 走一步：先转移，再执行命令，把结果当事件递归回灌。每条命令最多回报一个事件、
+     * 回报的事件不再发命令，所以递归深度天然是 1。
      */
     private suspend fun dispatch(event: UiEvent) {
         val before = _state.value
@@ -103,11 +96,8 @@ class ConnectionController @Inject constructor(
     }
 
     /**
-     * 执行一条命令，返回它要回报的事件；没什么可报的返回 null。
-     *
-     * **超时与异常都必须变成事件**：命令卡住或抛异常时，如果没有回报事件，
-     * 状态机会永远停在那个 busy 上（比如一直显示「正在启动…」，一个按钮都没有）。
-     * 所以这里宁可报一个「失败」，也不能让「没有下文」成为可能。
+     * 执行一条命令，返回它要回报的事件。**超时与异常都必须变成事件**：否则状态机会永远停在
+     * busy 上（一直「正在启动…」，一个按钮都没有）。
      */
     private suspend fun run(effect: Effect): UiEvent? = try {
         withTimeout(EFFECT_TIMEOUT_MS) { execute(effect) }

@@ -6,10 +6,10 @@ import com.elegantgx.deepseek.data.profile.Account
 import com.elegantgx.deepseek.data.profile.ProfileBook
 import com.elegantgx.deepseek.data.profile.ProfileStore
 import com.elegantgx.deepseek.data.profile.ServerProfile
+import com.elegantgx.deepseek.support.MockServerRule
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
@@ -21,16 +21,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 2a 的核心结论全在这里：**登录 → 凭据加密落盘 → 换一个进程（新 SessionManager）仍能恢复**，
- * 以及 401 清凭据、CSRF 失效自动重取。
- *
- * 用 MockWebServer 而不是真服务端：这些行为的判据是「发出去的请求长什么样」，
- * 尤其是「重新恢复时 Cookie 头有没有带上」。
- */
 class SessionManagerTest {
 
-    private val server = MockWebServer()
+    @get:org.junit.Rule
+    val http = MockServerRule()
+    private val server get() = http.server
     private lateinit var dir: File
     private lateinit var profiles: ProfileStore
     private lateinit var manager: SessionManager
@@ -38,7 +33,6 @@ class SessionManagerTest {
 
     @BeforeTest
     fun setUp() {
-        server.start()
         target = ServerTarget.Remote(server.url("/").toString().trimEnd('/'))
         dir = Files.createTempDirectory("session-manager").toFile()
         profiles = ProfileStore(File(dir, ProfileStore.FILE_NAME))
@@ -48,7 +42,6 @@ class SessionManagerTest {
 
     @AfterTest
     fun tearDown() {
-        server.shutdown()
         dir.deleteRecursively()
     }
 
@@ -228,8 +221,7 @@ class SessionManagerTest {
 
     private fun credentials() = CredentialStore(profiles, FakeSecretBox())
 
-    /** 登录会打两发：`POST /auth/login`（拿 cookie）与 `GET /auth/me`（拿 hasApiKey）。 */
-    private fun enqueueLogin(hasApiKey: Boolean = false) {
+        private fun enqueueLogin(hasApiKey: Boolean = false) {
         server.enqueue(loginResponse())
         server.enqueue(meResponse(hasApiKey = hasApiKey))
     }

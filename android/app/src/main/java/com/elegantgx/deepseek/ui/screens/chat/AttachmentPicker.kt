@@ -30,14 +30,8 @@ import java.io.IOException
 import java.util.UUID
 
 /**
- * 附件来源：拍照 / 相册 / 文件三个入口。
- *
- * 来源浮层是**输入卡里的内联一块**（不是弹窗）：[isOpen] 为真时输入卡下方展开三个来源，
- * 同时输入卡的「+」变成「×」（点一下收起）。画法归 `ChatInputBar`，这里只提供状态与动作，
- * 换皮（3a-2 的三块瓷砖）只动界面，不碰三个 launcher。
- *
- * **这里不做数量/大小/格式校验**：校验归状态层的 `addDraftFiles` / `validateDraftFiles`，
- * 三个入口都只是「把来源变成 [OutgoingFile]」。放这里重复一遍，只会出现两处规则慢慢走岔。
+ * 附件来源：拍照 / 相册 / 文件。来源浮层是输入卡里展开的一块（不是弹窗），
+ * 画法归 `ChatInputBar`，这里只给状态与动作；数量/大小/格式校验归状态层，不放两处。
  */
 internal class AttachmentPickerState(
     /** 来源浮层是否展开；输入卡的「+」据此变成「×」。 */
@@ -57,14 +51,9 @@ internal class AttachmentPickerState(
 internal enum class AttachmentSource { CAMERA, GALLERY, FILES }
 
 /**
- * 接线三个来源并返回 [AttachmentPickerState]。
- *
- * - 拍照：`TakePicture` + [FileProvider]，不需要 `CAMERA` 权限（拍照的是系统相机 App）；
- * - 相册：`PickMultipleVisualMedia`，旧系统会自动回退到 `ACTION_OPEN_DOCUMENT`，同样不要存储权限；
- * - 文件：保持原来的 `OpenMultipleDocuments` + 任意 MIME 语义不变。
- *
- * 只有「相册」用系统图片选择器而不是 `ACTION_GET_CONTENT`：通配选择器会把相机/下载目录里的
- * 视频也放进来，而视频格式不在上传白名单里，选了必被拒；相册只收图片，少走一次必然失败的拒绝。
+ * 接线三个来源并返回 [AttachmentPickerState]：拍照 `TakePicture` + FileProvider、
+ * 相册 `PickMultipleVisualMedia`、文件 `OpenMultipleDocuments`；都不需要存储权限。
+ * 相册用系统图片选择器而不是通配选择器：后者会放进白名单外的视频，必然被拒。
  */
 @Composable
 internal fun rememberAttachmentPicker(
@@ -203,12 +192,8 @@ private fun createPhotoFile(context: Context): File {
 }
 
 /**
- * 把相机写完的临时文件读成 [OutgoingFile]，读完就删。
- *
- * 上传用的是内存里的 `bytes`，临时文件只是在「系统相机写盘」与「本进程读回」之间打一个中转；
- * 留着的话用户每拍一张就在 cache 里多一张原图，直到系统清缓存才消失。
- * 读失败返回 null（调用方按整批放弃处理），空文件同理：相机返回成功却没写内容时，
- * 传一个 0 字节附件上去只会让服务端报错。
+ * 把相机写完的临时文件读成 [OutgoingFile]，读完就删（上传用的是内存 bytes）。
+ * 读失败或空文件返回 null：0 字节附件只会让服务端报错。
  */
 internal fun readCapturedPhoto(file: File): OutgoingFile? {
     try {

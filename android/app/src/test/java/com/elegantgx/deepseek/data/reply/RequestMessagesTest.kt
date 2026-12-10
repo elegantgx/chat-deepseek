@@ -13,12 +13,6 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * 请求上下文规则的契约，逐条对照 `src/services/chat/reply.ts` 的 `toRequestMessages`。
- *
- * 这些规则错了不会报错，只会让模型「记性不对」：失败轮次混进上下文、历史思考没被丢掉、
- * 读链接少了签名导致网页上下文丢失。所以断言到请求体 JSON 这一层。
- */
 class RequestMessagesTest {
 
     private val json = Json
@@ -84,10 +78,7 @@ class RequestMessagesTest {
 
         val params = toRequestMessages(history, user("本轮"))
 
-        assertEquals(
-            expected("""[{"role":"user","content":"本轮"}]"""),
-            paramsJson(params),
-        )
+        assertEquals(expected("""[{"role":"user","content":"本轮"}]"""), paramsJson(params))
     }
 
     @Test
@@ -123,6 +114,17 @@ class RequestMessagesTest {
                 ]""",
             ),
             paramsJson(params),
+        )
+
+        val unsigned = assistant(listOf(toolUse("t1"), fetchResult("t1", null), Block.text("答")))
+        assertEquals(
+            expected(
+                """[
+                    {"role":"user","content":"本轮"},
+                    {"role":"assistant","content":[{"type":"text","text":"答"}]}
+                ]""",
+            ),
+            paramsJson(toRequestMessages(emptyList(), user("本轮"), prefix = unsigned)),
         )
     }
 
@@ -160,23 +162,6 @@ class RequestMessagesTest {
             ),
             paramsJson(toRequestMessages(emptyList(), user("本轮"), prefix = prefix, thinking = true)),
             "空思考既不保留、也不插空行",
-        )
-    }
-
-    @Test
-    fun `没有签名的读链接连调用带结果都不回传`() {
-        val prefix = assistant(
-            listOf(toolUse("t1"), fetchResult("t1", null), Block.text("答")),
-        )
-
-        assertEquals(
-            expected(
-                """[
-                    {"role":"user","content":"本轮"},
-                    {"role":"assistant","content":[{"type":"text","text":"答"}]}
-                ]""",
-            ),
-            paramsJson(toRequestMessages(emptyList(), user("本轮"), prefix = prefix)),
         )
     }
 
@@ -221,7 +206,6 @@ class RequestMessagesTest {
             "空 Prefill 会被服务端拒绝，直接重发原问题",
         )
 
-        // 正文是空白但有有效思考时仍要发：续写靠思考块的签名接上；空白正文原样保留（与 Web 一致）。
         val thinkingOnly = assistant(listOf(Block.thinking("想", "sig", 100), Block.text("   ")))
         assertEquals(
             expected(

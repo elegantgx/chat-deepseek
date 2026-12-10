@@ -67,7 +67,6 @@ import com.elegantgx.deepseek.ui.components.DsMessageTone
 import com.elegantgx.deepseek.ui.components.DsNote
 import com.elegantgx.deepseek.ui.components.DsPill
 import com.elegantgx.deepseek.ui.components.DsPillField
-import com.elegantgx.deepseek.ui.components.DsPillTone
 import com.elegantgx.deepseek.ui.components.DsPrepRow
 import com.elegantgx.deepseek.ui.components.DsPrimaryButton
 import com.elegantgx.deepseek.ui.components.DsSecondaryButton
@@ -88,20 +87,9 @@ import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlinx.coroutines.delay
 
 /**
- * 连接链（01–06、08–10、14/15、16/17、18/19、44/45、46、47）的换装表现层。
- *
- * 事实源是 `docs/android/mockups/screens/{launch,server-*,account-create*}.html` 与 `mockup.css`：
- * 这一轮按稿逐屏核对了结构、间距、按钮形状、错误位置与文案（2026-12-05），不再用
- * 「语义相近的旧文案/旧间距」凑。几处稿件里写死的规矩：
- *
- * - 02 有两套画法（`UiState.firstUse`）：首次只有两个**描边胶囊**动作；日常给当前那台
- *   加「当前」徽章 + 状态，动作用 46 高的**灰底禁用胶囊**「当前使用中」。主按钮在这里是错的。
- * - 整宽动作都是 `.btn-block`（胶囊形），状态卡里的并排按钮才是 12 圆角。
- * - 失败原因（`.loop-note.is-danger`）画在出问题的那张卡下面，不放到页面顶部。
- * - 03/04/05/08 的 `.steps-card` 是三步竖条：数据目录（DI 建好）→ 数据库（ipc 打开）→
- *   本机账户（06 那张表）；09/10 的「本机维护」是三行 64 高的双行设置行。
- *
- * 交互不动：事件名、按钮数量、读到的字段与函数签名保持 3a-1 的样子（`AppRoot` 直接调用）。
+ * 连接链（01–06、08–10、14/15、16/17、18/19、44/45、46、47）的换装表现层，事实源是
+ * `docs/android/mockups/screens/`。交互不动：事件名、按钮数量、字段与函数签名保持 3a-1。
+ * 视觉判据见各屏注释：02 两套画法、整宽动作胶囊形、失败原因贴卡、03/04/05/08 共用步骤卡。
  */
 // ---------- 01 首次启动 ----------
 
@@ -862,7 +850,7 @@ fun RemoteFailedScreen(
 // ---------- 47 退出登录确认 ----------
 
 @Composable
-fun LogoutDialog(ui: UiState, onEvent: (UiEvent) -> Unit) {
+fun LogoutDialog(onEvent: (UiEvent) -> Unit) {
     DsConfirmDialog(
         title = tr(R.string.android_logout_title),
         body = tr(R.string.android_logout_body),
@@ -929,24 +917,17 @@ private fun rememberLocalFacts(
 /** 本机状态卡的三个事实行：监听 / 版本 / 数据目录（数据目录按稿显示 `files/data` 这类相对路径）。 */
 @Composable
 private fun localServerRows(facts: LocalFacts): List<KvLine> {
-    val listen = facts.listen.takeIf { it.isNotBlank() && !it.endsWith(":0") }
     val rows = mutableListOf(
-        KvLine(tr(R.string.android_status_listen), listen ?: tr(R.string.android_service_not_running)),
+        KvLine(tr(R.string.android_status_listen), listenLabel(facts.listen)),
         KvLine(
             tr(R.string.android_version),
             facts.version.ifBlank { BuildConfig.VERSION_NAME },
         ),
     )
     if (facts.dataDir.isNotBlank()) {
-        rows += KvLine(tr(R.string.android_fact_data_dir), dataDirLabel(facts.dataDir))
+        rows += KvLine(tr(R.string.android_fact_data_dir), relativeAppPath(facts.dataDir))
     }
     return rows
-}
-
-/** 绝对路径按稿缩成相对 App 私有目录的写法：`…/files/data` → `files/data`。 */
-private fun dataDirLabel(raw: String): String {
-    val marker = raw.indexOf("/files/")
-    return if (marker >= 0) raw.substring(marker + 1) else raw
 }
 
 /**
@@ -1001,7 +982,7 @@ private fun SystemStatusCard(
                 maxLines = 2,
             )
             if (pill != null) {
-                DsPill(text = pill, tone = DsPillTone.Neutral)
+                DsPill(text = pill)
             }
         }
         if (rows.isNotEmpty()) {
@@ -1179,7 +1160,7 @@ private fun MaintenanceRows(
         } else {
             tr(
                 R.string.android_accounts_summary,
-                "role" to roleLabel(owner.role),
+                "role" to owner.role.label(),
                 "count" to list.size,
             )
         }
@@ -1216,13 +1197,6 @@ private fun MaintenanceRows(
             )
         }
     }
-}
-
-@Composable
-private fun roleLabel(role: AccountRole): String = when (role) {
-    AccountRole.OWNER -> tr(R.string.android_role_owner)
-    AccountRole.ADMIN -> tr(R.string.android_role_admin)
-    AccountRole.USER -> tr(R.string.android_role_user)
 }
 
 /** 切换或添加服务器（稿子 `.settings-card.is-standalone`，与上方卡留 30）。 */

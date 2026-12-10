@@ -57,16 +57,11 @@ private val ERROR_TEXT = UiText.res(R.string.android_tts_failed)
 private val FOCUS_ERROR_TEXT = UiText.res(R.string.android_tts_audio_focus)
 
 /**
- * 朗读播放器：吃 `ApiClient.synthesizeSpeech` 的裸 PCM 流（24 kHz、单声道、16-bit 小端），边收边写 AudioTrack。
+ * 朗读播放器：吃 `ApiClient.synthesizeSpeech` 的裸 PCM 流，边收边写 AudioTrack。
  *
- * 语义照 Web 端 `src/services/speech/readAloud.ts`：同一时间只读一条；同一条再点 = 停止；
- * 换一条 = 停旧读新；发送、停止生成、切会话由调用方调 [stop]。
- *
- * 音频焦点：起播前经 [audioFocus] 申请，拿不到就不建轨道；永久失焦停止、短暂失焦暂停并在
- * 恢复后继续、DUCK 降音量。停止/读完/异常/页面释放四条收尾路径都把焦点还回去。
- *
- * 播放异常一律在这里吞掉（[scope] 是界面层的，漏出去会崩页面），失败只通过 [errors] 发一条文案；
- * 收尾（清状态、取消 Job、释放轨道）在正常读完、异常、[stop]、[release] 四条路径上都必须做完。
+ * 语义照 Web 端 `readAloud.ts`：同一时间只读一条；同一条再点 = 停止；换一条 = 停旧读新。
+ * 音频焦点：起播前申请，永久失焦停止、短暂失焦暂停恢复、DUCK 降音量，四条收尾路径都归还焦点。
+ * 播放异常只通过 [errors] 发一条文案（[scope] 是界面层的，漏出去会崩页面）。
  */
 class ReadAloudPlayer(
     private val scope: CoroutineScope,
@@ -88,11 +83,8 @@ class ReadAloudPlayer(
     val errors: SharedFlow<UiText> = _errors.asSharedFlow()
 
     /**
-     * 串行化「停旧 → 起新」的锁。
-     *
-     * 没有它的话，两次快速 toggle 可能交错成：第二条读到 `current` 还是旧的（还没换掉）、
-     * 各自建一条 AudioTrack 并 play()，于是两路声音叠在一起。锁把「取消旧 Job、释放旧轨、
-     * 建新轨、挂新 Job」做成一个不可分割的动作；[finish] 也用同一把锁判断自己是不是「当前」这一条。
+     * 串行化「停旧 → 起新」的锁：没有它两次快速 toggle 会各建一条 AudioTrack 并 play()，
+     * 两路声音叠在一起；[finish] 也用同一把锁判断自己是不是「当前」这一条。
      */
     private val lock = Any()
 
@@ -154,11 +146,8 @@ class ReadAloudPlayer(
     }
 
     /**
-     * 必须在 [lock] 内调用：取消任务、清状态、释放出口、归还音频焦点。
-     *
-     * 先把状态置 null 再释放轨道，界面不会看到「状态还是正在朗读，但轨道已经被放掉」。
-     * 焦点无论有没有在播都还一次：[abandon] 幂等，request 失败的路径本来就没拿到，
-     * 这样不用为「此刻是否真的持有焦点」再维护一份状态。
+     * 必须在 [lock] 内调用：取消任务、清状态、释放出口、归还焦点。先把状态置 null 再释放轨道，
+     * 界面不会看到「正在朗读但轨道已放掉」；[abandon] 幂等，所以焦点统一还一次。
      */
     private fun stopLocked() {
         val playback = current
@@ -211,14 +200,11 @@ class ReadAloudPlayer(
     }
 
     /**
-     * 按小片阻塞写。切片之间检查取消，stop() 只需要等当前这一片，不用等整块流写完。
+     * 按小片阻塞写，切片之间检查取消，stop() 只需等当前这一片。
      *
-     * 短暂失焦时先等 [Playback.paused] 再写：轨道已经 pause 了，继续往缓冲区塞只会在写满后
-     * 把 io 线程永久堵在 `AudioTrack.write` 上（暂停时缓冲区不会排空），恢复焦点时反而
-     * 拿不到轨道锁。等在这里还顺带把背压传回网络层，不会白收一段注定要丢的音频。
-     *
-     * 负数是 AudioTrack 错误码；如果正是 stop()/release() 放掉轨道导致的，任务已经被取消，
-     * ensureActive 会转成取消收尾，不会给用户弹错误。
+     * 短暂失焦时先等 [Playback.paused] 再写：轨道已 pause，继续塞只会把 io 线程永久堵在
+     * `AudioTrack.write` 上（暂停时缓冲区不排空）。负数是 AudioTrack 错误码；由 stop/release
+     * 放掉轨道导致的错误会随任务取消收尾，不给用户弹错。
      */
     private suspend fun writeAll(playback: Playback, bytes: ByteArray, size: Int) {
         var offset = 0
@@ -331,11 +317,8 @@ class ReadAloudPlayer(
 }
 
 /**
- * 播放出口。真机上是 [AudioTrackSink]；单测里换成 fake，JVM 上的 android.media 只是 stub。
- *
- * `fun interface` 只允许一个抽象方法，所以 [release] / [pause] / [resume] / [setVolume]
- * 都带默认空实现——SAM 转换只为 [write] 保留；真出口与需要断言的 fake 会覆盖它们。
- * 音频焦点变化只通过这几个方法影响声音，播放器本身不直接碰 AudioTrack。
+ * 播放出口。真机上是 [AudioTrackSink]，单测换成 fake（JVM 上 android.media 只是 stub）。
+ * `fun interface` 只允许一个抽象方法，所以 [release]/[pause]/[resume]/[setVolume] 带默认空实现。
  */
 fun interface PcmSink {
     /** 返回实际写入字节数；负数是 AudioTrack 的错误码。 */

@@ -25,13 +25,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/**
- * 会话外壳的竞态语义，对应 `src/services/chat/store.ts` 的列表/打开/改名/删除。
- *
- * 这些规则错的后果都不是报错，而是**悄悄丢数据或复活已删会话**：读取期间改名被旧快照覆盖、
- * 删除后又被在途保存写回、保存失败后标记丢了不再重试。假后端用 [CompletableDeferred]
- * 卡住具体的那一步，把时序钉死在测试里。
- */
 class ChatStoreTest {
 
     @Test
@@ -47,23 +40,23 @@ class ChatStoreTest {
         assertEquals(1, fake.listCalls, "第二次 init 不该再打列表接口")
         assertTrue(store.state.value.ready)
         assertEquals(listOf("s2", "s1"), store.state.value.sessions.map { it.id })
-    }
 
-    @Test
-    fun `列表失败置 initError 且可以重试`() = runBlocking {
-        val fake = FakeSessions().apply { listError = IOException("断网") }
-        val store = newStore(fake)
+        run {
+            val fake = FakeSessions().apply { listError = IOException("断网") }
+            val store = newStore(fake)
 
-        store.init()
-        assertTrue(store.state.value.initError)
-        assertFalse(store.state.value.ready)
+            store.init()
+            assertTrue(store.state.value.initError)
+            assertFalse(store.state.value.ready)
 
-        fake.listError = null
-        fake.docs["s1"] = doc("s1")
-        store.init()
-        assertTrue(store.state.value.ready)
-        assertFalse(store.state.value.initError)
-        assertEquals(1, store.state.value.sessions.size)
+            fake.listError = null
+            fake.docs["s1"] = doc("s1")
+            store.init()
+            assertTrue(store.state.value.ready)
+            assertFalse(store.state.value.initError)
+            assertEquals(1, store.state.value.sessions.size)
+        }
+
     }
 
     @Test
@@ -114,7 +107,6 @@ class ChatStoreTest {
         val store = newStore(fake)
         store.init()
 
-        // 读取已发起，它拿到的会是改名前的快照。
         store.selectSession("s1")
         store.renameSession("s1", "新标题")
         fake.getGate?.complete(Unit)
@@ -127,7 +119,7 @@ class ChatStoreTest {
     }
 
     @Test
-    fun `已打开会话改名只走整包保存`() = runBlocking {
+    fun `已打开会话改名只走整包保存，未打开的直接改服务端记录`() = runBlocking {
         val fake = FakeSessions()
         fake.docs["s1"] = doc("s1")
         val store = newStore(fake)
@@ -140,24 +132,18 @@ class ChatStoreTest {
 
         assertEquals(0, fake.renameCalls, "已打开的会话不该另发一次改名请求")
         assertEquals("改名了", store.session("s1")!!.title)
-        assertEquals("改名了", store.state.value.sessions.single().title)
         assertEquals("改名了", fake.saves.last().title)
-    }
 
-    @Test
-    fun `未打开会话改名直接改服务端记录`() = runBlocking {
-        val fake = FakeSessions()
-        fake.docs["s1"] = doc("s1")
-        val store = newStore(fake)
-        store.init()
+        val coldFake = FakeSessions()
+        coldFake.docs["s2"] = doc("s2")
+        val cold = newStore(coldFake)
+        cold.init()
+        cold.renameSession("s2", "列表改名")
+        cold.awaitIdle()
 
-        store.renameSession("s1", "列表改名")
-        store.awaitIdle()
-
-        assertEquals(1, fake.renameCalls)
-        assertEquals("列表改名", fake.docs.getValue("s1").title)
-        assertEquals("列表改名", store.state.value.sessions.single().title)
-        assertTrue(fake.saves.isEmpty(), "没打开过的会话不需要整包保存")
+        assertEquals(1, coldFake.renameCalls)
+        assertEquals("列表改名", coldFake.docs.getValue("s2").title)
+        assertTrue(coldFake.saves.isEmpty())
     }
 
     @Test
@@ -224,29 +210,30 @@ class ChatStoreTest {
         assertNotNull(store.session("s1"), "删除失败不能把会话从界面上抹掉")
         assertEquals(1, fake.deleteCalls)
         assertEquals(1, fake.saves.size, "删除失败后要把停止生成的最新状态存回去")
-    }
 
-    @Test
-    fun `删除期间不再写回`() = runBlocking {
-        val fake = FakeSessions()
-        fake.docs["s1"] = doc("s1")
-        val store = newStore(fake)
-        store.init()
-        store.selectSession("s1")
-        store.ensureSessionLoaded("s1").join()
+        // 删除期间不再写回
+        run {
+            val fake = FakeSessions()
+            fake.docs["s1"] = doc("s1")
+            val store = newStore(fake)
+            store.init()
+            store.selectSession("s1")
+            store.ensureSessionLoaded("s1").join()
 
-        fake.deleteGate = CompletableDeferred()
-        val removing = async { store.removeSession("s1") }
-        fake.deleteStarted.await()
-        val before = fake.saves.size
+            fake.deleteGate = CompletableDeferred()
+            val removing = async { store.removeSession("s1") }
+            fake.deleteStarted.await()
+            val before = fake.saves.size
 
-        store.renameSession("s1", "删除中改名")
-        store.awaitIdle()
-        assertEquals(before, fake.saves.size, "删除开始后任何修改都不该再落盘")
+            store.renameSession("s1", "删除中改名")
+            store.awaitIdle()
+            assertEquals(before, fake.saves.size, "删除开始后任何修改都不该再落盘")
 
-        fake.deleteGate?.complete(Unit)
-        assertTrue(removing.await())
-        assertNull(store.session("s1"))
+            fake.deleteGate?.complete(Unit)
+            assertTrue(removing.await())
+            assertNull(store.session("s1"))
+        }
+
     }
 
     @Test

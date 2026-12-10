@@ -3,15 +3,8 @@ package com.elegantgx.deepseek.ui.screens.chat
 import kotlin.math.min
 
 /**
- * 发送后的匀速揭示（官方 App 的观感）：从发送时开始，以**固定速度**一直滚，
- * 直到用户气泡完全移出视口、用户触摸或没有内容可滚为止；不按时间结束，也不追内容。
- *
- * 速度按「一屏约 2.5 秒」定：`viewportHeight / 5s`。这样不同屏幕高度观感一致；
- * 气泡离视口多远都按同一速度走，不再出现“距离越远追得越快”。
- *
- * 如果发送时用户气泡不在视口内，界面层先瞬移到最底部，再按同一速度滚（见 `MessageList.kt`）。
- *
- * 这里只做纯计算；停止条件、触摸和帧循环在界面层。
+ * 发送后的匀速揭示：从发送起以固定速度一直滚，直到用户气泡移出视口、用户触摸或没有内容可滚；
+ * 速度 `viewportHeight / 5s`（一屏约 2.5 秒），不按时间结束、不追内容。
  */
 internal class SendReveal(
     val screenSeconds: Float = DEFAULT_SCREEN_SECONDS,

@@ -72,23 +72,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 连接层的**执行器**：所有会摸进程、摸网络、摸磁盘的动作都在这里，
- * 但「什么时候该做」不在这里——那由 [com.elegantgx.deepseek.data.connection.ConnectionMachine]
- * 的出口表和命令表决定，两者都是纯函数、都有测试。
+ * 连接层的**执行器**：所有会摸进程、摸网络、摸磁盘的动作都在这里，「什么时候该做」由
+ * [com.elegantgx.deepseek.data.connection.ConnectionMachine] 的出口表/命令表决定。
  *
- * 为什么这层还是进程级（`@Singleton`）而不是 ViewModel：这里的 [ChatStore] 装着正在流的回复、
- * 在途的附件上传和草稿。网页端对应物是模块级 zustand 单例——切标签页、最小化窗口，流照跑。
- * 挂到 ViewModel 上等于把「网络流 + 上传」的寿命缩短到「某个导航目标还活着」：按一次返回键
- * （navigation-compose 会 clear 该目标的 ViewModel）流就被取消，助手消息停在半句、
- * 收尾没落盘（服务端没有副本），上传则可能已经落了文件却没记下 id。`LocalServer` 已经是
- * 同一个理由下的进程级单例（Activity 重建实测 5 次 onCreate，ipc 只拉起 1 次），这里沿用同一个判据。
+ * 为什么是进程级 `@Singleton` 而不是 ViewModel：[ChatStore] 装着正在流的回复、在途上传和草稿，
+ * 挂到 ViewModel 上会随导航目标销毁而取消（助手消息停半句、上传落了文件却没记下 id）。
  *
- * 边界：只持有数据层的东西，不持有 Context/Activity，也不存任何界面状态
- * （焦点、滚动位置、哪个弹窗开着都留在 Compose 里）。
- *
- * 换服务器/换账号是**硬重置**（见产品文档 §3）：[closeCurrent] 取消整棵连接作用域
- * （在途流与上传一起中止），再按新目标重建，不做多档案现场缓存。`chatState` 那条常驻流
- * 单独挂在 [appScope] 上，不会被重置连坐。
+ * 边界：只持有数据层的东西，不持有 Context/Activity，也不存界面状态。
+ * 换服务器/换账号是**硬重置**（见产品文档 §3）：[closeCurrent] 取消整棵连接作用域后按新目标重建。
  */
 @Singleton
 class ChatRuntime @Inject constructor(
@@ -137,11 +128,9 @@ class ChatRuntime @Inject constructor(
     private var connection: CoroutineScope? = null
 
     /**
-     * 06 创建完 Owner 之后、09 启动服务之前要用的那组凭据。
-     *
-     * 为什么必须记在内存里：建 Owner 走的是 ipc（`auth.setup`），它不会给数据面留下 cookie；
-     * 而登录 `/api/v1` 必须等 `serve` 起来、拿到动态端口之后才能发。中间隔着 08、09 两屏，
-     * 用户不会再输一次密码。兑现一次就清空，不落盘、不进 `UiState`。
+     * 06 创建完 Owner、09 起服务之前要用的凭据：建 Owner 走 ipc（不给数据面 cookie），
+     * 登录 `/api/v1` 必须等 serve 起来拿到动态端口，中间隔着 08/09 两屏。
+     * 兑现一次就清空，不落盘、不进 `UiState`。
      */
     private var pendingOwner: Credentials? = null
 
@@ -159,9 +148,7 @@ class ChatRuntime @Inject constructor(
                 BootOutcome.NoCredential
             }
         }
-        // 兜底：不管是哪条分支抛出来的（以前远程 openStore 抛 IOException 会一路冒到
-        // 执行器的 `Effect.Boot` 兜底，被画成 05「本机启动失败」），按候选的服务器类型
-        // 翻成对应的事实，至少不会把远程失败说成本机失败。
+        // 兜底：任何分支抛出的异常都按候选类型翻成事实，至少不会把远程失败说成本机失败。
         try {
             when (candidate.profile.kind) {
                 ServerProfile.Kind.LOCAL -> bootLocal(candidate)
@@ -181,11 +168,10 @@ class ChatRuntime @Inject constructor(
     }
 
     /**
-     * 进入本机：起 ipc 问清事实；**服务在跑就顺手把数据面会话恢复出来**。
+     * 进入本机：起 ipc 问清事实；**服务在跑就顺手恢复数据面会话**。
      *
-     * 为什么不能只问 ipc：`auth.whoami` 的 `authenticated` 是控制面的登录态，聊天用的是
-     * `/api/v1` 的 cookie，两套 token 互不通用。拿它当「登录了没」，切回本机就永远被赶去 46。
-     * 这里问的是「磁盘上的会话还能不能用」，能用就说明这台拿来就能聊。
+     * 不能只看 ipc：`auth.whoami` 是控制面登录态，聊天用的是 `/api/v1` cookie，两套 token
+     * 不通用。这里问的是「磁盘上的会话还能不能用」，能用就说明拿来就能聊。
      */
     override suspend fun startIpc(): IpcFacts? = withContext(Dispatchers.IO) {
         // ipc 本身起不来才算「进不了本机」；后面的会话恢复失败只说明「要重新登录」，
@@ -286,12 +272,8 @@ class ChatRuntime @Inject constructor(
     /**
      * 24 屏的「恢复并重启」：停 serve → 用备份替换数据目录 → 重钉 `:0` → 重新起 serve。
      *
-     * 为什么恢复不能只调一次 `backup.restore`：那条 RPC 要求服务停着，而「恢复并重启」
-     * 结束时服务又该是跑着的。中间还必须在起服务前把 `listen` 重钉成 `:0`——备份里的
-     * `config.json` 可能是旧的固定端口，直接起会和别的程序抢，也违背本机只监听回环的约束。
-     *
-     * 失败时按「服务还在不在跑」分流：还在跑就保留现场（24 贴红字），已经停了就关掉旧 store，
-     * 由界面落 09。不能让 24 显示「运行中」而服务其实已经倒了。
+     * `backup.restore` 要求服务停着，结束时要重新起来；起之前必须把 `listen` 重钉成 `:0`，
+     * 否则备份里旧的固定端口会和别的程序抢。失败按「服务还在不在跑」分流（24 贴红字 / 落 09）。
      */
     suspend fun restoreBackupAndRestart(file: String): RestoreOutcome = withContext(Dispatchers.IO) {
         val ipc = runCatching { local.client() }.getOrNull()
@@ -441,11 +423,8 @@ class ChatRuntime @Inject constructor(
         }
 
     /**
-     * 换头像：`PUT /auth/avatar`。空串表示清除。
-     *
-     * 先等 API 成功再回填 [ConnectionInfo.avatar]——本机记账必须跟服务端一致；
-     * 失败把 [ApiException] 原样抛给界面（`avatar_too_large` / `invalid_avatar` 由界面翻成文案），
-     * 不在这里吞掉。回填走 StateFlow，27 的头像会立刻换成新图。
+     * 换头像：`PUT /auth/avatar`（空串清除）。API 成功后才回填 [ConnectionInfo.avatar]，
+     * 失败把 [ApiException] 原样抛给界面翻文案。
      */
     suspend fun updateAvatar(dataUrl: String) = withContext(Dispatchers.IO) {
         requireApi().saveAvatar(dataUrl)
@@ -472,7 +451,6 @@ class ChatRuntime @Inject constructor(
         has
     }
 
-    /** 导出全部会话：字节与文件名交给界面，由它写进系统文件选择器给的位置。 */
     /**
      * 导出全部会话。[resolve] 由界面层传入（按导出时的界面语言取 `UiText`），
      * 归档里的错误/拒绝模板因此写的是用户当时看到的话（与网页端一致）。
@@ -508,11 +486,8 @@ class ChatRuntime @Inject constructor(
     suspend fun transcribe(audio: ByteArray): String = requireApi().transcribe(audio)
 
     /**
-     * 读一条附件原件给界面显示（消息里的图片缩略图/大图）。
-     *
-     * 本地那份优先——它就是当初上传的字节；导入的历史附件本地没有，再问服务端要
-     * （`GET /api/v1/files/{serverId}`）。读不到返回 null，界面按「读取失败」处理，
-     * 不把网络/协议细节抛进组合阶段。
+     * 读一条附件原件给界面显示：本地那份优先（就是当初上传的字节），导入的历史本地没有
+     * 再问服务端。读不到返回 null，界面按「读取失败」处理。
      */
     suspend fun attachmentBytes(attachment: Attachment): ByteArray? = withContext(Dispatchers.IO) {
         runCatching { localFiles.load(attachment.id) }.getOrNull()?.let { return@withContext it }
@@ -642,16 +617,11 @@ class ChatRuntime @Inject constructor(
     }
 
     /**
-     * 46 的本机登录。**不负责启动服务**：46 只在服务已经跑起来时出现（09 启动成功 / 401 回推 /
-     * 冷启动恢复失败），起服务是上一屏用户按的动作。
-     *
-     * 但登录本身是**两次**，一次密码：ipc 管理面（`auth.login`，20 的本机账户要它）
-     * 加 HTTP 数据面（`/api/v1/auth/login`，聊天要它）。两套 token 不通用（`ScopeCLI` /
-     * `ScopeWeb`），只做 HTTP 会留下「聊天能进、本机账户说未登录」。
+     * 46 的本机登录。**不负责启动服务**（46 只在 serve 已跑时出现），但登录是**两次**：
+     * ipc 管理面（20 的本机账户要它）+ HTTP 数据面（聊天要它），两套 token 不通用。
      *
      * 顺序是**先数据面、后管理面、最后才换连接**：46 也可能是 27 的「切换用户」，
-     * 输错一次密码不该把正在用的账号拆掉。以前开头就 `closeCurrent()`，切用户失败会
-     * 直接变成「没有登录」——旧 cookie 还在磁盘上，但当前会话已经被关掉了。
+     * 输错一次密码不该把正在用的账号拆掉。
      */
     private suspend fun loginLocal(name: String, password: String): Boolean {
         val ipc = local.client()
@@ -709,11 +679,8 @@ class ChatRuntime @Inject constructor(
     }
 
     /**
-     * 恢复一个已有远程账号的会话，并把它当成「连上」。冷启动与 45 的「重连」共用。
-     *
-     * 这里**不会要求密码**：凭据（加密 cookie）在档案里，能恢复就直接进 11；
-     * 只有 401 才退回 16 让用户重新登录。以前 45 的「重连」只探 `/healthz`，
-     * 探通后进 18「已连接」但会话根本没恢复，用户只能去重输地址/密码。
+     * 恢复一个已有远程账号的会话，并把它当成「连上」（冷启动与 45 的「重连」共用）。
+     * 不要求密码：凭据在档案里，能恢复就直接进 11；只有 401 才退回 16。
      */
     private suspend fun connectRemote(
         origin: String,
@@ -743,18 +710,15 @@ class ChatRuntime @Inject constructor(
             Log.w(TAG, "远程${reason}：${explain(e)}", e)
             if (e.isUnauthorized) BootOutcome.AuthExpired(server) else BootOutcome.NetworkFailed(server)
         } catch (e: Throwable) {
-            // openStore 里的 IO/解析异常以前会冒到执行器兜底、被画成 05「本机启动失败」。
+        // openStore 的 IO/解析异常按网络失败处理，不让它冒到执行器兜底被画成 05「本机启动失败」。
             Log.w(TAG, "远程${reason}异常：${explain(e)}", e)
             BootOutcome.NetworkFailed(server)
         }
     }
 
     /**
-     * 远程会话恢复 + **对网络错误重试两次**。
-     *
-     * 真机上冷启动的第一发请求经常撞上「进程刚起来、Tailscale/DNS 还没热」的 3s 连接超时：
-     * 用户看到的是 45「连接失败」，过几秒手动重连又好了（Chrome 也能打开网页）。
-     * 这不是凭据问题，重试一次通常就通；401 不重试（[SessionManager.restore] 已经清掉凭据并返回 null）。
+     * 远程会话恢复 + **对网络错误重试两次**：冷启动第一发常撞上 DNS/Tailscale 未就绪
+     * （表现为「连接失败」，几秒后又好了）；401 不重试。
      */
     private suspend fun restoreRemoteSession(
         target: ServerTarget,
@@ -813,11 +777,9 @@ class ChatRuntime @Inject constructor(
         )
         val target = ServerTarget.Remote(canonical)
         val profileId = "remote:$host"
-        // 先验证、再落档案：输错密码不该在档案里留下一条空账号，也不该关掉当前连接
-        // （46 也可能是「切换用户」，失败要继续用原来的账号）。
-        // 建档放在 `me()` 之后、凭据落盘之前（`login` 的回调）：远程账号用用户名当 accountId，
-        // 而 `CredentialStore.save` 只更新已存在的账号——全新档案不先建档，cookie 会只留在内存，
-        // 紧接着 openStore 的 `GET /settings` 就成了匿名请求（真机日志里的「请先登录」）。
+        // 先验证、再落档案：输错密码不该在档案里留下空账号，也不该关掉当前连接（46 也可能是
+        // 「切换用户」）。建档放在 `me()` 之后、凭据落盘之前：save 只更新已存在的账号，全新档案
+        // 不先建档，cookie 只留在内存，紧接着 openStore 的 `GET /settings` 就成了匿名请求。
         val session = sessions.login(target, profileId, name, name, password) {
             seed(profileId, ServerProfile.Kind.REMOTE, host, canonical, name, name)
         }
@@ -1049,11 +1011,8 @@ class ChatRuntime @Inject constructor(
     }
 
     /**
-     * 记账「这台连上了」。
-     *
-     * [Account.lastUsedAt] 必须在这里更新，不能只在凭据落盘时更新：它是「上次用的是哪台」的
-     * 唯一依据。以前只有登录会推这个时间，于是「登出后重启」会被另一台更晚登录过的服务器顶掉，
-     * 冷启动就悄悄换了服务器（真机上就是从本机跳进了远程）。
+     * 记账「这台连上了」。每连上就更新 [Account.lastUsedAt]——它是冷启动「上次用哪台」的
+     * 唯一依据，只在登录时更新会让「登出后重启」切到另一台更晚登录过的服务器。
      */
     private fun rememberAccount(profileId: String, accountId: String, username: String) {
         val now = System.currentTimeMillis()
@@ -1128,7 +1087,7 @@ class ChatRuntime @Inject constructor(
         const val LOCAL = "local"
     }
 
-    private companion object RemoteRestore {
+    private companion object {
         const val TAG = "ChatRuntime"
 
         /**
@@ -1143,12 +1102,9 @@ class ChatRuntime @Inject constructor(
 }
 
 /**
- * 冷启动选哪台：**最近用过的账号，不看它还有没有凭据**。
- *
- * 凭据只是「能不能免密进聊天」，不是「上次用的是谁」。登出清掉当前服务器的凭据后，
- * 这台仍是用户最后在用的，下次启动要回到它并重新登录；如果这里按凭据过滤，
- * 另一台还留着 cookie 的服务器就会顶上来，冷启动直接换了服务器（真机日志里就是本机登出后
- * 重启进了远程）。时间由 [ChatRuntime.rememberAccount] 在每次连上时推进。
+ * 冷启动选哪台：**最近用过的账号，不看它还有没有凭据**——凭据只是「能不能免密」，
+ * 不是「上次用的是谁」；按凭据过滤会让另一台残留 cookie 的服务器顶上来。
+ * 时间由 [ChatRuntime.rememberAccount] 在每次连上时推进。
  */
 internal fun pickLastUsed(book: ProfileBook): Candidate? = book.profiles
     .flatMap { profile -> profile.accounts.map { Candidate(profile, it) } }

@@ -15,12 +15,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * 编辑提问的语义，对应 `src/services/chat/store.ts` 的 `editMessage`。
- *
- * 与重新生成的区别：新提问挂在**旧提问的父节点**下，所以是「分支上的同级」而不是「回答的兄弟」；
- * 旧提问、旧回答和它们后面的整棵子树都必须留着，否则用户切回旧版本时上下文就断了。
- */
 class ChatStoreEditTest {
 
     @Test
@@ -61,55 +55,53 @@ class ChatStoreEditTest {
         assertEquals(listOf(oldQuestion.id, edited.id), versions.ids, "两条提问互为版本")
         assertEquals(1, versions.index)
 
-        // 切回旧版本等价于 Web 上点提问的 1/2：整棵树换回旧问题 + 旧回答。
         val back = session.selectVersion(oldQuestion.id)
         assertEquals(oldQuestion.id, (back.visibleMessages[0] as Message.User).id, "能切回旧提问")
         assertEquals("原始回答", (back.visibleMessages[1] as Message.Assistant).text)
 
-        // 落盘那一份重开后同样是「新版本在前、旧版本还在」。
         val written = ChatSession.from(fake.docs[id]!!)
         assertEquals(4, written.messages.size)
         assertEquals("改过的问题", (written.visibleMessages[0] as Message.User).content)
         assertEquals(2, written.versionGroups()[edited.id]!!.ids.size)
-    }
 
-    @Test
-    fun `编辑中间一条提问只带它之前的历史`() = runBlocking {
-        val fake = FakeSessions()
-        val source = FakeReplySource().apply { events = textEvents("第一答") }
-        val store = newStore(fake, source)
-        store.init()
-        store.newChat()
+        run {
+            val fake = FakeSessions()
+            val source = FakeReplySource().apply { events = textEvents("第一答") }
+            val store = newStore(fake, source)
+            store.init()
+            store.newChat()
 
-        store.send("第一问")
-        store.awaitIdle()
-        val id = store.state.value.activeId!!
-        source.events = textEvents("第二答")
-        store.send("第二问")
-        store.awaitIdle()
-        val second = store.session(id)!!.visibleMessages[2] as Message.User
-        val oldAnswerId = (store.session(id)!!.visibleMessages[3] as Message.Assistant).id
+            store.send("第一问")
+            store.awaitIdle()
+            val id = store.state.value.activeId!!
+            source.events = textEvents("第二答")
+            store.send("第二问")
+            store.awaitIdle()
+            val second = store.session(id)!!.visibleMessages[2] as Message.User
+            val oldAnswerId = (store.session(id)!!.visibleMessages[3] as Message.Assistant).id
 
-        source.events = textEvents("改问后的回答")
-        assertTrue(store.editMessage(id, second.id, "改过的第二问"))
-        store.awaitIdle()
+            source.events = textEvents("改问后的回答")
+            assertTrue(store.editMessage(id, second.id, "改过的第二问"))
+            store.awaitIdle()
 
-        val messages = (source.bodies.last()["messages"] as JsonArray).map { it as JsonObject }
-        assertEquals(
-            listOf("latest_reminder", "user", "assistant", "user"),
-            messages.map { it.str("role") },
-            "只带被编辑提问之前的历史，旧提问与它的回答都不能进上下文",
-        )
-        assertEquals("第一问", messages[1].str("content"))
-        assertEquals("改过的第二问", messages[3].str("content"))
-        val session = store.session(id)!!
-        assertEquals(6, session.messages.size, "旧提问与旧回答都留着")
-        assertEquals(4, session.visibleMessages.size)
-        assertEquals(
-            "第二答",
-            (session.messages.first { it.id == oldAnswerId } as Message.Assistant).text,
-            "旧提问的回答仍在树上",
-        )
+            val messages = (source.bodies.last()["messages"] as JsonArray).map { it as JsonObject }
+            assertEquals(
+                listOf("latest_reminder", "user", "assistant", "user"),
+                messages.map { it.str("role") },
+                "只带被编辑提问之前的历史，旧提问与它的回答都不能进上下文",
+            )
+            assertEquals("第一问", messages[1].str("content"))
+            assertEquals("改过的第二问", messages[3].str("content"))
+            val session = store.session(id)!!
+            assertEquals(6, session.messages.size, "旧提问与旧回答都留着")
+            assertEquals(4, session.visibleMessages.size)
+            assertEquals(
+                "第二答",
+                (session.messages.first { it.id == oldAnswerId } as Message.Assistant).text,
+                "旧提问的回答仍在树上",
+            )
+        }
+
     }
 
     @Test

@@ -53,13 +53,8 @@ import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlinx.coroutines.launch
 
 /**
- * 43 站内浏览：App 顶栏 + 网页本身。
- *
- * 视觉按稿子的 56dp 网页顶栏：左 ✕、居中标题、右外部浏览器；内容是一个原生 WebView。
- * 这一屏没有自己的状态层动作：打开哪个地址由路由决定，关闭就是 [onClose] 一条出口。
- *
- * 返回键不在这里接管：43 的出口是「返回 → 42 / 37」，由状态机的 `Back` 决定，
- * 页面里再挂一个 BackHandler 只会和状态机抢同一件事。
+ * 43 站内浏览：App 顶栏 + 原生 WebView。打开哪个地址由路由决定，关闭只有 [onClose] 一条出口；
+ * 返回键交给状态机（43 的 Back 边），页面里不再挂 BackHandler。
  */
 @Composable
 fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
@@ -159,19 +154,11 @@ fun BrowseScreen(url: String, title: String, onClose: () -> Unit) {
 }
 
 /**
- * 网页本身。WebView 的全部设置与取舍都收在这一处，方便按验收结果逐条推翻：
+ * 网页本身，WebView 的全部取舍收在这一处：开 JS/DOM storage（服务端收录的网页靠脚本渲染、
+ * 登录态在 localStorage）；关 file/content 访问、不注册 JS 桥（纯网页视图）；不做下载与外部 scheme 跳转。
  *
- * - JS 与 DOM storage 打开：服务端收录的网页大多靠脚本渲染正文、登录态放 localStorage，
- *   关掉就是整页白屏；
- * - `file` / `content` 访问关闭：网页不需要读本机文件，`content://` 还能摸到别的 App 的
- *   provider，站内浏览应当只是个纯网页视图；
- * - 不注册 `addJavascriptInterface`：网页不需要回调原生，而开了桥就是把任意网页的 JS
- *   直接接进本进程，风险与收益不对等；
- * - 不做下载与外部 scheme 跳转：那属于系统浏览器/下载器的事，这里只显示网页。
- *
- * 注意：网络安全策略（AndroidManifest 引的 `network_security_config`）只对回环放行明文，
- * 所以搜索来源里的 `http://` 站点（非 127.0.0.1/localhost）在 WebView 里会加载失败并落到
- * 错误态；顶栏「用浏览器打开」不受 App 的网络策略限制，是这类地址的退路。
+ * 注意：`network_security_config` 只对回环放行明文，`http://` 来源会落到错误态，
+ * 顶栏「用浏览器打开」不受该策略限制，是这类地址的退路。
  */
 @Composable
 private fun BrowsePage(safeUrl: String, onHint: (String) -> Unit) {

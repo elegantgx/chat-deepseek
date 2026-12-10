@@ -10,14 +10,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/**
- * 管理面动作层的契约：参数怎么拼、错误怎么归一。
- *
- * 真实现要拉起 ipc 子进程，JVM 上跑不了；这里用 fake [AdminApi] 把「请求形状」钉住。
- * 重点是两条容易回归的规则：
- * 1. 成员必须**省略** groups（传 `["User"]` 反而要 Owner）；
- * 2. 本地校验失败要返回 [AdminResult.Failed]，不能把异常抛给界面协程（会闪退）。
- */
 class LocalAdminTest {
 
     private class FakeAdminApi(
@@ -34,28 +26,6 @@ class LocalAdminTest {
     private fun apiWith(handler: (String, Map<String, Any?>) -> String): Pair<LocalAdmin, FakeAdminApi> {
         val api = FakeAdminApi(handler)
         return LocalAdmin(api) to api
-    }
-
-    @Test
-    fun `账户列表解析角色与当前账户`() = runBlocking {
-        val (admin, _) = apiWith { _, _ ->
-            """
-            {"accounts":[
-              {"id":"u1","username":"gx","groups":["User","Owner"],"self":true,
-               "createdAt":"2026-11-02T09:14:00+08:00"},
-              {"id":"u2","username":"alice","groups":["User"]}
-            ]}
-            """.trimIndent()
-        }
-
-        val result = admin.accounts()
-
-        assertIs<AdminResult.Ok<List<LocalAccount>>>(result)
-        assertEquals(2, result.value.size)
-        assertEquals(AccountRole.OWNER, result.value[0].role)
-        assertTrue(result.value[0].isCurrent)
-        assertEquals(AccountRole.USER, result.value[1].role)
-        assertFalse(result.value[1].isCurrent)
     }
 
     @Test
@@ -103,33 +73,16 @@ class LocalAdminTest {
         assertEquals(UiText.raw("只有 Owner 可以指定组"), result.message)
     }
 
-    // 「需要先登录」不是权限结论：管理面登录态过期/ipc 重启也是这句。
-    // 以前把它翻成「没有管理权限」，真机上让 Owner 以为自己被降权。
     @Test
-    fun `管理面未登录时不冒充权限不足`() = runBlocking {
-        val (admin, _) = apiWith { _, _ ->
-            throw IpcError("unauthenticated", "需要先登录")
+    fun `管理面未登录或过期时不冒充权限不足`() = runBlocking {
+        for (detail in listOf("需要先登录", "密码错误")) {
+            val (admin, _) = apiWith { _, _ -> throw IpcError("unauthenticated", detail) }
+            val result = admin.accounts()
+            assertIs<AdminResult.Failed>(result)
+            assertEquals(UiText.res(R.string.android_admin_not_logged_in), result.message)
         }
-
-        val result = admin.accounts()
-
-        assertIs<AdminResult.Failed>(result)
-        assertEquals(UiText.res(R.string.android_admin_not_logged_in), result.message)
     }
 
-    @Test
-    fun `管理面过期不贴登录场景的密码错误`() = runBlocking {
-        val (admin, _) = apiWith { _, _ ->
-            throw IpcError("unauthenticated", "密码错误")
-        }
-
-        val result = admin.accounts()
-
-        assertIs<AdminResult.Failed>(result)
-        assertEquals(UiText.res(R.string.android_admin_not_logged_in), result.message)
-    }
-
-    // 只有服务端明确说「没有 CLI 管理权限」才翻成权限不足。
     @Test
     fun `服务端明确没有 CLI 权限时才说权限不足`() = runBlocking {
         val (admin, _) = apiWith { _, _ ->

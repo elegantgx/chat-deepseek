@@ -3,16 +3,8 @@ package com.elegantgx.deepseek.data.connection
 import com.elegantgx.deepseek.data.text.UiText
 
 /**
- * 驱动 [Route] 变化的事件。分两类：
- *
- * - **用户意图**：点了某个按钮、按了返回。
- * - **系统结果**：ipc 探测回来了、初始化成了、请求失败了。
- *
- * 状态机只认事件，不认「谁调用」；所以同一个目标既能被用户点出来，也能被系统推出来，
- * 都走同一条边。事件名尽量跟稿子上的按钮一致，对表的时候一眼能认。
- *
- * 表单内容（用户名、密码、地址输入框的实时文字）不进事件：它们是界面的局部状态，
- * 只有按下提交时，界面才带着结果发一个事件。
+ * 驱动 [Route] 变化的事件：用户意图与系统结果都走同一条边，状态机只认事件不认「谁调用」。
+ * 表单实时文字不进事件——它是界面局部状态，按下提交时才发事件。
  */
 sealed interface UiEvent {
     /** 任何屏幕的返回/关闭；目标由栈决定，不再为每屏造一个「回到 X」。 */
@@ -26,11 +18,7 @@ sealed interface UiEvent {
     data object PickRemote : UiEvent
 
     // ---------- 冷启动 ----------
-    /**
-     * 进程起来了。界面只在第一次挂载时发一次；Activity 重建重复发是 no-op。
-     *
-     * 它不是一个屏幕上的动作——`Launch` 既是 01，也是「还没决定去哪」的那个瞬间。
-     */
+    /** 进程起来了。界面只在第一次挂载时发一次，Activity 重建重复发是 no-op。 */
     data object Boot : UiEvent
 
     /** 档案是空的：这台设备上从没有过任何服务器。 */
@@ -96,11 +84,8 @@ sealed interface UiEvent {
     data object ConfirmDialog : UiEvent
 
     /**
-     * 24 的「恢复并重启」失败。
-     *
-     * [serviceRunning] 是执行器回报的现场：服务还在就跑，留在 24 贴红字；已经停了就落 09，
-     * 否则 24 会显示「运行中」而实际没服务。消息来自 ipc 的 detail（例如归档损坏），
-     * 不在状态机里另编一句。
+     * 24 的「恢复并重启」失败。[serviceRunning] 决定留在 24 贴红字还是落 09；
+     * 消息来自 ipc 的 detail（例如归档损坏），不另编一句。
      */
     data class BackupRestoreFailed(val message: UiText, val serviceRunning: Boolean) : UiEvent
 
@@ -126,7 +111,6 @@ sealed interface UiEvent {
     data object SwitchUser : UiEvent
     data object OpenApiKey : UiEvent
     data object SubmitApiKey : UiEvent
-    data object ExportHistory : UiEvent
     data object OpenImport : UiEvent
     data object OpenDeleteAll : UiEvent
 
@@ -184,12 +168,7 @@ sealed interface UiEvent {
 
     // ---------- 系统 ----------
 
-    /**
-     * ipc 起来了，顺带把「初始化过没、服务在不在跑、数据面会话还能不能用」带回来。
-     *
-     * [sessionReady] 只有服务在跑时才可能为真：执行器会顺手用磁盘上的 cookie 恢复一次，
-     * 恢复得出就说明「这台拿来就能聊」。
-     */
+    /** ipc 起来了，带回「初始化过没、服务在跑吗、数据面会话能用吗」。 */
     data class IpcReady(
         val initialized: Boolean,
         val sessionReady: Boolean,
@@ -206,10 +185,7 @@ sealed interface UiEvent {
     /** 服务起来了，但数据面没有登录态：去 46 重新登录（本机注册过就不该再走首次流程）。 */
     data object ServeNeedLogin : UiEvent
     /**
-     * 探活成功，**带着测通的那个地址**。
-     *
-     * 14 屏自己不存地址（地址只在输入框里），所以结果必须把它带回来：没有地址的
-     * 「测试成功」说不清测的是哪台，就是上一轮探活的迟到回报落到了 44。
+     * 探活成功，**带着测通的那个地址**：14 屏自己不存地址，没有地址的「成功」说不清是哪台。
      */
     data class ProbeOk(val origin: String) : UiEvent
     data object ProbeFailed : UiEvent

@@ -42,15 +42,11 @@ interface PcmSource {
 }
 
 /**
- * 语音输入录音器：采 16 kHz 单声道 16-bit PCM，松手时返回原始 PCM，交给
- * [pcm16WavOrNull] 封装后上传 `/api/v1/speech/asr`。
+ * 语音输入录音器：采 16 kHz 单声道 16-bit PCM，松手时返回原始 PCM，由 [pcm16WavOrNull]
+ * 封装后上传 `/api/v1/speech/asr`。超过 [VOICE_MAX_SECONDS] 自动收尾并回调 `onLimit`。
  *
- * 与 [ReadAloudPlayer] 对称：录/放都在数据层收口，界面只负责手势与提示。
- * 超过 [VOICE_MAX_SECONDS] 自动收尾并回调 [start] 的 `onLimit`（服务端上限同为 120 秒）。
- *
- * 线程模型：读循环跑在 [io]；`stop()` 是 suspend，会等读循环把最后一块吐出来再返回，
- * 所以返回的字节是完整到「松开那一刻」的。异常一律吞掉并从 [errors] 发一句文案，
- * 绝不让录音失败把界面崩掉。
+ * 线程模型：读循环跑在 [io]；`stop()` 等读循环吐出最后一块再返回。异常一律吞掉并从
+ * [errors] 发一句文案，绝不让录音失败把界面崩掉。
  */
 class VoiceRecorder(
     private val scope: CoroutineScope,
@@ -193,11 +189,10 @@ class VoiceRecorder(
 }
 
 /**
- * AudioRecord 出口：16 kHz 单声道 16-bit，音源用 `VOICE_RECOGNITION`（为语音识别调过增益与降噪，
- * 比 `MIC` 更适合转写）。
+ * AudioRecord 出口：16 kHz 单声道 16-bit，音源用 `VOICE_RECOGNITION`（为语音识别调过增益与降噪）。
  *
- * `read`（io 线程）与 `release`（界面线程）共用一把锁：不能在 native 还阻塞在 read 时销毁对象。
- * 解锁要靠 `stop()`——这里先 stop 再 release，阻塞中的 read 会返回错误码，读循环随即收尾。
+ * `read`（io 线程）与 `release`（界面线程）共用一把锁：不能在 native 还阻塞在 read 时销毁对象；
+ * 先 stop 再 release，阻塞中的 read 会返回错误码，读循环随即收尾。
  */
 class AudioRecordSource : PcmSource {
 

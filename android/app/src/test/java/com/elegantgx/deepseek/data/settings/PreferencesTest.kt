@@ -11,12 +11,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 字号偏好是 Android 先加的两个键（Web 还没有字号设置）。
- *
- * 两条要守住：默认**跟随系统**（没设置过时不替用户定字号），以及只认 [Preferences.FONT_PERCENTS]
- * 里的档位——服务端存的是不透明 JSON，手改或旧版本写进来的值不该让界面崩。
- */
 class PreferencesTest {
 
     @Test
@@ -29,23 +23,18 @@ class PreferencesTest {
     }
 
     @Test
-    fun `关掉跟随系统才用自定义档位`() {
-        val preferences = Preferences.empty()
+    fun `关掉跟随系统才用自定义档位，打开时忽略它`() {
+        val custom = Preferences.empty()
             .withFontFollowSystem(false)
             .withFontSizePercent(125)
+        assertFalse(custom.fontFollowSystem)
+        assertEquals(125, custom.fontSizePercent)
+        assertEquals(1.25f, Preferences.fontScale(custom))
 
-        assertFalse(preferences.fontFollowSystem)
-        assertEquals(125, preferences.fontSizePercent)
-        assertEquals(1.25f, Preferences.fontScale(preferences))
-    }
-
-    @Test
-    fun `跟随系统时忽略自定义档位`() {
-        val preferences = Preferences.empty()
+        val following = Preferences.empty()
             .withFontFollowSystem(true)
             .withFontSizePercent(85)
-
-        assertEquals(1f, Preferences.fontScale(preferences))
+        assertEquals(1f, Preferences.fontScale(following))
     }
 
     @Test

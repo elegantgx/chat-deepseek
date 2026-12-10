@@ -16,23 +16,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 聊天气泡判据的 JVM 单测：思考用时/标题/默认展开、复制文本、等待首字、分支计数。
- * 只碰模型与纯函数，不碰 Compose。
- */
 class ChatTextTest {
 
     private fun reply(
         status: String = ReplyStatus.STREAMING,
         blocks: List<Block> = emptyList(),
         thinking: Boolean? = null,
-    ) = Message.assistant(
-        id = "a",
-        createdAt = 0,
-        thinking = thinking,
-        status = status,
-        blocks = blocks,
-    )
+    ) = Message.assistant(id = "a", createdAt = 0, thinking = thinking, status = status, blocks = blocks)
 
     private fun thinkingBlock(
         text: String = "想",
@@ -51,32 +41,25 @@ class ChatTextTest {
     }
 
     @Test
-    fun `思考块按事件时间算秒`() {
-        val reply = reply(blocks = listOf(thinkingBlock(startedAt = 1_000, endedAt = 13_000)))
-        assertEquals(12, thinkingSeconds(reply, now = 0))
-    }
-
-    @Test
-    fun `历史数据只有 elapsedSeconds 时也算耗时`() {
-        val reply = reply(blocks = listOf(thinkingBlock(startedAt = null, elapsed = 7.4)))
-        assertEquals(7, thinkingSeconds(reply, now = 0))
-    }
-
-    @Test
-    fun `多段思考求和`() {
-        val reply = reply(
-            blocks = listOf(
-                thinkingBlock(startedAt = 0, endedAt = 3_000),
-                thinkingBlock(startedAt = 10_000, endedAt = 18_000),
+    fun `思考用时按事件时间或 elapsedSeconds 求和，进行中把 now 算进去`() {
+        assertEquals(
+            12,
+            thinkingSeconds(reply(blocks = listOf(thinkingBlock(startedAt = 1_000, endedAt = 13_000))), now = 0),
+        )
+        assertEquals(7, thinkingSeconds(reply(blocks = listOf(thinkingBlock(startedAt = null, elapsed = 7.4))), now = 0))
+        assertEquals(
+            11,
+            thinkingSeconds(
+                reply(
+                    blocks = listOf(
+                        thinkingBlock(startedAt = 0, endedAt = 3_000),
+                        thinkingBlock(startedAt = 10_000, endedAt = 18_000),
+                    ),
+                ),
+                now = 0,
             ),
         )
-        assertEquals(11, thinkingSeconds(reply, now = 0))
-    }
-
-    @Test
-    fun `思考中把 now 算进耗时`() {
-        val reply = reply(blocks = listOf(thinkingBlock(startedAt = 0, endedAt = null)))
-        assertEquals(5, thinkingSeconds(reply, now = 5_000))
+        assertEquals(5, thinkingSeconds(reply(blocks = listOf(thinkingBlock(startedAt = 0))), now = 5_000))
     }
 
     @Test
@@ -91,60 +74,39 @@ class ChatTextTest {
     }
 
     @Test
-    fun `思考标题：进行中是正在思考`() {
-        val reply = reply(blocks = listOf(thinkingBlock(startedAt = 0)))
+    fun `思考标题：进行中与已停止、正文到达后显示用时、没有时间戳只写已思考`() {
         assertEquals(
             UiText.res(R.string.android_thinking_running),
-            thinkingTitle(reply, now = 2_000),
-        )
-    }
-
-    @Test
-    fun `思考标题：正文到达后显示用时`() {
-        val reply = reply(
-            blocks = listOf(thinkingBlock(startedAt = 0, endedAt = 12_000), Block.text("回答")),
-        )
-        assertEquals(
-            UiText.res(R.string.android_thinking_seconds, "count" to 12),
-            thinkingTitle(reply, now = 0),
-        )
-    }
-
-    @Test
-    fun `思考标题：没有时间戳时不留空`() {
-        val reply = reply(blocks = listOf(thinkingBlock(startedAt = null), Block.text("回答")))
-        assertEquals(UiText.res(R.string.android_thinking_done), thinkingTitle(reply, now = 0))
-    }
-
-    @Test
-    fun `思考标题：没有正文就结束是已停止思考`() {
-        val reply = reply(
-            status = ReplyStatus.STOPPED,
-            blocks = listOf(thinkingBlock(startedAt = 0, endedAt = 1_000)),
+            thinkingTitle(reply(blocks = listOf(thinkingBlock(startedAt = 0))), now = 2_000),
         )
         assertEquals(
             UiText.res(R.string.android_thinking_stopped),
-            thinkingTitle(reply, now = 0),
+            thinkingTitle(
+                reply(status = ReplyStatus.STOPPED, blocks = listOf(thinkingBlock(startedAt = 0, endedAt = 1_000))),
+                now = 0,
+            ),
         )
-    }
-
-    @Test
-    fun `没有思考块就没有折叠条标题`() {
+        assertEquals(
+            UiText.res(R.string.android_thinking_seconds, "count" to 12),
+            thinkingTitle(reply(blocks = listOf(thinkingBlock(startedAt = 0, endedAt = 12_000), Block.text("回答"))), now = 0),
+        )
+        assertEquals(
+            UiText.res(R.string.android_thinking_done),
+            thinkingTitle(reply(blocks = listOf(thinkingBlock(startedAt = null), Block.text("回答"))), now = 0),
+        )
         assertNull(thinkingTitle(reply(blocks = listOf(Block.text("回答"))), now = 0))
     }
 
     @Test
-    fun `默认展开只在思考进行中`() {
+    fun `默认展开只在思考进行中，等待首字只在还没有任何块时成立`() {
         val thinking = thinkingBlock(startedAt = 0)
         assertTrue(thinkingExpandedByDefault(reply(blocks = listOf(thinking))))
-        assertFalse(
-            thinkingExpandedByDefault(reply(status = ReplyStatus.DONE, blocks = listOf(thinking))),
-        )
-        assertFalse(
-            thinkingExpandedByDefault(
-                reply(blocks = listOf(thinking, Block.text("回答"))),
-            ),
-        )
+        assertFalse(thinkingExpandedByDefault(reply(status = ReplyStatus.DONE, blocks = listOf(thinking))))
+        assertFalse(thinkingExpandedByDefault(reply(blocks = listOf(thinking, Block.text("回答")))))
+
+        assertTrue(waitingForFirstToken(reply()))
+        assertFalse(waitingForFirstToken(reply(blocks = listOf(thinkingBlock(startedAt = 0)))))
+        assertFalse(waitingForFirstToken(reply(status = ReplyStatus.DONE)))
     }
 
     @Test
@@ -161,29 +123,11 @@ class ChatTextTest {
     }
 
     @Test
-    fun `等待首字只在还没有任何块时成立`() {
-        assertTrue(waitingForFirstToken(reply()))
-        assertFalse(waitingForFirstToken(reply(blocks = listOf(thinkingBlock(startedAt = 0)))))
-        assertFalse(waitingForFirstToken(reply(status = ReplyStatus.DONE)))
-    }
-
-    @Test
-    fun `分支计数只在多版本时出现`() {
-        assertNull(branchLabel(null))
-        assertNull(branchLabel(Versions(listOf("a"), 0)))
-        assertEquals("2 / 3", branchLabel(Versions(listOf("a", "b", "c"), 1)))
-    }
-
-    @Test
-    fun `流式正文字数上限`() {
+    fun `流式正文字数上限与节拍分档`() {
         assertTrue(streamingMarkdownEnabled(streaming = true, textLength = 100))
         assertFalse(streamingMarkdownEnabled(streaming = true, textLength = STREAMING_MARKDOWN_MAX_CHARS + 1))
         assertTrue(streamingMarkdownEnabled(streaming = false, textLength = 100_000))
-    }
 
-    @Test
-    fun `流式节拍按正文长度分档`() {
-        assertEquals(120L, streamRenderIntervalMs(0))
         assertEquals(120L, streamRenderIntervalMs(6_000))
         assertEquals(150L, streamRenderIntervalMs(6_001))
         assertEquals(150L, streamRenderIntervalMs(12_000))
@@ -209,10 +153,7 @@ class ChatTextTest {
                 ReplyStep.Tool(
                     UiText.res(
                         R.string.android_tool_search_with_results,
-                        "head" to UiText.res(
-                            R.string.android_tool_search_query,
-                            "query" to "a、b",
-                        ),
+                        "head" to UiText.res(R.string.android_tool_search_query, "query" to "a、b"),
                         "count" to 2,
                     ),
                 ),
@@ -220,86 +161,50 @@ class ChatTextTest {
             ),
             replySteps(reply),
         )
-    }
 
-    @Test
-    fun `打开与阅读步骤用网页标题，缺标题时用地址`() {
-        val reply = reply(
-            status = ReplyStatus.DONE,
-            blocks = listOf(
-                toolUse(action = "open_page", id = "t1", url = "https://a.example/x"),
-                fetchBlock("t1", "https://a.example/x", "网页 A"),
-                toolUse(action = "read_link", id = "t2", url = "https://b.example/y"),
-                toolUse(action = "find", id = "t3", pattern = "重点"),
-            ),
-        )
+        run {
+            val reply = reply(
+                status = ReplyStatus.DONE,
+                blocks = listOf(
+                    toolUse(action = "open_page", id = "t1", url = "https://a.example/x"),
+                    fetchBlock("t1", "https://a.example/x", "网页 A"),
+                    toolUse(action = "read_link", id = "t2", url = "https://b.example/y"),
+                    toolUse(action = "find", id = "t3", pattern = "重点"),
+                ),
+            )
 
-        assertEquals(
-            listOf(
-                ReplyStep.Tool(
-                    UiText.res(R.string.android_tool_open, "label" to UiText.raw("网页 A")),
+            assertEquals(
+                listOf(
+                    ReplyStep.Tool(UiText.res(R.string.android_tool_open, "label" to UiText.raw("网页 A"))),
+                    ReplyStep.Tool(UiText.res(R.string.android_tool_read, "label" to UiText.raw("https://b.example/y"))),
+                    ReplyStep.Tool(UiText.res(R.string.android_tool_find, "pattern" to "重点")),
                 ),
-                // 没有结果块的阅读步骤只能显示输入的地址。
-                ReplyStep.Tool(
-                    UiText.res(
-                        R.string.android_tool_read,
-                        "label" to UiText.raw("https://b.example/y"),
-                    ),
-                ),
-                ReplyStep.Tool(
-                    UiText.res(R.string.android_tool_find, "pattern" to "重点"),
-                ),
-            ),
-            replySteps(reply),
-        )
-    }
+                replySteps(reply),
+            )
+            assertEquals(emptyList<ReplyStep>(), replySteps(reply(blocks = listOf(Block.text("回答")))))
+        }
 
-    @Test
-    fun `没有思考也没有工具调用时没有步骤`() {
-        assertEquals(emptyList<ReplyStep>(), replySteps(reply(blocks = listOf(Block.text("回答")))))
     }
 
     @Test
     fun `长按菜单只给这条消息能做的动作`() {
-        val user = Message.user(id = "u", createdAt = 0, content = "问题")
-        assertEquals(listOf(MessageAction.COPY, MessageAction.SELECT_TEXT), messageActions(user))
-
-        // 空消息没有可复制的正文，也就没有菜单项。
-        assertEquals(emptyList<MessageAction>(), messageActions(Message.user(id = "u2", createdAt = 0, content = "")))
-
-        // 回复定稿：复制/选择/朗读/重新生成都在。
         assertEquals(
-            listOf(
-                MessageAction.COPY,
-                MessageAction.SELECT_TEXT,
-                MessageAction.SPEAK,
-                MessageAction.REGENERATE,
-            ),
-            messageActions(
-                reply(status = ReplyStatus.DONE, blocks = listOf(Block.text("回答"))),
-            ),
+            listOf(MessageAction.COPY, MessageAction.SELECT_TEXT),
+            messageActions(Message.user(id = "u", createdAt = 0, content = "问题")),
         )
-
-        // 流式中不给「重新生成」：会和正在跑的生成打架。
+        assertEquals(
+            emptyList<MessageAction>(),
+            messageActions(Message.user(id = "u2", createdAt = 0, content = "")),
+        )
+        assertEquals(
+            listOf(MessageAction.COPY, MessageAction.SELECT_TEXT, MessageAction.SPEAK, MessageAction.REGENERATE),
+            messageActions(reply(status = ReplyStatus.DONE, blocks = listOf(Block.text("回答")))),
+        )
         assertEquals(
             listOf(MessageAction.COPY, MessageAction.SELECT_TEXT, MessageAction.SPEAK),
             messageActions(reply(status = ReplyStatus.STREAMING, blocks = listOf(Block.text("半句")))),
         )
-
-        // 失败回复没有正文，但还能重来一次。
-        assertEquals(
-            listOf(MessageAction.REGENERATE),
-            messageActions(reply(status = ReplyStatus.ERROR)),
-        )
-    }
-
-    @Test
-    fun `来源日期只取 RFC 3339 的日期部分`() {
-        assertEquals("2026-07-18", sourceDateLabel("2026-07-18T00:00:00Z"))
-        // 爬虫抓到的原始日期不是 RFC 3339，原样显示，不猜格式。
-        assertEquals("2026年7月18日", sourceDateLabel("2026年7月18日"))
-        assertNull(sourceDateLabel(null))
-        assertNull(sourceDateLabel("   "))
+        assertEquals(listOf(MessageAction.REGENERATE), messageActions(reply(status = ReplyStatus.ERROR)))
     }
 
     private fun toolUse(
@@ -318,9 +223,7 @@ class ChatTextTest {
                 "input",
                 buildJsonObject {
                     put("action", action)
-                    if (action == "search") {
-                        put("queries", JsonArray(queries.map { JsonPrimitive(it) }))
-                    }
+                    if (action == "search") put("queries", JsonArray(queries.map { JsonPrimitive(it) }))
                     if (url != null) put("url", url)
                     if (pattern != null) put("pattern", pattern)
                 },

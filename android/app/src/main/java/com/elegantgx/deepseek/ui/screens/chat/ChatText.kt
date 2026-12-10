@@ -10,17 +10,11 @@ import com.elegantgx.deepseek.data.text.UiText
 import kotlin.math.roundToInt
 
 /**
- * 聊天气泡的**纯函数判据**：模型 → 一行字 / 一个布尔值，不碰 Compose。
- *
- * 这些规则决定「折叠条显示什么、什么时候收起、能不能续写、底部几个点」，
- * 放在这里才能直接用 JVM 单测钉住；换渲染器、换屏都不该动它们。
+ * 聊天气泡的纯函数判据：模型 → 一行字 / 一个布尔值，不碰 Compose，便于 JVM 单测钉住。
  */
 
 /**
- * 流式排版的正文字数上限：超过就退回纯文本。
- *
- * 流式档位是「文字连续追加 + 每 250ms 格式化前缀」；前缀特别长时，单次重排就可能
- * 超过一帧预算。这里退回纯文本只是**流式中**的保护，定稿后仍会完整排版。
+ * 流式排版的正文字数上限：超过退回纯文本，避免单次重排超一帧（定稿后仍完整排版）。
  */
 internal const val STREAMING_MARKDOWN_MAX_CHARS = 20_000
 
@@ -29,10 +23,7 @@ internal fun streamingMarkdownEnabled(streaming: Boolean, textLength: Int): Bool
     !streaming || textLength <= STREAMING_MARKDOWN_MAX_CHARS
 
 /**
- * 流式重排的节拍（ms）。
- *
- * 250ms 的台阶在真机上是看得出来的；压到 120ms 更跟手。但每一拍都要把前缀整段重解析，
- * 长答案再按长度放宽，避免单拍成本超过一帧。
+ * 流式重排节拍（ms）：250ms 台阶在真机看得出来，压到 120ms；长答案再按长度放宽。
  */
 internal fun streamRenderIntervalMs(textLength: Int): Long = when {
     textLength > 12_000 -> 200L
@@ -71,11 +62,8 @@ internal fun isThinkingInProgress(reply: Message.Assistant): Boolean =
     (reply.isStreaming || reply.isPending) && !hasAnswerText(reply)
 
 /**
- * 思考折叠条的标题；没有思考块时返回 null（整条折叠条都不画）。
- *
- * - 有正文：`已思考（用时 N 秒）`；历史数据没有时间就只写「已思考」；
- * - 还在生成、还没有正文：`正在思考…`；
- * - 已结束/停止/失败、又没有正文：`已停止思考`（Web 的 `messageThinkStopped`）。
+ * 思考折叠条标题；无思考块返回 null。有正文「已思考（用时 N 秒）」、生成中「正在思考…」、
+ * 结束且无正文「已停止思考」。
  */
 internal fun thinkingTitle(reply: Message.Assistant, now: Long): UiText? {
     if (thinkingBlocks(reply).isEmpty()) {
@@ -134,11 +122,7 @@ internal fun MessageAction.label(): UiText = when (this) {
 }
 
 /**
- * 这一条消息能做什么。判据与 37 的操作行同源，菜单里不摆按下去没反应的项：
- *
- * - 有可读正文才有复制/选择文本/朗读；
- * - 只有**定稿**的助手回复才能重新生成（流式中按下去会和正在跑的生成打架）；
- * - 用户消息没有重新生成/朗读，服务端也没有这个语义。
+ * 这一条消息能做什么：有正文才有复制/选择/朗读，只有定稿的助手回复能重新生成。
  */
 internal fun messageActions(message: Message): List<MessageAction> = when (message) {
     is Message.User ->
@@ -163,11 +147,7 @@ internal fun sourceDateLabel(publishedAt: String?): String? {
 }
 
 /**
- * 思考区展开后的逐段内容：思考和工具调用**按原始块顺序**排。
- *
- * 以前只把思考正文拼成一整段，中间的搜索/打开步骤整段丢掉，读起来像思考断成了两截
- * （边想边搜时服务端会下发「思考 → 搜索 → 思考」）。这里只求「能看出这一步做了什么」，
- * 图标与连线属于 3a-2 的视觉——这些中间态还没有稿。
+ * 思考区展开后的逐段内容：思考与工具调用按原始块顺序排，避免边想边搜时读起来断成两截。
  */
 internal sealed interface ReplyStep {
     /** 一段思考正文；相邻思考块合并成一段（照 Web 的 `mergedThinking`）。 */

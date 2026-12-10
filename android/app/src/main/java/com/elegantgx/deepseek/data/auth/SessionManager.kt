@@ -23,11 +23,8 @@ data class LoginResult(
 /**
  * 把「档案 + 账号」与「一个会落盘的 [ApiClient]」接起来。
  *
- * 分工：这里只负责**登录态的进出**（登录、启动时恢复、登出），不做状态机、不做界面跳转；
- * 会话与消息的 CRUD 属于 [ApiClient] 的下一层扩展。
- *
- * 每个账号一套 CookieJar：cookie 不区分端口，本机与远程、账号与账号之间共用必然串味
- * （见 `docs/android-product.md` §3）。
+ * 分工：只负责**登录态的进出**（登录、启动时恢复、登出），不做状态机、不做界面跳转。
+ * 每个账号一套 CookieJar：cookie 不区分端口，共用必然串味（见 `docs/android-product.md` §3）。
  */
 class SessionManager(
     private val http: OkHttpClient,
@@ -37,24 +34,17 @@ class SessionManager(
     /**
      * 恢复会话/探活专用客户端，带 `callTimeout`。
      *
-     * OkHttp 的 `connectTimeout` **不覆盖 DNS 解析**：冷启动时 VPN/系统 DNS 偶发挂住，
-     * 一次请求可以拖几十秒（真机上的表现就是「点重连一直转圈」）。`callTimeout` 封顶整个调用
-     * （含 DNS、TLS、响应），让失败在可预期的时间内发生。登录与业务请求仍用 [http]，
-     * 不能被这个上限误伤（上传/导入/流式本来就慢）。
+     * `connectTimeout` **不覆盖 DNS 解析**：冷启动时 VPN/系统 DNS 偶发挂住，一次请求能拖几十秒。
+     * `callTimeout` 封顶整个调用。登录与业务请求仍用 [http]，不能被这个上限误伤（上传/流式慢）。
      */
     private val bootHttp: OkHttpClient = http,
 ) {
 
     /**
-     * 登录成功后立刻加密落盘：cookie 与「服务端给的过期时间」一起存，进程重启还能用。
+     * 登录成功后立刻加密落盘：cookie 与服务端给的过期时间一起存，进程重启还能用。
      *
-     * 登录之后**必须再打一次 `/auth/me`**：`POST /auth/login` 的响应是 `sessionResponse`，
-     * 里面只有 user/csrf/expiresAt，**没有 `hasApiKey`**（只有 me 的 `meResponse` 带这个字段，
-     * 见 `internal/server/server.go`）。直接拿 login 的结果交出去，界面会把「没说」当成
-     * 「没配 Key」，用户刚登录就被要求去设置里填——而且填完这句提示还会再出现一次。
-     *
-     * 多发这一发还有第二个用处：它证明 cookie 真的进了 CookieJar（没存住就是 401），
-     * 这类错误在真机上长得像密码错，早炸比晚炸好。
+     * 登录之后**必须再打一次 `/auth/me`**：`POST /auth/login` 的响应**没有 `hasApiKey`**，
+     * 直接交出去会让界面把「没说」当成「没配 Key」；顺带也证明 cookie 真的进了 CookieJar。
      */
     suspend fun login(
         target: ServerTarget,
@@ -63,39 +53,24 @@ class SessionManager(
         username: String,
         password: String,
         /**
-         * 认证成功之后、凭据落盘之前调用，给调用方一个「把账号写进档案」的机会。
-         *
-         * 远程服务器第一次登录时，档案里还没有这个账号；而 [CredentialStore.save]
-         * 只更新**已存在**的账号，不先建档这次保存会静默变成空操作——cookie 只留在内存里，
-         * 下一个请求（`openStore` 的 `GET /settings`）就成了匿名请求，服务端回「请先登录」。
-         * 真机上表现为「全新档案第一次连远程必失败一次，重试就好」。
-         *
-         * 放在 `me()` 之后而不是登录之前，是为了保持既有的「先验证、再落档案」：
-         * 密码输错不会在档案里留下一条空账号。
+         * 认证成功之后、凭据落盘之前调用，给调用方一个「把账号写进档案」的机会：
+         * [CredentialStore.save] 只更新**已存在**的账号，不先建档这次保存会静默变成空操作。
+         * 放在 `me()` 之后，密码输错不会在档案里留下空账号。
          */
         onAuthenticated: (Session) -> Unit = {},
     ): Session {
         val jar = jarFor(profileId, accountId)
         val api = ApiClient(target, http, jar, json)
         api.login(username, password)
-        val session = api.me() ?: throw ApiException(
-            status = 401,
-            code = "unauthorized",
-            message = "登录成功但会话立刻失效（cookie 没有存进 CookieJar）",
-            uiText = UiText.res(R.string.android_login_session_lost),
-        )
+        val session = requireSession(api)
         onAuthenticated(session)
         credentials.save(profileId, accountId, jar.snapshot(), session.expiresAt)
         return session
     }
 
     /**
-     * 登录并**以服务端 `user.id` 作为账号键**落盘。
-     *
-     * 为什么不能沿用调用方给的 accountId：本机在登录前根本不知道服务端账号 ID。
-     * 旧实现固定写进 `owner` 一个槽，第二个本机账号登录就会覆盖第一个的用户名与 cookie。
-     * 这里先用临时 jar 发登录请求，拿到 `user.id` 后再把 cookie 搬到真实账号下。
-     *
+     * 登录并**以服务端 `user.id` 作为账号键**落盘：登录前根本不知道服务端账号 ID，
+     * 所以先用临时 jar 发请求，拿到 `user.id` 后再把 cookie 搬到真实账号下。
      * 档案里还没有这一条时由 [ensureAccount] 补建，否则 `credentials.save` 没有地方挂。
      */
     suspend fun loginNew(
@@ -108,12 +83,7 @@ class SessionManager(
         val temp = PersistentCookieJar(load = { null }, persist = {})
         val api = ApiClient(target, http, temp, json)
         api.login(username, password)
-        val session = api.me() ?: throw ApiException(
-            status = 401,
-            code = "unauthorized",
-            message = "登录成功但会话立刻失效（cookie 没有存进 CookieJar）",
-            uiText = UiText.res(R.string.android_login_session_lost),
-        )
+        val session = requireSession(api)
         val accountId = session.user.id
         require(accountId.isNotBlank()) { "服务端没有返回账号 ID" }
         ensureAccount(profileId, accountId, username)
@@ -172,6 +142,16 @@ class SessionManager(
         // 同样带 callTimeout：探活是「点一下就应该有结论」的动作，不能卡在 DNS 上。
         bootHttp.newCall(request).execute().use { it.isSuccessful }
     }
+
+    /**
+     * 登录后必须再走一次 `me()`：它证明 cookie 真的进了 CookieJar（没存住就是 401），
+     * 也顺便拿到准确的 `hasApiKey`。两次登录共用这条收尾。
+     */
+    private suspend fun requireSession(api: ApiClient): Session =
+        api.me() ?: throw ApiException.unauthorized(
+            message = "登录成功但会话立刻失效（cookie 没有存进 CookieJar）",
+            uiText = UiText.res(R.string.android_login_session_lost),
+        )
 
     /** 登录结果里带了用户名与 ID，档案里还没有这一条时补上；已有就只更新用户名。 */
     private fun ensureAccount(profileId: String, accountId: String, username: String) {

@@ -12,11 +12,8 @@ import com.elegantgx.deepseek.ui.components.DsField
 import com.elegantgx.deepseek.ui.i18n.tr
 
 /**
- * 12 会话抽屉的「会话操作」：长按会话行打开菜单，重命名/删除各一个确认弹窗。
- *
- * 弹窗用稿子的 `.modal`（300 宽、20 圆角、底部 52 的两钮），与设置组共用
- * `DsConfirmDialog`；纯函数（[displaySessionTitle] / [renameTarget]）与浮层放在一起，
- * 让「保存键什么时候可点」这类判断能脱离 Compose 直接单测。
+ * 12 会话抽屉的「会话操作」：长按会话行打开菜单，重命名/删除各一个确认弹窗（共用
+ * `DsConfirmDialog`）。纯函数与浮层放一起，让「保存键何时可点」能脱离 Compose 单测。
  */
 
 /** 列表行与重命名框共用同一个显示标题：空标题一律显示调用方给的空标题文案。 */
@@ -24,11 +21,8 @@ internal fun displaySessionTitle(title: String, untitled: String): String =
     title.ifBlank { untitled }
 
 /**
- * 重命名「保存」是否真的会改标题：返回要写回的 trim 后标题，不该改时返回 null。
- *
- * 判据照 Web `SessionItem.tsx` 的 `title.trim() && title.trim() !== displayTitle`：
- * 空白输入不触发改名；只改了首尾空格时也不算改名（否则会为同一个标题白写一次服务端）。
- * 当前标题为空时拿「新对话」参与比较，与输入框预填的内容保持一致。
+ * 重命名「保存」是否真的会改标题：返回要写回的 trim 标题，不该改时返回 null。判据照 Web
+ * `SessionItem.tsx`：空白输入、只改首尾空格都不算改名；当前标题为空时拿「新对话」比较。
  */
 internal fun renameTarget(draft: String, currentTitle: String, untitled: String): String? {
     val trimmed = draft.trim()
@@ -70,10 +64,8 @@ internal fun RenameSessionDialog(
 }
 
 /**
- * 删除确认框：文案与 Web 的 `deleteSessionModalContentTitle` / `deleteSessionWithFilesDescription` 对齐。
- *
- * [deleting] 期间两个按钮都禁用并显示「正在删除…」：删除要先停生成、等在途保存收尾，
- * 不是瞬间完成，重复点只会再排一次删除。
+ * 删除确认框：文案与 Web 的 `deleteSessionModalContentTitle` 对齐。[deleting] 期间两钮禁用
+ * 并显示「正在删除…」——删除要先停生成、等在途保存，重复点只会再排一次。
  */
 @Composable
 internal fun DeleteSessionDialog(

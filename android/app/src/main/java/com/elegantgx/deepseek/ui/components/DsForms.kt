@@ -62,23 +62,16 @@ import com.elegantgx.deepseek.ui.theme.DsType
 import com.elegantgx.deepseek.ui.theme.dsColors
 
 /**
- * 连接 / 管理 / 设置三组共用的表单与控制件（2026-12-02 换装时从 `screens/SettingsWidgets.kt`
- * 提出来）。**只从 token 取尺寸/颜色；屏里不许再自造同类控件。**
- *
- * 尺寸对照 `docs/android/mockups/mockup.css`：
- * `.btn`（44 高、12 圆角）、`.btn-primary`（48）、`.field`（48、12 圆角、fill 底、13.5 等宽）、
- * `.pill-field`（56、28 圆角）、`.modal`（300 宽、20 圆角、底部 52 的按钮行）、
- * `.settings-appbar`（56）、`.settings-row`（52/64）、`.settings-card`（16 圆角）。
+ * 连接 / 管理 / 设置三组共用的表单与控制件。**只从 token 取尺寸/颜色；屏里不许再自造同类控件。**
+ * 尺寸对照 `docs/android/mockups/mockup.css`：`.btn` 44、`.btn-primary` 48、`.field` 48、
+ * `.pill-field` 56、`.modal` 300/52、`.settings-appbar` 56、`.settings-row` 52/64。
  */
 
 // ---------- 按钮 ----------
 
 /**
- * 主按钮：48 高、12 圆角、brand 底白字（稿子 `.btn-primary`）。
- *
- * 整宽按钮在稿子里是 `.btn-block`（胶囊）：调用方传 `shape = DsShapes.pill`；
- * 状态卡里的并排按钮不带 `.btn-block`，保持 12 圆角。禁用态照 `.btn-primary.is-disabled`：
- * 品牌底压到 45% 透明度（整钮一起变淡，不是只换底色）。
+ * 主按钮（`.btn-primary`）：48 高、12 圆角、brand 底白字；整宽时调用方传
+ * `shape = DsShapes.pill`。禁用态整钮压到 45% 透明度，不是只换底色。
  */
 @Composable
 fun DsPrimaryButton(
@@ -386,17 +379,9 @@ fun DsPillField(
 // ---------- 弹窗 ----------
 
 /**
- * 居中弹窗的窗口层（稿子的 `.scrim` + `.modal`）。35/36/47 与所有确认框都走这里。
- *
- * 两件事必须在这一层做掉，否则弹窗一定不像稿子：
- * - 平台 `Dialog` 会按主题的 `backgroundDimAmount` 再压一层暗（系统默认 0.6），
- *   与稿子 `.scrim` 的 32% 叠起来会把下面那页压成近黑。窗口主题 [R.style.DsDialogWindowTheme]
- *   把窗口暗度设成 0（在窗口创建时就生效，不会先闪一帧暗底），遮罩只留调用方画的那一层。
- * - 默认 `decorFitsSystemWindows = true` 会把内容缩到系统栏以内，遮罩盖不住状态栏；
- *   稿子的遮罩是整屏的，所以关掉它，并把窗口显式铺满。
- *
- * 窗口本身拿不到 `Dialog` 对象，但 Compose 的 `DialogLayout` 实现了 [DialogWindowProvider]，
- * 从内容 view 往上找一层就能拿到它持有的窗口。
+ * 居中弹窗的窗口层（`.scrim` + `.modal`）。平台 Dialog 默认再压 0.6 暗度、且 decorFitsSystemWindows
+ * 会缩进系统栏，遮罩就盖不满；所以换成 backgroundDimAmount=0 的窗口主题、关掉 fits、显式铺满，
+ * 并从上层的 DialogWindowProvider 兜底清一次暗度。
  */
 @Composable
 fun DsModalDialog(
@@ -452,7 +437,6 @@ fun DsConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     body: String? = null,
-    dismissText: String = stringResource(R.string.cancel),
     danger: Boolean = false,
     working: Boolean = false,
     confirmEnabled: Boolean = true,
@@ -533,7 +517,7 @@ fun DsConfirmDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         DsText(
-                            text = dismissText,
+                            text = stringResource(R.string.cancel),
                             style = DsType.modalAction,
                             color = dsColors.text2,
                         )
@@ -602,7 +586,6 @@ fun DsSettingsRow(
     leading: (@Composable () -> Unit)? = null,
     value: String? = null,
     monoValue: Boolean = false,
-    valueMaxWidth: androidx.compose.ui.unit.Dp = if (monoValue) 180.dp else 168.dp,
     danger: Boolean = false,
     enabled: Boolean = true,
     /** 稿子 `.settings-row.is-muted`：整行弱化（22 行「新建备份」在服务运行时）。 */
@@ -666,7 +649,7 @@ fun DsSettingsRow(
         if (value != null) {
             DsText(
                 text = value,
-                modifier = Modifier.widthIn(max = valueMaxWidth),
+                modifier = Modifier.widthIn(max = if (monoValue) 180.dp else 168.dp),
                 // 稿子 `.s-value.is-mono` 是 12.5 等宽（不是 12 的小号等宽）。
                 style = if (monoValue) DsType.mono else DsType.rowValue,
                 color = if (muted) dsColors.caption else dsColors.text3,
@@ -685,18 +668,6 @@ fun DsSettingsRow(
             )
         }
     }
-}
-
-/** 设置卡里的分隔线：1px、左右 17 内缩（最后一行下面不画）。 */
-@Composable
-fun DsSettingsDivider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 17.dp)
-            .height(1.dp)
-            .background(dsColors.borderSoft),
-    )
 }
 
 // ---------- 单选 / 状态胶囊 ----------
@@ -760,32 +731,23 @@ fun DsChoiceRow(
     }
 }
 
-/** 状态胶囊（稿子 `.pill`）：24 高、12sp；[tone] 决定底色/字色。 */
+/** 状态胶囊（稿子 `.pill`）：24 高、12sp、fill 底 text3 字。 */
 @Composable
 fun DsPill(
     text: String,
     modifier: Modifier = Modifier,
-    tone: DsPillTone = DsPillTone.Neutral,
 ) {
-    val (bg, fg) = when (tone) {
-        DsPillTone.Brand -> dsColors.brandSoft to dsColors.brand
-        DsPillTone.Neutral -> dsColors.fill to dsColors.text3
-        DsPillTone.Success -> dsColors.green.copy(alpha = 0.12f) to dsColors.green
-        DsPillTone.Danger -> dsColors.danger.copy(alpha = 0.10f) to dsColors.danger
-    }
     Box(
         modifier = modifier
             .height(DsDimens.pill)
             .clip(DsShapes.pill)
-            .background(bg)
+            .background(dsColors.fill)
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
-        DsText(text = text, style = DsType.pill, color = fg)
+        DsText(text = text, style = DsType.pill, color = dsColors.text3)
     }
 }
-
-enum class DsPillTone { Brand, Neutral, Success, Danger }
 
 // ---------- 小工具 ----------
 
@@ -824,7 +786,7 @@ fun DsPlaceholder(text: String, modifier: Modifier = Modifier) {
 
 /**
  * 表单白卡（稿子 `.form-card`）：16 圆角、card 底、16 内边距，内部字段间距由调用方控制。
- * 用在 14/16/26 这类「字段 + 提交」的页面；带标题的说明卡用 `screens/ScreenScaffold.kt` 的 SectionCard。
+ * 用在 14/16/26 这类「字段 + 提交」的页面。
  */
 @Composable
 fun DsFormCard(

@@ -55,13 +55,9 @@ import com.elegantgx.deepseek.ui.screens.chat.BrowseScreen
 import com.elegantgx.deepseek.ui.screens.chat.ChatScreen
 
 /**
- * 全 App 唯一的「现在画哪一屏」分叉点：`when (ui.route)`。
- *
- * 这里**不做判断**——不去看「登录没登录」「服务在不在跑」，那些都已经在
- * [com.elegantgx.deepseek.data.connection.transition] 的表里算完了。
- *
- * [when] 不写 `else`：新增一个 [Route] 就编不过，直到有人给它写一屏。
- * 这是故意的——默认分支恰恰是「新屏悄悄走进了上一屏的界面」的入口。
+ * 全 App 唯一的「现在画哪一屏」分叉点：`when (ui.route)`。这里不做判断——登录态/服务状态
+ * 已在 [com.elegantgx.deepseek.data.connection.transition] 的表里算完；不写 `else`，
+ * 新增一个 [Route] 就编不过，逼着有人给它写一屏。
  */
 @Composable
 fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: LocalAdmin) {
@@ -148,7 +144,7 @@ fun AppRoot(controller: ConnectionController, runtime: ChatRuntime, admin: Local
         // 稿子 47 是「设置页上盖一层确认弹窗」：47 不换页，13 还在下面、被遮罩压暗。
         // 只画弹窗会把背景留空（以前就是这样：弹窗浮在一片空底上）。
         is Route.LogoutConfirm -> SettingsScreen(ui = ui, info = info, onEvent = send) {
-            LogoutDialog(ui, send)
+            LogoutDialog(send)
         }
 
         // ---------- 27–36：设置子树（数据面 /api/v1） ----------

@@ -2,12 +2,6 @@ package com.elegantgx.deepseek.data.crypto
 
 import java.security.MessageDigest
 
-/**
- * JVM 单测用的假实现：可逆、绑 AAD、改动任一位就解不开。
- *
- * **只在 test 源集里**：产品代码不放假实现，免得哪天被误用成真的。
- * 它不假装安全，只提供上层需要的语义（AAD 绑定 + 篡改必失败），真加密由真机自检覆盖。
- */
 internal class FakeSecretBox : SecretBox {
 
     override fun seal(plaintext: ByteArray, aad: ByteArray): ByteArray =

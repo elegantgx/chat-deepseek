@@ -3,18 +3,11 @@ package com.elegantgx.deepseek.data.text
 import androidx.annotation.StringRes
 
 /**
- * 数据层产出的**用户可见文案**：只描述「是哪句话」，不持有 Context，也不在这里取资源。
+ * 数据层产出的**用户可见文案**：只描述「是哪句话」，不持有 Context。
  *
- * 数据层（状态机、状态层、管理面、语音、归档错误）不能碰 `Context`，否则纯 JVM 单测就得
- * 起 Robolectric；但它们的失败信息又要显示给用户。所以约定：
- *
- * - 本地文案用 [Res]（资源 id + 占位符参数，参数与 `formatTemplate` 同一口径）；
- * - 服务端/外部已经给好的文案用 [Raw]（例如 `/api/v1` 的 `message`、ipc 的 `detail`），原样显示；
- * - 界面层负责把 [UiText] 变回字符串：`ui/i18n/UiTextText.kt` 里的 `resolve(Context)` /
- *   `@Composable text()`。
- *
- * 只有**用户会看到**的文案才包成 [UiText]；日志、内部断言、协议字段保持普通 String
- * （它们不进界面，也不需要翻译）。
+ * 数据层不能碰 Context（否则纯 JVM 单测得起 Robolectric），但失败信息又要显示给用户：
+ * 本地文案用 [Res]（资源 id + 占位符），外部已给好的用 [Raw]（`/api/v1` message、ipc detail），
+ * 由界面层 `resolve(Context)` / `text()` 变回字符串。日志与协议字段保持普通 String。
  */
 sealed interface UiText {
 

@@ -1,27 +1,11 @@
 package com.elegantgx.deepseek.ui.screens.chat
 
 /**
- * 消息列表「什么时候可以自动贴底」的**纯状态机**：不碰 Compose，状态迁移可以直接用 JVM 单测钉住。
- * 流式内容增长已经不再自动跟随（发送后由 `SendReveal` 滚一次），这里只决定换消息/切分支时
- * 要不要跳到底部，以及用户上翻后不许新的跳转抢位置。
- *
- * 旧实现只看两件事：`snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }`——
- * 滚动中且还能往下就关跟随，不能往下就恢复跟随。它有两个硬伤，正好对上真机上的两种观感：
- *
- * 1. **程序化贴底自己把跟随关掉。** 内容一变就 `scrollToItem`，而 suspend 滚动期间
- *    `isScrollInProgress` 也是 true；这一帧又恰好还有新内容没画出来（`canScrollForward` 仍为 true），
- *    于是「我正在贴底」被当成「用户往上翻」，follow 被置 false。流式时每个增量都这样，
- *    跟随就随节奏时开时关，看起来就是「跟两拍、停一下」。
- * 2. **`!canScrollForward` 不能代表用户到底。** 内容不满一屏、内容刚变短、用户正在翻历史
- *    都会让它为 false；用它恢复跟随，等于在用户读历史时把位置交还给新内容。
- *
- * 所以这里把输入拆成三类，并在类型上分开：
- * - 用户手势（滚动开始/位置变化/结束）才能改变 [following]；
- * - 程序化贴底走 [requestProgrammaticFollow]，**只问能不能贴，不改任何状态**；
- * - 换消息/切分支由调用方在 [requestProgrammaticFollow] 为 true 时贴底；流式内容增长不贴。
- *
- * @param restoreThresholdPx 距列表末尾多少像素内算「回到（或接近）底部」。由界面层按 dp 换算，
- *   不在这里依赖 `Density`，纯逻辑才能直接单测。
+ * 消息列表「什么时候可以自动贴底」的纯状态机，可 JVM 单测。流式增长已不再自动跟随
+ * （发送后由 `SendReveal` 滚一次），这里只决定换消息/切分支要不要跳到底部，以及用户上翻后
+ * 新跳转不许抢位置。旧实现用 `isScrollInProgress to canScrollForward` 判断，会被程序化贴底
+ * 自己关掉跟随，也会在用户读历史时误恢复——所以输入拆成三类：用户手势只改 [following]、
+ * 程序化贴底只问不改、换消息由调用方决定。
  */
 internal class FollowPolicy(private val restoreThresholdPx: Int) {
 
@@ -79,19 +63,9 @@ internal class FollowPolicy(private val restoreThresholdPx: Int) {
 }
 
 /**
- * 列表距离内容末尾还有多少像素（纯函数，输入就是从 `LazyListLayoutInfo` 取的那几个数）。
- *
- * - `canScrollForward == false` 时返回 0：正好贴底、内容不满一屏、内容刚变短，这三种情况
- *   下面都没有东西可滚，在「离底部多远」的语义上等价（旧实现把这三者混成「恢复跟随」，
- *   问题不在这里，而在于它不区分是谁造成的）；
- * - 末尾的 1dp 锚点单独算：最后一条消息还可见、锚点还没画时，锚点底部 = 消息末尾 +
- *   「条间距 + 锚点高度」，剩余距离是它到视口末尾的差；
- * - 中间还隔着整条消息时返回 [Int.MAX_VALUE]：不必去估未绘制 item 的高度，反正远大于阈值。
- *
- * **`missingItems == 1` 时不能把符号写反。** 流式回复是一条很高的 item，它的末尾通常已经
- * 在视口下方；这时「还差多少才到底」是 `消息末尾 + 间距 - 视口末尾` 的正数。旧公式反过来
- * 减，会把「在长回答中间往上翻、锚点还没出现」误判成距底 0，于是跟随被提前打开，新内容
- * 就会把用户正在读的位置抢走。这个函数同时被手势恢复和跟随相机使用，两种场景都要是正的。
+ * 列表距内容末尾的像素数（纯函数）。`canScrollForward == false` 返回 0（贴底/不满屏/刚变短
+ * 在这件事上等价）；末尾 1dp 锚点单独算；中间隔着整条消息时返回 [Int.MAX_VALUE]。
+ * `missingItems == 1` 时公式取正：流式长回答末尾在视口下方，写反会把「读历史」误判成贴底。
  */
 internal fun distanceToBottomPx(
     canScrollForward: Boolean,

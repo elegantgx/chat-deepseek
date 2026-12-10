@@ -9,12 +9,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 只测档案本的读写语义，不碰 Android 框架，所以在 JVM 上跑。
- *
- * 这些用例守的是三件容易在真机上「悄悄出事」的事：写盘要么完整要么没有、坏文件不能吞掉、
- * 多账号结构往返不丢字段。
- */
 class ProfileStoreTest {
 
     private val dir: File = Files.createTempDirectory("profile-store").toFile()

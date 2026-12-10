@@ -1,17 +1,10 @@
 package com.elegantgx.deepseek.data.connection
 
 /**
- * 现在站在哪台服务器上：**本机**，或者一台**远程**（地址是它的组成部分）。
+ * 现在站在哪台服务器上：**本机** [Local]，或者一台**远程** [Remote]。
  *
- * 这里刻意没有「第三态 = 还没选」。以前那件事由 `origin: String?` 的 null 兼职，
- * 结果 null 同时表示「本机」和「还没选」，`Route.LocalLogin` 可以和一台远程地址同时存在，
- * 真机上就出现「46 上输本机密码、请求打到远程」。现在：
- *
- * - 本机是一个**具体值** [Local]，不是「没有值」；
- * - 「还没选」是 `Route.server == null`，只出现在 01/02/03 这三屏，跟本机没有关系。
- *
- * 这条区分的用处：任何拿 [Server] 做决策的地方（登录目标、探活、失败落到哪一屏）
- * 都必须把两种情况都写出来，编译器不给「null 顺手当本机」的机会。
+ * 刻意没有「第三态 = 还没选」：本机是具体值，不是 null；「还没选」由 `Route.server == null`
+ * 表示。这样「本机屏 + 远程地址」在类型上写不出来，编译器不给「null 顺手当本机」的机会。
  */
 sealed interface Server {
     /** 本机：地址恒为回环，界面上没有可显示的服务器地址。 */
@@ -23,9 +16,3 @@ sealed interface Server {
 
 /** 界面要显示的地址：本机与「还没选」都不显示，返回 null。 */
 fun Server?.displayOrigin(): String? = (this as? Server.Remote)?.origin
-
-/** 执行器与网络层要的形状：本机是 null，远程是地址。只在这里做一次转换。 */
-fun Server.originOrNull(): String? = when (this) {
-    Server.Local -> null
-    is Server.Remote -> origin
-}

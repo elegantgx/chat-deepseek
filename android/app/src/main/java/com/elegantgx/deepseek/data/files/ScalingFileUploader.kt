@@ -26,19 +26,14 @@ interface UploadImageScaler {
 }
 
 /**
- * 上传前按长边上限缩放的装饰器，对应网页端 `uploadFile` 里 multipart 之前那一步的
- * `resizeUploadImage`。
+ * 上传前按长边上限缩放的装饰器，对应网页端 multipart 之前那一步的 `resizeUploadImage`。
  *
- * 为什么包在 [FileUploader] 这一层而不是某个调用点：草稿上传、失效补传、历史导入
- * 三条路径共用 `ChatStore` 的同一个 uploader，装饰器挂在这里才不会漏掉任何一条
- * （也不依赖以后新增路径的人记得手动调用）。非图片不付任何解码成本。
+ * 包在 [FileUploader] 这一层：草稿上传、失效补传、历史导入三条路径共用同一个 uploader，
+ * 挂这里才不会漏。非图片不付解码成本；缩放失败让整次上传失败（异常原样抛），不退回上传原图——
+ * 否则消息里的 `imageSizeChecked = true` 就成了谎话。
  *
- * 缩放失败让整次上传失败（异常原样抛给状态层），而不是退回上传原图：万一原图超限，
- * 消息里写的 `imageSizeChecked = true` 就成了谎话，Web 端会因此不再补检查。
- *
- * [imageGate] 把**像素处理**串行化（网络上传仍然可以并发）：ChatStore 允许 3 个附件同时上传，
- * 而一张 4096 级图片在解码/缩放期间会同时持有源图与目标图两张 ARGB 位图；三张 48MP 照片
- * 一起进来，峰值内存会以百计 MB 地堆起来。串行只拖慢 CPU 部分，不牺牲多图上传的吞吐。
+ * [imageGate] 把**像素处理**串行化（网络上传仍可并发）：一张 4096 级图解码/缩放期间会同时持有
+ * 源图与目标图两张 ARGB 位图，三张 48MP 照片一起进来峰值内存会以百计 MB 地堆。
  */
 class ScalingFileUploader(
     private val delegate: FileUploader,
@@ -59,14 +54,9 @@ class ScalingFileUploader(
 /**
  * 真机实现：读 bounds → 按需降采样解码 → 应用 EXIF 方向 → 等比缩到目标尺寸 → 按格式重编码。
  *
- * 为什么用 BitmapFactory 而不是 ImageDecoder（API 28+）：minSdk 26 还得给 26/27 留实现，
- * 两条路只会让行为更难对齐；BitmapFactory 的 `inJustDecodeBounds` + `inSampleSize` 正好是
- * 「先读尺寸、别把超大图整张解进内存」的标准做法。ImageDecoder 虽然会自动应用方向，
- * 但 API 26 上根本用不了。
- *
- * 方向用 `android.media.ExifInterface`（API 24 起能吃 InputStream，不用先落临时文件）：
- * 它主要认 JPEG，PNG/WebP 的 EXIF 读不到时按「不旋转」处理——方向只是展示属性，
- * 不值得为它让上传失败；会转倒的竖拍照片基本都是带 EXIF 的 JPEG。
+ * 用 BitmapFactory 而不是 ImageDecoder（API 28+）：minSdk 26 还得给 26/27 留实现，
+ * `inJustDecodeBounds` + `inSampleSize` 正好是「先读尺寸、不把超大图整张解进内存」的标准做法。
+ * 方向用 `android.media.ExifInterface`：主要认 JPEG，PNG/WebP 读不到时按「不旋转」处理。
  */
 class AndroidUploadImageScaler : UploadImageScaler {
 
@@ -140,10 +130,8 @@ class AndroidUploadImageScaler : UploadImageScaler {
     }
 
     /**
-     * 把 EXIF 方向与缩放合成一次矩阵变换，只额外分配一张目标位图。
-     *
-     * 矩阵先旋转/镜像、再按「摆正后」的尺寸等比缩到目标尺寸；`Bitmap.createBitmap` 会按
-     * 变换后的包围盒自动平移，所以负坐标（镜像）不需要手动补偏移。
+     * 把 EXIF 方向与缩放合成一次矩阵变换，只额外分配一张目标位图：先旋转/镜像，再按「摆正后」
+     * 的尺寸等比缩；`createBitmap` 会按变换后的包围盒自动平移，镜像的负坐标不用手动补偏移。
      */
     private fun orientAndScale(
         source: Bitmap,

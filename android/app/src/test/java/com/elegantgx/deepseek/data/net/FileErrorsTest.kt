@@ -6,12 +6,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 「附件失效」这一类 400 的识别，对应 `errors.ts` 的 `getFileErrorCode` / `extractFileIds`。
- *
- * 这里的正则是抄上游报错原文的：服务端只给 message 文本，没有结构化错误码，
- * 写宽了会把别的 400 当成可自愈，写窄了用户只能手动重新选文件。
- */
 class FileErrorsTest {
 
     @Test

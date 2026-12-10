@@ -6,14 +6,10 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 
 /**
- * AudioManager 实现。
+ * AudioManager 实现。minSdk 26，所以只用 26 起可用的 [AudioFocusRequest]（旧重载已 deprecated）。
  *
- * minSdk 26，所以只用 26 起可用的 [AudioFocusRequest]（旧版 `requestAudioFocus(listener, streamType)`
- * 是 deprecated 的重载），不需要为低版本留分支。
- *
- * 焦点请求的 AudioAttributes 与 [AudioTrackSink] 必须一致（媒体 / 语音）：AudioManager
- * 是拿这份属性判断「这是哪类播放」的，两边不一致会让系统按两条不同的播放来协调，
- * 该让的焦点让不出来。
+ * 焦点请求的 AudioAttributes 与 [AudioTrackSink] 必须一致（媒体 / 语音）：AudioManager 按这份属性
+ * 判断「这是哪类播放」，两边不一致会让系统按两条不同的播放来协调，该让的焦点让不出来。
  */
 class AndroidAudioFocus(context: Context) : AudioFocus {
 

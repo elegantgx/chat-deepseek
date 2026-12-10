@@ -53,11 +53,8 @@ import com.elegantgx.deepseek.ui.theme.DsType
 import com.elegantgx.deepseek.ui.theme.dsColors
 
 /**
- * 自有设计系统的共享原语。
- *
- * 这些组件只从 `ui/theme` 的 token 取颜色/字号/尺寸，不读 `MaterialTheme`；
- * 行为（点击、ripple、滚动、文本选择）仍交给 Compose/系统。
- * 子代理在 B 阶段只能复用这里的组件与 token，缺什么回 root 加，不许在屏里自造尺寸。
+ * 自有设计系统的共享原语：只从 `ui/theme` 的 token 取颜色/字号/尺寸，不读 `MaterialTheme`；
+ * 行为（点击、ripple、滚动、文本选择）交给 Compose/系统。
  */
 
 @Composable

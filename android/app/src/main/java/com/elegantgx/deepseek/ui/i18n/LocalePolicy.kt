@@ -3,14 +3,8 @@ package com.elegantgx.deepseek.ui.i18n
 import java.util.Locale
 
 /**
- * 运行时语言的**纯判据**：tag 归一化与「要不要重建 Activity」。
- *
- * 不碰 Android 的 Context / Configuration，才能在 JVM 单测里直接钉住
- * （见 `LocalePolicyTest`）；真正读 SharedPreferences、包 Configuration 的部分在
- * `LocaleStore.kt`，Activity 生命周期相关部分在 `MainActivity`。
- *
- * 语言值只有 `zh-CN` / `en-US` / null 三种；null = 跟随系统（服务端上是删掉 `locale` 键，
- * 本地是删掉缓存键，都不写哨兵值）。
+ * 运行时语言的纯判据：tag 归一化与「要不要重建 Activity」。不碰 Context/Configuration 才能
+ * JVM 单测；语言值只有 `zh-CN` / `en-US` / null（null = 跟随系统，两端都是删键，不写哨兵值）。
  */
 object LocalePolicy {
     const val ZH_CN = "zh-CN"
@@ -32,13 +26,8 @@ object LocalePolicy {
     }
 
     /**
-     * 当前这份 Configuration 是否已经等于「服务端要的语言」；返回 false 才需要落缓存并重建。
-     *
-     * - [serverLocale] 为 null 或未识别值 = 跟随系统，用 [systemLocaleTag] 参与比较；
-     * - [currentConfigTag] 是 `Resources.configuration.locales[0]`，即当下真正生效的 tag。
-     *
-     * 重建后 `attachBaseContext` 会按刚写好的缓存包 Configuration，下一次判定两边相等，
-     * 所以不会来回重建（循环的闭环靠「先存缓存、再重建」这一条保证）。
+     * 当前 Configuration 是否已等于服务端要的语言；false 才需要落缓存并重建。重建后
+     * `attachBaseContext` 会按刚写好的缓存包 Configuration，下一次判定两边相等，不会来回重建。
      */
     fun shouldRecreate(
         currentConfigTag: String?,

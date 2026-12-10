@@ -98,11 +98,6 @@ internal class BoundedKeySet(private val maxEntries: Int) {
     fun remove(key: String) {
         keys.remove(key)
     }
-
-    @Synchronized
-    fun clear() {
-        keys.clear()
-    }
 }
 
 /**
@@ -118,6 +113,4 @@ internal object MermaidFailureStore {
     fun isFailed(cacheKey: String): Boolean = failed.contains(cacheKey)
 
     fun clear(cacheKey: String) = failed.remove(cacheKey)
-
-    fun clear() = failed.clear()
 }

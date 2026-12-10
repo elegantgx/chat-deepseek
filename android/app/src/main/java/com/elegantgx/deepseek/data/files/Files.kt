@@ -4,12 +4,8 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * 待发送的附件：元数据 + 原件字节。
- *
- * 网页端把原件存进 IndexedDB，发送时按附件 id 取回补传；Android 这里是同样的分工，
- * 只是存储换成应用私有目录里的一个文件（见 [DirLocalFiles]）。
- * [id] 由界面生成（通常是 UUID），上传时作为服务端附件 id 一起提交——服务端用它保存原件，
- * 消息里的附件 id 与服务端文件 id 因此保持一致。
+ * 待发送的附件：元数据 + 原件字节。网页端把原件存进 IndexedDB、Android 存进应用私有目录
+ * （见 [DirLocalFiles]）；[id] 由界面生成，上传时作为服务端附件 id 一起提交，两边因此一致。
  */
 class OutgoingFile(
     val id: String,
@@ -38,10 +34,8 @@ interface LocalFiles {
 }
 
 /**
- * 把原件放在 `files/attachments/<id>`。
- *
- * 用临时文件 + rename 落盘：上传与读取可能并发，半个文件比找不到更糟。
- * id 只允许 `[A-Za-z0-9_.-]`，避免调用方传进来的字符串变成 `../` 穿越。
+ * 把原件放在 `files/attachments/<id>`。用临时文件 + rename 落盘（上传与读取可能并发，
+ * 半个文件比找不到更糟）；id 只允许 `[A-Za-z0-9_.-]`，避免 `../` 穿越。
  */
 class DirLocalFiles(private val dir: File) : LocalFiles {
 
@@ -109,7 +103,5 @@ fun uploadPurpose(name: String, isImage: Boolean): String? {
     if (isImage) {
         return null
     }
-    val dot = name.lastIndexOf('.')
-    val ext = if (dot > 0) name.substring(dot + 1).lowercase() else ""
-    return if (ext in LAYOUT_EXTS) "rich_layout_recognition" else "user_data"
+    return if (fileExt(name) in LAYOUT_EXTS) "rich_layout_recognition" else "user_data"
 }

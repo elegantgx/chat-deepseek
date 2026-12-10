@@ -34,17 +34,13 @@ class HistoryStaging(private val store: LocalFiles, private val ids: () -> Strin
     /** 有原件的归档文件 ID（原件在 [store] 里）。 */
     private val staged = LinkedHashSet<String>()
 
-    /** 从字节识别出的 MIME（只记录识别成功的）。 */
-    private val detected = LinkedHashMap<String, String>()
-
     val isEmpty: Boolean get() = sessions.isEmpty()
 
     val values: List<ChatSession> get() = sessions.values.toList()
 
-    /** 清空暂存：会话、MIME 与已经落盘的原件一起删。 */
+    /** 清空暂存：会话与已经落盘的原件一起删。 */
     suspend fun reset() {
         sessions.clear()
-        detected.clear()
         for (id in staged) {
             store.delete(id)
         }
@@ -63,12 +59,6 @@ class HistoryStaging(private val store: LocalFiles, private val ids: () -> Strin
     }
 
     suspend fun loadFile(id: String): ByteArray? = store.load(id)
-
-    fun noteType(id: String, mime: String) {
-        if (mime.isNotEmpty()) {
-            detected[id] = mime
-        }
-    }
 
     /** 回填 MIME，保留归档中的 `isImage` 标识；只处理本次导入涉及的会话。 */
     fun updateTypes(types: Map<String, String>, sessionIds: Set<String>) {

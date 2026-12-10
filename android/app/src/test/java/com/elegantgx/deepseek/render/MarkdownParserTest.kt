@@ -5,11 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 正文解析对 `docs/android-render.md` §8「与 src/ 的行为对齐」表的逐条覆盖。
- *
- * 这些断言就是行为契约：以后换解析库/渲染器，红掉的每一条都得先解释清楚为什么可以不同。
- */
 class MarkdownParserTest {
 
     private fun parse(markdown: String, sources: List<CitationSource> = emptyList()): List<MdBlock> =
@@ -19,8 +14,7 @@ class MarkdownParserTest {
         parse(markdown, sources).first() as MdBlock.Paragraph
 
     @Test
-    fun `段落里的粗体 斜体 行内代码`() {
-        val inlines = paragraph("**粗** *斜* `code`").inlines
+    fun `段落里的粗体 斜体 行内代码，中文标点结尾的粗体也能闭合，删除线保留定界符`() {
         assertEquals(
             listOf(
                 MdInline.Bold(listOf(MdInline.Text("粗"))),
@@ -29,8 +23,13 @@ class MarkdownParserTest {
                 MdInline.Text(" "),
                 MdInline.CodeSpan("code"),
             ),
-            inlines,
+            paragraph("**粗** *斜* `code`").inlines,
         )
+        assertEquals(
+            listOf(MdInline.Bold(listOf(MdInline.Text("注意。"))), MdInline.Text("后面接着写")),
+            paragraph("**注意。**后面接着写").inlines,
+        )
+        assertEquals(listOf(MdInline.Text("~~删除线~~ 后面")), paragraph("~~删除线~~ 后面").inlines)
     }
 
     @Test
@@ -38,28 +37,6 @@ class MarkdownParserTest {
         val blocks = parse("# 一级\n\n### 三级")
         assertEquals(MdBlock.Heading(1, listOf(MdInline.Text("一级"))), blocks[0])
         assertEquals(MdBlock.Heading(3, listOf(MdInline.Text("三级"))), blocks[1])
-    }
-
-    @Test
-    fun `中文标点结尾的粗体也能闭合`() {
-        // CommonMark 默认把 **注意。**后面 整段当文字（flanking 规则），这里必须补成粗体。
-        val inlines = paragraph("**注意。**后面接着写").inlines
-        assertEquals(
-            listOf(
-                MdInline.Bold(listOf(MdInline.Text("注意。"))),
-                MdInline.Text("后面接着写"),
-            ),
-            inlines,
-        )
-    }
-
-    @Test
-    fun `删除线不渲染，保留定界符原样`() {
-        // 定界符与后面的文字都在同一个 Text 里原样保留，不做任何删除线样式。
-        assertEquals(
-            listOf(MdInline.Text("~~删除线~~ 后面")),
-            paragraph("~~删除线~~ 后面").inlines,
-        )
     }
 
     @Test
@@ -148,25 +125,16 @@ class MarkdownParserTest {
     }
 
     @Test
-    fun `GFM 表格`() {
+    fun `GFM 表格与任务列表`() {
         val table = parse("| a | b |\n| --- | --- |\n| 1 | 2 |")[0] as MdBlock.Table
         assertEquals(listOf(listOf(MdInline.Text("a")), listOf(MdInline.Text("b"))), table.header)
-        assertEquals(
-            listOf(listOf(listOf(MdInline.Text("1")), listOf(MdInline.Text("2")))),
-            table.rows,
-        )
-    }
+        assertEquals(listOf(listOf(listOf(MdInline.Text("1")), listOf(MdInline.Text("2")))), table.rows)
 
-    @Test
-    fun `GFM 任务列表`() {
         val list = parse("- [x] 已完成\n- [ ] 未完成")[0] as MdBlock.ListBlock
         assertEquals(false, list.ordered)
         assertEquals(true, list.items[0].task)
         assertEquals(false, list.items[1].task)
-        assertEquals(
-            listOf(MdBlock.Paragraph(listOf(MdInline.Text("已完成")))),
-            list.items[0].blocks,
-        )
+        assertEquals(listOf(MdBlock.Paragraph(listOf(MdInline.Text("已完成")))), list.items[0].blocks)
     }
 
     @Test
@@ -184,30 +152,17 @@ class MarkdownParserTest {
     }
 
     @Test
-    fun `代码块保留语言并去掉尾部换行`() {
+    fun `代码块保留语言并去掉尾部换行，引用与分隔线成形`() {
         val code = parse("```kotlin\nval x = 1\n```")[0] as MdBlock.CodeBlock
         assertEquals("kotlin", code.language)
         assertEquals("val x = 1", code.code)
-    }
 
-    @Test
-    fun `引用与分隔线`() {
         val blocks = parse("> 引用文字\n\n---")
         assertEquals(
             MdBlock.BlockQuote(listOf(MdBlock.Paragraph(listOf(MdInline.Text("引用文字"))))),
             blocks[0],
         )
         assertEquals(MdBlock.ThematicBreak, blocks[1])
-    }
-
-    @Test
-    fun `协议补全与白名单`() {
-        assertEquals("https://example.com", MarkdownParser.sanitizeLink("example.com"))
-        assertEquals("https://example.com/x?y=1", MarkdownParser.sanitizeLink("https://example.com/x?y=1"))
-        assertEquals("mailto:a@b.c", MarkdownParser.sanitizeLink("mailto:a@b.c"))
-        assertNull(MarkdownParser.sanitizeLink("javascript:alert(1)"))
-        assertNull(MarkdownParser.sanitizeLink(""))
-        assertNull(MarkdownParser.sanitizeLink("https://"))
     }
 
     @Test

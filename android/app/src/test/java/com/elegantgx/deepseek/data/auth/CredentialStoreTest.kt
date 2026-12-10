@@ -14,12 +14,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/**
- * 守的是「凭据这一层的失败必须都归一成未登录」：过期、AAD 不符、密文被改、
- * 以及「清掉一个账号不能碰到另一个账号」。
- *
- * 加密本身是假的（[FakeSecretBox]），真 Keystore 的行为由真机自检覆盖。
- */
 class CredentialStoreTest {
 
     private val dir: File = Files.createTempDirectory("credential-store").toFile()
@@ -56,7 +50,6 @@ class CredentialStoreTest {
         seed()
         store.save(PROFILE, A1, cookies("chat_deepseek_session=abc"), expiresAt = clock + DAY)
         val stolen = credentialOf(A1)!!
-        // 模拟「把 a1 的密文手工挪到 a2」
         profiles.update { book ->
             book.copy(
                 profiles = book.profiles.map { profile ->
@@ -98,20 +91,7 @@ class CredentialStoreTest {
     }
 
     @Test
-    fun `清除只删凭据，账号与用户名留着`() {
-        seed()
-        store.save(PROFILE, A1, cookies("chat_deepseek_session=abc"), expiresAt = clock + DAY)
-
-        store.clear(PROFILE, A1)
-
-        assertNull(store.load(PROFILE, A1))
-        val account = profiles.load().account(PROFILE, A1)
-        assertNotNull(account, "401 之后不应删账号")
-        assertEquals("owner", account.username)
-    }
-
-    @Test
-    fun `清掉一个账号不影响另一个账号`() {
+    fun `清除只删凭据、不动账号，也不影响另一个账号`() {
         seed()
         store.save(PROFILE, A1, cookies("chat_deepseek_session=abc"), expiresAt = clock + DAY)
         store.save(PROFILE, A2, cookies("chat_deepseek_session=def"), expiresAt = clock + DAY)
@@ -119,6 +99,9 @@ class CredentialStoreTest {
         store.clear(PROFILE, A1)
 
         assertNull(store.load(PROFILE, A1))
+        val account = profiles.load().account(PROFILE, A1)
+        assertNotNull(account, "401 之后不应删账号")
+        assertEquals("owner", account.username)
         assertEquals(cookies("chat_deepseek_session=def"), store.load(PROFILE, A2))
     }
 

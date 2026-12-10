@@ -27,15 +27,9 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
- * 产品入口：只做「装 Compose、把两个进程级对象递进去」两件事——
- * [ConnectionController] 说现在该画哪一屏，[ChatRuntime] 是那层的数据与执行器。
- *
- * 界面状态一律留在 Compose 里；Activity 被重建（旋转、小窗进出、深色切换、语言切换）时，
- * runtime 还是同一个进程级对象，正在流的回复与在途上传不受影响。
- *
- * **语言是服务端偏好**（`preferences.locale`：`zh-CN` / `en-US` / null=跟随系统）：
- * 冷启动先用本地缓存套 Configuration（[attachBaseContext]），避免连上之前先闪一帧系统语言；
- * 连上服务端后如果与服务端值不一致，才落缓存并 `recreate()`（[syncLocale]）。
+ * 产品入口：只做「装 Compose、把两个进程级对象递进去」。Activity 重建时 runtime 仍是同一个
+ * 进程级对象，正在流的回复与在途上传不受影响。语言是服务端偏好：冷启动先用本地缓存套
+ * Configuration（[attachBaseContext]），连上后与服务端值不一致才重建（[syncLocale]）。
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {

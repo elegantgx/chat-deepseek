@@ -8,16 +8,10 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 /**
- * 服务端保存的用户偏好（`/api/v1/settings` 的 `preferences` 字段）。
- *
- * 服务端把它当成**不透明对象**：只负责大小限制、拒绝 `apiKey` 字段、压缩成紧凑 JSON，
- * 具体有哪些键由客户端约定。所以这里沿用 [com.elegantgx.deepseek.data.chat.SessionDoc]
- * 的做法——整份 JSON 原样持有，只给已知键做类型化视图：
- *
- * - **读**：认不出的值一律返回 null/默认值（服务端可能存着旧版本写的垃圾）；
- * - **写**：只改调用方明确要改的键，其余键（包括 Android 还不认识的，比如 `location`、
- *   `ttsVoice`）原样留下。Web 端是整包写它认识的七个键，未知键会被它顺手丢掉；
- *   Android 不学这个行为，少丢一次数据就少一次「用户换设备后设置莫名回默认」。
+ * 服务端保存的用户偏好（`/api/v1/settings` 的 `preferences` 字段）。服务端把它当**不透明对象**，
+ * 所以照 [com.elegantgx.deepseek.data.chat.SessionDoc] 的做法整份 JSON 原样持有、只给已知键做
+ * 类型化视图：读时认不出的值返回 null/默认值；写时只改明确要改的键，其余（包括 `location`、
+ * `ttsVoice` 这些 Android 不认识的）原样留下——Web 端整包写会顺手丢掉未知键，Android 不学。
  */
 class Preferences private constructor(val raw: JsonObject) {
 
@@ -32,8 +26,6 @@ class Preferences private constructor(val raw: JsonObject) {
 
     val search: Boolean get() = bool("search")
 
-    val siderCollapsed: Boolean get() = bool("siderCollapsed")
-
     /** 位置只在 Web 端使用；Android 不解释它，但必须原样保留。 */
     val location: JsonElement? get() = raw["location"]
 
@@ -47,8 +39,6 @@ class Preferences private constructor(val raw: JsonObject) {
     fun withThinking(value: Boolean): Preferences = set("thinking", JsonPrimitive(value))
 
     fun withSearch(value: Boolean): Preferences = set("search", JsonPrimitive(value))
-
-    fun withSiderCollapsed(value: Boolean): Preferences = set("siderCollapsed", JsonPrimitive(value))
 
     /**
      * 字号是否跟随系统。**默认 true**：没设置过时不该让 App 自己定一个字号，

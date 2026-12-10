@@ -3,19 +3,11 @@ package com.elegantgx.deepseek.render.mermaid
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * sanitize 必须与 Web 端 `sanitizeMermaid` 逐字一致：只转义 `<img `/`<image ` 的开头 `<`，
- * 其余标签与文本原样保留。规则一旦分叉，同一段 Mermaid 在网页和 Android 上会画成两张不同的图。
- */
 class MermaidSanitizerTest {
 
     @Test
-    fun `img 标签的开头尖括号被转义`() {
+    fun `img 与 image 标签的开头尖括号被转义`() {
         assertEquals("&lt;img src=x onerror=alert(1)>", MermaidSanitizer.sanitize("<img src=x onerror=alert(1)>"))
-    }
-
-    @Test
-    fun `image 标签的开头尖括号被转义`() {
         assertEquals("&lt;image href=x />", MermaidSanitizer.sanitize("<image href=x />"))
     }
 
@@ -26,9 +18,11 @@ class MermaidSanitizerTest {
     }
 
     @Test
-    fun `同一段源码里的多个图片标签都被转义`() {
+    fun `同一段源码里的多个图片标签都转义，且转义幂等`() {
         val code = "<img a> 中间文本 <image b> 结尾 <IMG c>"
-        assertEquals("&lt;img a> 中间文本 &lt;image b> 结尾 &lt;IMG c>", MermaidSanitizer.sanitize(code))
+        val once = MermaidSanitizer.sanitize(code)
+        assertEquals("&lt;img a> 中间文本 &lt;image b> 结尾 &lt;IMG c>", once)
+        assertEquals(once, MermaidSanitizer.sanitize(once))
     }
 
     @Test
@@ -44,9 +38,4 @@ class MermaidSanitizerTest {
         assertEquals(code, MermaidSanitizer.sanitize(code))
     }
 
-    @Test
-    fun `转义是幂等的`() {
-        val once = MermaidSanitizer.sanitize("<img src=x>")
-        assertEquals(once, MermaidSanitizer.sanitize(once))
-    }
 }

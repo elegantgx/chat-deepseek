@@ -11,11 +11,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/**
- * 自动朗诵的判定：顶栏开关只决定「要不要播」，播哪一条由 [AutoReadTracker] 说了算。
- *
- * 判据来自产品文档 §12.3：只念本次新定稿的回答；打开旧会话不重播历史；停止/失败/模板不念。
- */
 class AutoReadTrackerTest {
 
     private fun messages(vararg messages: JsonElement): List<Message> =
@@ -110,7 +105,6 @@ class AutoReadTrackerTest {
 
     @Test
     fun `流式中的回复等到定稿那一次才念`() {
-        // 刚发出提问时组合里已经有一个占位回复；不能把它当「见过」，否则定稿时就不念了。
         val tracker = AutoReadTracker()
         assertNull(tracker.next(messages(user("q1"), assistant("a1", "pending"))))
         assertNull(tracker.next(messages(user("q1"), assistant("a1", "streaming", "半句"))))
@@ -120,27 +114,20 @@ class AutoReadTrackerTest {
     }
 
     @Test
-    fun `停止后继续生成的定稿照样念`() {
+    fun `停止后继续生成的定稿照样念，续写变长算新的一次定稿`() {
         val tracker = AutoReadTracker()
-        // 打开会话时它已经是 stopped：不登记成「念过」，等用户续写。
         assertNull(tracker.next(messages(user("q1"), assistant("a1", "stopped", "半句"))))
         assertNull(tracker.next(messages(user("q1"), assistant("a1", "streaming", "半句更多"))))
+        assertEquals("a1", tracker.next(messages(user("q1"), assistant("a1", "done", "半句更多")))?.id)
 
-        val candidate = tracker.next(messages(user("q1"), assistant("a1", "done", "半句更多")))
-        assertEquals("a1", candidate?.id)
-    }
-
-    @Test
-    fun `续写变长后算新的一次定稿`() {
-        val tracker = AutoReadTracker()
-        tracker.next(messages(user("q1")))
-        assertEquals("a1", tracker.next(messages(user("q1"), assistant("a1", "done", "前半句")))?.id)
+        val continueTracker = AutoReadTracker()
+        continueTracker.next(messages(user("q1")))
+        assertEquals("a1", continueTracker.next(messages(user("q1"), assistant("a1", "done", "前半句")))?.id)
         assertEquals(
             "a1",
-            tracker.next(messages(user("q1"), assistant("a1", "done", "前半句后半句")))?.id,
-            "max_tokens 结束后继续生成，新的定稿也要念",
+            continueTracker.next(messages(user("q1"), assistant("a1", "done", "前半句后半句")))?.id,
         )
-        assertNull(tracker.next(messages(user("q1"), assistant("a1", "done", "前半句后半句"))))
+        assertNull(continueTracker.next(messages(user("q1"), assistant("a1", "done", "前半句后半句"))))
     }
 
     @Test

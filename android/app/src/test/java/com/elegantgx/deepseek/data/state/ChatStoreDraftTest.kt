@@ -9,13 +9,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 草稿的语义，对应 `src/services/chat/drafts.ts`。
- *
- * 判据是**界面能看到的东西**：按会话分开的文字、附件上传到什么状态、能不能发、删掉之后
- * 服务端原件有没有跟着走。草稿不上传、不落盘，也不进会话 JSON——这几条错了会表现为
- * 「切个会话字没了」或者「草稿里的附件变成服务端垃圾」。
- */
 class ChatStoreDraftTest {
 
     private fun file(id: String, name: String = "图.png") = OutgoingFile(
@@ -46,11 +39,12 @@ class ChatStoreDraftTest {
     }
 
     @Test
-    fun `选中附件立刻上传，没传完不许发，发完清空草稿`() = runBlocking {
+    fun `选中附件立刻上传，没传完不许发，发完清空草稿，原件落盘`() = runBlocking {
         val fake = FakeSessions()
         val uploads = FakeUploads()
+        val local = MemoryFiles()
         val source = FakeReplySource().apply { events = textEvents("收到了") }
-        val store = newStore(fake, source, uploads = uploads)
+        val store = newStore(fake, source, uploads = uploads, localFiles = local)
         store.init()
         store.newChat()
 
@@ -64,26 +58,12 @@ class ChatStoreDraftTest {
         assertTrue(store.sendMessage(null))
         store.awaitIdle()
 
-        // 上传是在选中时做的，发送时不该再传一遍（与 Web 的 UploadTask 复用同一判据）。
         assertEquals(1, uploads.requests.size)
         val id = store.state.value.activeId!!
         val question = store.session(id)!!.visibleMessages[0] as Message.User
         assertEquals("f1", question.files.single().serverId, "草稿拿到的 serverId 要进消息")
         assertTrue(store.getDraft(null).isEmpty, "发送成功要清掉草稿")
-    }
-
-    @Test
-    fun `已有会话里带附件再发一轮：直接用草稿拿到的 serverId，原件也落了盘`() = runBlocking {
-        val fake = FakeSessions()
-        val uploads = FakeUploads()
-        val local = MemoryFiles()
-        val source = FakeReplySource().apply { events = textEvents("第一答") }
-        val store = newStore(fake, source, uploads = uploads, localFiles = local)
-        store.init()
-        store.newChat()
-        assertTrue(store.send("第一问"))
-        store.awaitIdle()
-        val id = store.state.value.activeId!!
+        assertTrue(local.saved.containsKey("f1"), "原件没落盘")
 
         source.events = textEvents("第二答")
         store.setDraftText(id, "第二问")
@@ -92,10 +72,9 @@ class ChatStoreDraftTest {
         assertTrue(store.sendMessage(id))
         store.awaitIdle()
 
-        val question = store.session(id)!!.visibleMessages[2] as Message.User
-        assertEquals("f2", question.files.single().serverId, "发送时不该再传一遍，直接用草稿的 id")
-        assertEquals(1, uploads.requests.size)
-        // 上传发生在选中时，原件要在第一次真正用到附件时落盘，之后 file_id 失效才能重传。
+        val second = store.session(id)!!.visibleMessages[2] as Message.User
+        assertEquals("f2", second.files.single().serverId, "发送时不该再传一遍，直接用草稿的 id")
+        assertEquals(2, uploads.requests.size, "两轮各传一次")
         assertTrue(local.saved.containsKey("f2"), "原件没落盘")
         assertTrue(store.getDraft(id).isEmpty)
     }
@@ -113,13 +92,11 @@ class ChatStoreDraftTest {
         assertEquals(DraftError.TooMany(MAX_DRAFT_FILES), tooMany)
         assertTrue(store.getDraft(null).isEmpty, "整批拒绝，不能只进 50 个")
 
-        // 体积上限按 purpose 分：纯文本/代码走 user_data 的 32MB，图片与 PDF 之类 64MB。
         assertEquals(32, maxUploadMb("笔记.txt", isImage = false))
         assertEquals(32, maxUploadMb("表格.xlsx", isImage = false))
         assertEquals(64, maxUploadMb("图.png", isImage = true))
         assertEquals(64, maxUploadMb("文档.pdf", isImage = false))
 
-        // 真超限时整批拒绝，报的是这个文件适用的那个上限。
         val oversized = OutgoingFile(
             id = "big",
             name = "大文件.txt",
@@ -146,22 +123,22 @@ class ChatStoreDraftTest {
 
         assertEquals("留着", store.getDraft(null).text, "删附件不该动文字")
         assertTrue(store.getDraft(null).attachments.isEmpty())
-    }
 
-    @Test
-    fun `删除会话连它没发出去的草稿一起丢`() = runBlocking {
-        val fake = FakeSessions()
-        fake.docs["s1"] = doc("s1")
-        val store = newStore(fake)
-        store.init()
+        run {
+            val fake = FakeSessions()
+            fake.docs["s1"] = doc("s1")
+            val store = newStore(fake)
+            store.init()
 
-        store.setDraftText("s1", "还没发的草稿")
-        store.addDraftFiles("s1", listOf(file("f1")))
-        store.awaitState { store.getDraft("s1").attachments.single().upload is DraftUpload.Done }
+            store.setDraftText("s1", "还没发的草稿")
+            store.addDraftFiles("s1", listOf(file("f1")))
+            store.awaitState { store.getDraft("s1").attachments.single().upload is DraftUpload.Done }
 
-        assertTrue(store.removeSession("s1"))
-        awaitCondition { fake.deletedFiles.contains("f1") }
-        assertNull(store.state.value.drafts["s1"], "会话没了，草稿也没地方可去")
+            assertTrue(store.removeSession("s1"))
+            awaitCondition { fake.deletedFiles.contains("f1") }
+            assertNull(store.state.value.drafts["s1"], "会话没了，草稿也没地方可去")
+        }
+
     }
 
     @Test

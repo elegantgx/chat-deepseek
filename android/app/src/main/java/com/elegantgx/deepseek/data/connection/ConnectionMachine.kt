@@ -4,16 +4,11 @@ import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.text.UiText
 
 /**
- * 界面状态：一屏 + 它压着的来路。
+ * 界面状态：一屏 + 它压着的来路。只放「会让画面不同」的东西，表单实时文字/开关/滚动位置
+ * 留在 Compose 里。
  *
- * 只放「会让画面不同」的东西：当前屏、栈、首次使用、备份 id、本机服务在不在跑。
- * 表单里的实时文字、开关、滚动位置都不在这里——那些是界面自己的事，混进来就又变成
- * 「一坨」了。
- *
- * **没有 `origin` 字段**（2026-11-30 改）：服务器是 [Route] 的属性。本机屏是
- * [LocalRoute]，没有地方存地址；远程屏是 [RemoteRoute]，地址是必填参数。以前那个
- * 可空字段同时表示「本机」和「还没选」，把「本机屏 + 远程地址」变成了可构造的状态，
- * 真机上就串了台。现在这种状态写不出来。
+ * 没有 `origin` 字段：服务器是 [Route] 的属性，本机屏没地方存地址、远程屏地址必填，
+ * 「本机屏 + 远程地址」这种串台状态写不出来。
  */
 data class UiState(
     val route: Route = Route.Launch,
@@ -54,13 +49,8 @@ enum class Busy {
 }
 
 /**
- * 状态机的全部规则：一行一条边，表外的（状态, 事件）原样返回，就是显式 no-op。
- *
- * 出口表在 `docs/android-product.md` §8.1，这里的每个分支都能对上那一行；
- * 单测 [ConnectionMachineTest] 反过来逐行断言，改了这里不改表（或反过来）就会红。
- *
- * 这里**没有任何跨字段一致性维护**：服务器跟着屏走，不需要在转移出口再归一一次。
- * 换服务器那两条边会把来路栈清空（旧屏属于上一台，留着就是串台入口）。
+ * 状态机的全部规则：一行一条边，表外的（状态, 事件）原样返回即显式 no-op。
+ * 出口表在 `docs/android-product.md` §8.1，单测逐行反过来断言，改表必须同步。
  */
 fun transition(state: UiState, event: UiEvent): UiState = when (val route = state.route) {
     Route.Launch -> when (event) {
@@ -115,10 +105,8 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     is Route.Picker -> when (event) {
         // 先起 ipc 探一次，结果由 IpcReady 带回来；探测期间留在本屏、按钮禁用。
         //
-        // 换服务器是**硬重置**：来路栈整条清掉。旧屏属于上一台，留着它一路返回就会落回
-        // 18 却写着「已连接」，而那时已经换到另一台（甚至已经断开）——这就是真机上
-        // 「远程和本地串了」的来路。栈清空之后，返回退到 01，不会落回任何旧屏。
-        // 来路只留 02 自己：本地那几屏（03/46/09/10）按返回回到选服务器，而不是直接弹到 01。
+        // 换服务器是**硬重置**：来路栈整条清掉（旧屏属于上一台，留着会一路返回到写着「已连接」
+        // 的旧屏）。来路只留 02 自己，本地那几屏按返回回到选服务器而不是直接弹到 01。
         UiEvent.PickLocal -> state.copy(
             busy = Busy.Probing,
             stack = listOf(Route.Picker(current = route.current)),
@@ -132,9 +120,8 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
         )
         // IpcReady 是「本机」的事实：走到这里就是本机那几条链的结果。
         //
-        // **先服务、后登录**（2026-11-30 真机踩到才改）：`serve` 是本机服务器的开关，登录是
-        // 服务起来之后的事。以前把「登录了没」排在「服务在跑吗」前面，于是 46 在服务没起来时
-        // 就出现，而 46 的登录动作还顺手把服务拉起来——两件事混成一步，顺序就反了。
+        // **先服务、后登录**：serve 是本机服务器的开关，登录是服务起来之后的事；顺序反了会让
+        // 46 在服务没起来时就出现，而 46 的登录又顺手把服务拉起来。
         is UiEvent.IpcReady -> when {
             !event.initialized -> state.swap(Route.ServerUninit).copy(firstUse = true, localRunning = false)
             // 服务停着：先落 09，让用户决定启不启动。
@@ -189,7 +176,6 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
 
     Route.AccountCreate -> when (event) {
         // 不在这里先跳 08：CreateOwner 还没跑完，失败回报必须落在本屏。
-        // 以前乐观跳 08，AccountRejected 被 08 吞掉，失败也照样自动进 09。
         is UiEvent.SubmitAccount -> state.copy(busy = Busy.CreatingAccount, error = null)
         UiEvent.AccountCreated -> state.swap(Route.ServerReady)
         UiEvent.AccountRejected -> state.copy(
@@ -216,9 +202,7 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
             busy = Busy.None,
             error = UiText.res(R.string.android_serve_failed_storage),
         )
-        // ServeNeedLogin 只在 serve 已经起来后发出：底下这一屏应变成 10，而不是继续显示 09。
-        // 否则用户从 46 按返回会落回「服务已停止」，服务其实在跑——这就是真机上看到的
-        // 「薛定谔的服务」。
+        // ServeNeedLogin 只在 serve 起来后发出：底下这一屏应变成 10，否则从 46 按返回会落回 09。
         UiEvent.ServeNeedLogin -> state.swap(Route.ServerLocal)
             .copy(localRunning = true)
             .push(Route.LocalLogin)
@@ -262,8 +246,7 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
 
     is Route.ChatMain -> when (event) {
         UiEvent.OpenDrawer -> state.push(Route.ChatDrawer(state.requireServer))
-        // 37 顶栏的「开启新对话」（稿子上的铅笔图标）：清空当前会话回空态。
-        // 以前这条边只在 11 上，抽屉里的「新建对话」（表外控件）按了只清 store、不换屏。
+        // 37 顶栏的「开启新对话」：清空当前会话回空态。抽屉里也有同一入口，必须走同一条边。
         UiEvent.NewChat -> state.swap(Route.ChatWelcome(state.requireServer))
         UiEvent.HoldToTalk -> state.push(Route.ChatHold(state.requireServer))
         // 这四条边都带着「哪条消息」：菜单/选中/来源卡/站内浏览都是 37 上的一次点击，
@@ -292,8 +275,7 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     }
 
     is Route.Settings -> when (event) {
-        // 13 的「服务器」行按当前站在哪台上分叉：远程永远是详情页（18 已连接 / 19 已断开），
-        // 本机则看在不在跑（10 / 09）。以前靠 origin 是不是空来判断，现在看类型。
+        // 13 的「服务器」行按当前站在哪台上分叉：远程永远进详情页，本机看在不在跑（10 / 09）。
         UiEvent.OpenServerDetail -> when (val server = state.server) {
             is Server.Remote -> state.push(Route.RemoteDetail(server.origin))
             // 本机（或还没选，防御性分支）：在跑就连 10，否则连 09。
@@ -369,10 +351,8 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
     is Route.RemoteOffline -> when (event) {
         // 19 上「连接」要知道连哪儿。地址是这一屏的构造参数，没有「丢了」这种情况。
         UiEvent.Connect -> state.copy(busy = Busy.Connecting, error = null)
-        // 「连接」= 用档案里已存的凭据恢复会话（与 45 的「重连」同一套事实）：
-        // 恢复成功落 18（地址/账户立刻有值），凭据没了去 16，网络失败留在 19 可再点。
-        // 以前这里只探 `/healthz` 就直接换 18：屏上写着「已连接」，但 `_info`/store 都是空的
-        //（用户名、头像、分组、偏好全丢），杀进程重启走冷启动才恢复正常。
+        // 「连接」= 用档案里已存的凭据恢复会话（与 45 的「重连」同一套事实）：恢复成功落 18，
+        // 凭据没了去 16，网络失败留在 19。只探 `/healthz` 会让人误以为已连接。
         is UiEvent.BootedReady -> state.swap(Route.RemoteDetail(route.origin)).copy(busy = Busy.None)
         is UiEvent.BootedNeedLogin -> state.push(Route.RemoteLogin(route.origin)).copy(firstUse = false)
         is UiEvent.BootedAuthExpired -> state.push(Route.RemoteLogin(route.origin)).copy(
@@ -589,9 +569,7 @@ fun transition(state: UiState, event: UiEvent): UiState = when (val route = stat
 }
 
 /**
- * 通用屏一定带着服务器，取不到只可能是移表把「还没选」的屏当成了聊天/设置屏。
- *
- * 这里**直接抛**而不是退回本机：悄悄按本机走正是串台的来源，宁可让测试立刻炸出来。
+ * 通用屏一定带着服务器，取不到只可能是移表出错。**直接抛**而不是退回本机：悄悄按本机走正是串台来源。
  */
 private val UiState.requireServer: Server
     get() = route.server ?: error("${route.label()} 不属于任何服务器，转移表写错了")
@@ -607,10 +585,7 @@ private fun UiState.toLogin(server: Server): UiState =
     rooted(loginRoute(server)).copy(localRunning = server == Server.Local && localRunning)
 
 /**
- * 聊天里请求失败：远程落 45（那一屏专门讲「连不上」），本机留在原屏贴字。
- *
- * 本机失败还推 45 是错的：45 的「重连」要一个远程地址，本机根本没有。
- * 现在不需要判断「origin 是不是空」，看类型即可。
+ * 聊天里请求失败：远程落 45，本机留在原屏贴字——45 的「重连」要一个远程地址，本机没有。
  */
 private fun UiState.requestFailed(): UiState = when (val server = server) {
     is Server.Remote -> swap(Route.RemoteFailed(server.origin))
@@ -648,11 +623,8 @@ private fun Route.withServer(server: Server): Route = when (this) {
 }
 
 /**
- * 任何非根屏幕的「返回」。
- *
- * 有来路就弹一层；**栈是空的**说明这一屏是冷启动直接落的（02/13 那种一定有来路），
- * 退无可退，或刚换过服务器（换服务器会清栈），回 01 让用户重新选——原地不动就是
- * 「点了没反应」。
+ * 任何非根屏幕的「返回」：有来路就弹一层；栈空（冷启动直接落屏/刚换过服务器）回 01，
+ * 原地不动就是「点了没反应」。
  */
 private fun UiState.back(): UiState =
     if (stack.isNotEmpty()) {

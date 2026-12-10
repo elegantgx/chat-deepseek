@@ -4,9 +4,7 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * 流式回复里客户端真正会消费的事件，对应 `src/services/api/types.ts` 的 `MessageStreamEvent`。
- *
- * 事件是**稀疏**的：`ping`、未知类型、字段不合法的帧都会被丢弃，不会变成「空事件」往下传。
- * 上层只处理它认识的类型即可，不必防御空壳。
+ * 事件是**稀疏**的（`ping`/未知类型/字段不合法都会被丢弃），上层不必防御空壳。
  */
 sealed interface StreamEvent {
 
@@ -19,11 +17,8 @@ sealed interface StreamEvent {
     data class BlockStop(val index: Int) : StreamEvent
 
     /**
-     * [stopDetails] 目前只有 `{"type":"refusal","category":null,"explanation":null}` 一种，
-     * 客户端不解构它，但要原样存进消息（`reply.ts` 直接搬运 `delta.stop_details`）。
-     *
-     * [title] 只在请求带 `title.enabled` 且正常结束时出现，是**会话**标题而不是消息字段；
-     * 状态层取走它写进会话头，`applyEvent` 不碰。
+     * [stopDetails] 客户端不解构但要原样存进消息；[title] 只在请求带 `title.enabled` 且正常结束时
+     * 出现，是**会话**标题（状态层取走，`applyEvent` 不碰）。
      */
     data class MessageDelta(
         val stopReason: StopReason,
@@ -49,10 +44,8 @@ enum class StopReason(val wire: String) {
 }
 
 /**
- * 四个计数字段必须齐全才是合法 usage；缺一个就当没有（不要拿 0 冒充）。
- *
- * [webSearchRequests] / [toolSearch] 来自可选的 `server_tool_use`，只有本轮对外输出过搜索结果块
- * 才出现；缺省时写回消息也不补 0（与 Web 存的 usage 对象一致）。
+ * 四个计数字段必须齐全才是合法 usage，缺一个就当没有（不拿 0 冒充）；`server_tool_use` 来的两个
+ * 字段缺省时写回也不补 0（与 Web 存的 usage 对象一致）。
  */
 data class Usage(
     val inputTokens: Int,

@@ -9,12 +9,9 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * 一份会话的类型化视图：会话头 + 消息树，对应 `src/services/chat/types.ts` 的 `Session`。
  *
- * 底层仍是 [SessionDoc] 的原始 JSON，只有 [messages] 做了类型化解析；会话级的未知键、
- * 消息的原样 JSON 都不会因为「读一遍再写回去」而改变。
- *
- * 分支操作（[normalized] / [appendBranch] / [selectVersion] / [versionGroups]）是
- * `src/services/chat/branches.ts` 的逐行移植，语义必须与 Web 端一致：同一份会话两边打开、
- * 切版本、再保存，不能出现「Android 存完 Web 看不到那条分支」这种事。
+ * 底层仍是 [SessionDoc] 的原始 JSON：会话级的未知键、消息的原样 JSON 都不会因为「读一遍再写回」
+ * 而改变。分支操作（[normalized] / [appendBranch] / [selectVersion] / [versionGroups]）是
+ * `branches.ts` 的逐行移植，语义必须与 Web 一致。
  */
 class ChatSession private constructor(private val document: SessionDoc) {
 

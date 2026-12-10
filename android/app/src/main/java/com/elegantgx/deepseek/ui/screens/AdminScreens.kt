@@ -36,6 +36,7 @@ import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.data.text.UiText
 import com.elegantgx.deepseek.ui.components.DsConfirmDialog
 import com.elegantgx.deepseek.ui.components.DsField
+import com.elegantgx.deepseek.ui.components.DsFormMessage
 import com.elegantgx.deepseek.ui.components.DsFormCard
 import com.elegantgx.deepseek.ui.components.DsNote
 import com.elegantgx.deepseek.ui.components.DsPillField
@@ -54,20 +55,8 @@ import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlinx.coroutines.launch
 
 /**
- * 20–26 七屏：本机账户、备份、主机参数（2026-12-02 按 `docs/android/mockups/` 换装）。
- *
- * 判据照旧：**每个控件都必须真的接上管理面或状态机**。列表来自 `account.list` / `backup.list`，
- * 写动作来自 `account.add` / `backup.*` / `config.set`；失败把 ipc 的 detail 原样贴在屏上。
- *
- * 视觉只换表现层：事件、读到的字段、函数签名全部保留（`AppRoot` 直接调这些函数）。
- * 结构照稿子：56dp 返回栏由 [ScreenScaffold] 提供，页面主体是「组标题 + 16 圆角白卡 + 行」；
- * 控制件全部走 `ui/components/DsForms.kt`（`DsSettingsGroup`/`DsSettingsRow`/`DsField`/
- * `DsPillField`/`DsRadioMark`/`DsFormCard`/`DsNote`/`DsConfirmDialog`/`DsPrimaryButton`），
- * 颜色/字号/圆角/尺寸只从 `DsColors`/`DsType`/`DsShapes`/`DsDimens` 取，深色跟随 token。
- * 动作行（添加账户、新建备份、恢复、删除）稿子里不带 chevron，用 `showChevron = false`。
- *
- * 这些屏不把数据放进 `UiState`：账户/备份/主机参数的寿命是「这一屏开着」，
- * 不是「这台设备连着哪台服务器」。换屏重进就重新拉一次，省掉一层缓存失效。
+ * 20–26 七屏：本机账户、备份、主机参数。每个控件都接到管理面或状态机，控件走
+ * `ui/components/DsForms.kt`、尺寸颜色只取 token；数据寿命是「这一屏开着」，换屏重进重拉。
  */
 
 // ---------- 20 本机账户 ----------
@@ -105,7 +94,7 @@ fun ServerAccountsScreen(
     }
 
     ScreenScaffold(tr(R.string.android_local_accounts), ui, onEvent) {
-        FormError(error)
+        DsFormMessage(text = error?.text())
         if (restricted) {
             DsNote(tr(R.string.android_admin_restricted_accounts, "username" to info.username))
         } else {
@@ -163,7 +152,7 @@ private fun LocalAccount.detailLabel(): String = buildString {
 }
 
 @Composable
-private fun AccountRole.label(): String = when (this) {
+internal fun AccountRole.label(): String = when (this) {
     AccountRole.OWNER -> tr(R.string.android_role_owner)
     AccountRole.ADMIN -> tr(R.string.android_role_admin)
     AccountRole.USER -> tr(R.string.android_role_user)
@@ -259,7 +248,7 @@ fun ServerAccountsAddScreen(
                 ) { adminRole = true }
             }
         }
-        FormError(error)
+        DsFormMessage(text = error?.text())
         // 稿子：角色组与主按钮留 28（`.form-content .settings-group + .pill-submit`，内容列 12 + 16）。
         Column(modifier = Modifier.padding(top = 16.dp)) {
             DsPrimaryButton(
@@ -292,10 +281,8 @@ fun ServerAccountsAddScreen(
 }
 
 /**
- * 稿子的角色行：`.settings-row.is-double`（64 高）+ 图标 + 标题/副标题 + 右侧单选圆环。
- *
- * `DsChoiceRow` 只画「22 圆环 + 单行标题」，装不下图标和副标题；用共享的 [DsSettingsRow]
- * 拼出同一种行，圆环用共享的 [DsRadioMark]，与 `DsChoiceRow` 是同一份视觉。
+ * 稿子的角色行（`.settings-row.is-double` 64 高）：图标 + 标题/副标题 + 右侧单选圆环。
+ * [DsChoiceRow] 装不下图标与副标题，所以用 [DsSettingsRow] + [DsRadioMark] 拼同一份视觉。
  */
 @Composable
 private fun RoleOptionRow(
@@ -347,7 +334,7 @@ fun ServerBackupsScreen(
     }
 
     ScreenScaffold(tr(R.string.android_local_backups), ui, onEvent) {
-        FormError(error)
+        DsFormMessage(text = error?.text())
         // 稿子：新建备份是顶部独立一张卡；服务跑着时整行降级，右侧写清原因。
         DsSettingsGroup {
             DsSettingsRow(
@@ -415,7 +402,7 @@ fun BackupDetailScreen(
     val file = ui.backupId
     val (backup, dir, error) = rememberBackup(admin, file)
     ScreenScaffold(tr(R.string.android_backup), ui, onEvent) {
-        FormError(error)
+        DsFormMessage(text = error?.text())
         if (backup == null) {
             if (error == null) DsPlaceholder(tr(R.string.android_loading_backups))
         } else {
@@ -472,10 +459,8 @@ private fun BackupActions(
 }
 
 /**
- * 从 `backup.list` 里找当前选中的那条。
- *
- * 不把整个 [BackupEntry] 塞进路由：`backupId` 只是一个文件名，文件被别的路径删掉时
- * 这里会诚实地显示读不到，而不是拿一份过期快照继续画。
+ * 从 `backup.list` 里找当前选中的那条；`backupId` 只是文件名，被别的路径删掉时这里会
+ * 如实显示读不到，而不是拿一份过期快照继续画。
  */
 @Composable
 private fun rememberBackup(
@@ -628,7 +613,7 @@ fun ServerHostScreen(
     }
 
     ScreenScaffold(tr(R.string.android_host_settings), ui, onEvent) {
-        FormError(error)
+        DsFormMessage(text = error?.text())
         if (host == null) {
             if (error == null) DsPlaceholder(tr(R.string.android_loading_host))
         } else {
@@ -695,14 +680,14 @@ fun ServerHostScreen(
 
 /** `config.listen` 在 Android 上是 `:0`（内核分配）；停着时没有真实端口，不能把它当地址画出来。 */
 @Composable
-private fun listenLabel(raw: String): String =
+internal fun listenLabel(raw: String): String =
     if (raw.isBlank() || raw.endsWith(":0")) tr(R.string.android_service_not_running) else raw
 
 /**
  * 只读展示用的路径：稿子把 App 私有目录写成 `files/data`、`data/backups` 这种相对路径，
  * 这里把绝对路径缩回 `files/...`。可编辑字段（备份目录）仍用绝对路径，写回去不能变。
  */
-private fun relativeAppPath(raw: String): String {
+internal fun relativeAppPath(raw: String): String {
     val marker = raw.indexOf("/files/")
     return if (marker >= 0) raw.substring(marker + 1) else raw
 }

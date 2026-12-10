@@ -39,10 +39,6 @@ fun pcm16WavOrNull(pcm: ByteArray, sampleRate: Int = VOICE_SAMPLE_RATE): ByteArr
     return out
 }
 
-/** 一段 PCM 的时长（秒），只用于判断「录到的声音够不够长」。 */
-fun pcmDurationSeconds(pcm: ByteArray, sampleRate: Int = VOICE_SAMPLE_RATE): Double =
-    pcm.size.toDouble() / (sampleRate * 2)
-
 private const val WAV_HEADER_BYTES = 44
 
 private fun writeAscii(target: ByteArray, offset: Int, text: String) {

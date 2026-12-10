@@ -7,15 +7,9 @@ import io.noties.prism4j.Syntax
 import io.noties.prism4j.Text
 
 /**
- * 代码块语法高亮：**只做「分词」，不碰 Compose**。
- *
- * Prism4j 是 Prism.js 的 Java 移植，token 类型（`keyword` / `string` / `comment` …）与 Web 端
- * Prism 同构，所以配色可以直接照 `src/components/markdown/highlight.css` 搬，
- * 不需要另建一套语义（见 `docs/android-render.md` 决定 6）。
- *
- * 输出是按原文偏移切好的一段段文本 + 这段文本的 token 栈（外→内）。分成两步的理由与
- * [MarkdownParser] 相同：这里可用 JVM 单测钉住「区间覆盖原文、别名、未知语言」，
- * 颜色与排版留给 [CodeBlockView]。
+ * 代码块语法高亮：只做分词、不碰 Compose。Prism4j 的 token 类型与 Web 的 Prism 同构，
+ * 配色直接照 `highlight.css` 搬（决定 6）。输出是「按原文偏移切好的文本 + token 栈」，
+ * 便于 JVM 单测钉住区间覆盖与别名，颜色排版留给 [CodeBlockView]。
  */
 object CodeHighlighter {
 
@@ -128,5 +122,5 @@ object CodeHighlighter {
 data class CodeToken(
     val start: Int,
     val end: Int,
-    val tags: List<String> = emptyList(),
+    val tags: List<String>,
 )

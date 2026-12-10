@@ -9,13 +9,10 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * 本机管理面的只读投影：账户、备份、主机参数。
+ * 本机管理面的只读投影：账户、备份、主机参数。数据全部来自 ipc（`account.*` / `backup.*` /
+ * `config.*`），字段照抄 `docs/ipc.md` §4，避免再造一套「视图模型」。
  *
- * 这些数据全部来自 ipc（`account.*` / `backup.*` / `config.*`），不是 `/api/v1` 的业务数据；
- * 命名和字段照抄 `docs/ipc.md` §4，避免 Android 侧再造一套「视图模型」和契约漂移。
- *
- * 不放进 `UiState`：它们的寿命是「这一屏开着」，不是「这台设备连着哪台服务器」。
- * 混进状态机只会让 `UiState` 变成第二个缓存，且拉取失败还要多造一个全局错误态。
+ * 不放进 `UiState`：它们的寿命是「这一屏开着」，混进状态机只会变成第二个缓存。
  */
 @Serializable
 data class LocalAccount(
@@ -53,11 +50,8 @@ data class BackupsView(
 )
 
 /**
- * 26 屏要展示的主机参数。
- *
- * [listen] 取 `system.status.service.listen`（**实际**监听地址），不是 `config.get.listen`：
- * Android 上配置值固定是 `127.0.0.1:0`，内核分配的真实端口只在 status 里。
- * status 失败时退回配置值，至少不会空着。
+ * 26 屏要展示的主机参数。[listen] 取 `system.status.service.listen`（**实际**监听地址）：
+ * Android 上配置值固定是 `127.0.0.1:0`，真实端口只在 status 里；status 失败退回配置值。
  */
 data class HostView(
     val dataDir: String = "",
@@ -74,11 +68,8 @@ sealed interface AdminResult<out T> {
 }
 
 /**
- * 24 屏「恢复并重启」的结局。
- *
- * 与 [AdminResult] 分开是因为它不是管理面 CRUD：恢复会先停服务、替换整库、再起服务，
- * 每一步都可能留下不同的现场。[serviceRunning] 让界面能决定是留在 24 贴红字（服务还在）
- * 还是落 09（服务已停），而不是把所有失败都画成同一屏。
+ * 24 屏「恢复并重启」的结局。与 [AdminResult] 分开是因为它不是 CRUD：恢复会停服务、替换整库、
+ * 再起服务，[serviceRunning] 让界面决定留在 24 贴红字还是落 09。
  */
 sealed interface RestoreOutcome {
     data object Started : RestoreOutcome

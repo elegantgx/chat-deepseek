@@ -20,12 +20,10 @@ import org.commonmark.node.Emphasis
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
-import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.Image
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Link
-import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.ListBlock
 import org.commonmark.node.ListItem
 import org.commonmark.node.Node
@@ -40,23 +38,15 @@ import org.commonmark.parser.Parser
 import java.net.URI
 
 /**
- * Markdown → [MdBlock] 的解析层。
+ * Markdown → [MdBlock] 的解析层：用 commonmark-java 管定界符/优先级（决定 2），遍历与行为对齐自己写。
  *
- * 为什么用 commonmark-java 而不是自写：CommonMark 的定界符/优先级规则是「自己写一定会写错」的部分，
- * 照 `docs/android-render.md` 决定 2 用库；但**遍历与行为对齐是自己写的**，不吃 HaliLib 的整套渲染器。
+ * 对齐 Web 端 `parse.ts` / `MarkdownAstRenderer.tsx` 的怪癖：不启用删除线；引用式链接、脚注、
+ * 链接定义显示原始文本；原始 HTML 当字面文本（`<br>` 视作换行）；链接只放行 http/https、
+ * 没写协议补 `https://`、页内锚点只留文字、`mailto:` 可点（Android 主动分叉）；图片渲染成
+ * 链接文字不内嵌；`codeIndented` 关闭（四空格缩进的列表按列表重解析）。
  *
- * 对齐 Web 端 `src/services/markdown/parse.ts` 与 `MarkdownAstRenderer.tsx` 的怪癖：
- * - 不启用删除线扩展（`~~x~~` 保留定界符原样）；
- * - 引用式链接、脚注引用、链接定义都显示原始 markdown 文本（Web 在解析期就把它们换成原文）；
- * - 原始 HTML 当字面文本，`<br>` 视作换行；
- * - 链接只放行 http/https，没写协议补 `https://`，解析失败只留文字；页内锚点只留文字；
- * - `mailto:` 在 Android 上**可点**（主动分叉，Web 只显示文字）；
- * - Markdown 图片渲染成指向图片地址的链接文字，不内嵌；
- * - 关闭 `codeIndented`（Web 的显式选择）：四空格缩进的列表会被当成代码块，这里按列表重解析。
- *
- * 数学（第 4 步）：`$…$`、`$$…$$`、`\(…\)`、`\[…\]` 由 `render/math/` 的两个扩展点解析，
- * 语义对齐 Web 端的 micromark-extension-llm-math；代码块、行内代码、转义里的这些字符不受影响。
- * 模型里只留 tex 与原文，渲染是 Android 侧的事（[MarkdownText]），解析层可以纯 JVM 单测。
+ * 数学由 `render/math/` 的两个扩展点解析，语义对齐 micromark-extension-llm-math；模型只留
+ * tex 与原文，解析层可纯 JVM 单测。
  */
 object MarkdownParser {
 

@@ -22,10 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.elegantgx.deepseek.render.math.LocalMathFailureReporter
 import com.elegantgx.deepseek.render.math.LocalMathRenderContext
 import com.elegantgx.deepseek.render.math.MathBlockView
-import com.elegantgx.deepseek.render.math.MathFailure
 import com.elegantgx.deepseek.render.math.MathInlineVisual
 import com.elegantgx.deepseek.render.math.MathRenderContext
 import com.elegantgx.deepseek.render.math.MathRenderer
@@ -51,11 +49,7 @@ import com.halilibo.richtext.ui.string.Text as RichTextStringText
 import com.halilibo.richtext.ui.string.richTextString
 import com.halilibo.richtext.ui.string.withFormat
 
-/**
- * HaliLib 的默认标题样式：HaliLib 只给 fontSize/fontWeight，没有 lineHeight。
- * 它会和当前正文样式合并，正文的 24sp 行高留下，标题换行后行与行会叠在一起。
- * 这里按 HaliLib 的级别字号补一对合适的行高；字号也跟着写死，避免依赖库的默认表。
- */
+/** HaliLib 的标题样式没有 lineHeight，会沿用正文行高导致换行叠行；这里按级别补行高并写死字号。 */
 internal val HeadingStyle: (Int, TextStyle) -> TextStyle = { level, base ->
     val (size, line) = when (level) {
         0 -> 34.sp to 44.sp
@@ -69,42 +63,18 @@ internal val HeadingStyle: (Int, TextStyle) -> TextStyle = { level, base ->
 }
 
 /**
- * 正文 Markdown 的 Compose 渲染入口。
+ * 正文 Markdown 的渲染入口：只用 HaliLib 的排版原语，AST 遍历与块分派见 [MarkdownParser]。
  *
- * 只用 HaliLib 的排版原语（RichTextString / Heading / FormattedList / Table），
- * **AST 遍历与块分派是自己写的**（[MarkdownParser]）：这样加自定义节点、按块给稳定 key、
- * 换渲染实现都不用改库源码，也不需要 fork。代码块是高亮过的 [CodeBlockView]，
- * 没有用 HaliLib 的 CodeBlock（它只收纯文本、没法上色）。
- *
- * 公式按 `docs/android-render.md` §11 第 4 步接上：行内公式是嵌进文本流的位图
- *（`InlineContent` + 基线对齐，见 `render/math/MathViews.kt`），块级公式是居中的位图；
- * 失败一律降级为源码，不留白。第 5 步的 Mermaid 代码块改走 `render/mermaid/` 的
- * 离屏 WebView 管线（SVG → canvas → PNG），渲染失败时 `MermaidBlockView` 自己降级回代码块。
- *
- * 组合期算出 [MathRenderContext]（字号/主题色/调用方给的列宽）并通过 CompositionLocal 下传，
- * 块与行内的公式渲染、以及「太宽」判定都用它。`maxWidthPx` 是**气泡正文列**的宽度（px），
- * 由调用方量一次传进来；列表/引用内部的缩进不会从里层再扣一次，超宽判定按整列算，偏保守。
- *
- * [streaming] 是流式排版档位：结构（段落/标题/列表/引用/表格）照常排，**代码块不高亮、
- * 公式只显示源码、Mermaid 按代码块显示**。这三样每 250ms 全量重做一次代价太高
- * （Prism4j 重新分词、JLaTeXMath 重新出位图、离屏 WebView 重新出图），而且半截公式/半截图
- * 每次都会生成新的缓存键。定稿后由调用方把这一档关掉，再完整渲染一次。
- *
- * [maxWidthPx] 是正文列的可用宽度，只用于公式超宽判定；<= 0 表示未知。由调用方量一次传进来，
- * **不再在这里套 `BoxWithConstraints`**：它是子组合布局，内容在测量阶段才组合，更新会晚一帧
- * （2026-12-01 真机：流式每拍会把上一拍的 layout 先画出来，表现为正文从第一句重排闪一下）。
- * 宽度不属于「每次文本变化都要重新计算」的东西，放在调用方量一次即可。
- *
- * [onCitationClick] 是可选的角标点击回调，参数是 `[citation:N]` 里的 N（1 起的来源编号）。
- * 传了才把定稿角标画成稿子 `.cite` 的灰色圆角徽标（`InlineContent`，整块可点）；传 null
- * （流式档位 [MarkdownBlock]、或没有来源表的调用方）时仍是纯 10sp 上标数字。
+ * [maxWidthPx] 是气泡正文列宽度（px），只用于公式超宽判定，<=0 表示未知；由调用方量一次传入，
+ * 不在这里套 `BoxWithConstraints`（子组合晚一帧更新，流式会闪）。[streaming] 为流式档位：
+ * 结构照排，但代码块不高亮、公式只显源码、Mermaid 按代码块显示，定稿后再完整渲染一次。
+ * [onCitationClick] 传了才把定稿角标画成可点徽标，否则仍是纯上标数字。
  */
 @Composable
 fun MarkdownText(
     markdown: String,
     sources: List<CitationSource> = emptyList(),
     modifier: Modifier = Modifier,
-    onMathFailure: ((MathFailure, String) -> Unit)? = null,
     streaming: Boolean = false,
     maxWidthPx: Int = 0,
     onCitationClick: ((Int) -> Unit)? = null,
@@ -116,25 +86,18 @@ fun MarkdownText(
     if (blocks.isEmpty()) {
         return
     }
-    RichTextBody(blocks, streaming, modifier, maxWidthPx, onMathFailure, onCitationClick)
+    RichTextBody(blocks, streaming, modifier, maxWidthPx, onCitationClick)
 }
 
-/**
- * 渲染**一个**已经解析好的块（流式正文按块拆开渲染时用）。
- *
- * 和 [MarkdownText] 的区别只是不在这里解析 markdown：调用方已经拿到 `MdBlock`。
- * 把它单独拆出来是因为真机录屏里「整段一个 RichText」在流式拍点上会丢掉前面的块；
- * 每块一个 `RichText` 后，没变的块可以被 Compose 跳过，变了的块也只重排自己。
- */
+/** 渲染一个已解析好的块；流式按块拆开时，没变的块能被 Compose 跳过，变了的只重排自己。 */
 @Composable
 fun MarkdownBlock(
     block: MdBlock,
     modifier: Modifier = Modifier,
-    onMathFailure: ((MathFailure, String) -> Unit)? = null,
     streaming: Boolean = false,
     maxWidthPx: Int = 0,
 ) {
-    RichTextBody(listOf(block), streaming, modifier, maxWidthPx, onMathFailure, null)
+    RichTextBody(listOf(block), streaming, modifier, maxWidthPx, null)
 }
 
 @Composable
@@ -143,26 +106,20 @@ private fun RichTextBody(
     streaming: Boolean,
     modifier: Modifier,
     maxWidthPx: Int,
-    onMathFailure: ((MathFailure, String) -> Unit)?,
     /** 角标点击回调；null 时角标退回纯上标数字（流式档也传 null）。 */
     onCitationClick: ((Int) -> Unit)?,
 ) {
     val bodyStyle = DsType.body
     val density = LocalDensity.current
-    // 公式字号跟着正文字号走（含服务端字号偏好乘进 LocalDensity 的 fontScale，sp→px 时会带上），
-    // 再乘一个观感系数，见 MathRenderer.FONT_SCALE。
+    // 公式字号跟正文走（含服务端字号偏好带来的 fontScale），再乘观感系数 FONT_SCALE。
     val textSizePx = with(density) { bodyStyle.fontSize.toPx() } * MathRenderer.FONT_SCALE
     val colorArgb = dsColors.text.toArgb()
-    // 标题行高必须自己给：HaliLib 默认只设字号/字重，lineHeight 会沿用正文的 24sp，
-    // 36sp 的 h1 一旦换行，两行就会叠在一起（2026-12-01 真机截图定位）。
+    // 标题行高必须自己给：HaliLib 默认沿用正文 24sp，h1 换行会叠行。
     val richTextStyle = remember { RichTextStyle.Default.copy(headingStyle = HeadingStyle) }
     val mathContext = remember(textSizePx, colorArgb, maxWidthPx) {
         MathRenderContext(textSizePx = textSizePx, colorArgb = colorArgb, maxWidthPx = maxWidthPx)
     }
-    CompositionLocalProvider(
-        LocalMathRenderContext provides mathContext,
-        LocalMathFailureReporter provides onMathFailure,
-    ) {
+    CompositionLocalProvider(LocalMathRenderContext provides mathContext) {
         // HaliLib 的 RichText 取 LocalTextStyle；正文按 bodyLarge 排版，与纯文本阶段的行高一致。
         ProvideTextStyle(bodyStyle) {
             RichText(modifier = modifier, style = richTextStyle) {
@@ -184,12 +141,9 @@ private fun RichTextScope.RenderBlock(
         is MdBlock.Heading -> Heading(level = (block.level - 1).coerceAtLeast(0)) {
             RenderedInlineText(block.inlines, streaming, onCitationClick)
         }
-        // 代码块自带背景、语言角标与复制按钮，不复用 HaliLib 的 CodeBlock（它只收纯文本）。
-        // mermaid 围栏改走离屏 WebView 出图；语言名判定与 Web 一致（忽略大小写）。
-        // 流式档位三样都退化为普通代码块/源码，定稿再走完整管线。
+        // 代码块用自己的外壳（背景/角标/复制）；mermaid 围栏出图，流式与失败都退回代码块。
         is MdBlock.CodeBlock -> {
-            // 围栏没写语言、或被列表/引用缩进成 IndentedCodeBlock 时，靠首行关键字兜底；
-            // 否则用户看到的是永远不出图的代码块（2026-12-01 真机反馈）。
+            // 无语言围栏/缩进代码块靠首行关键字兜底识别，否则永远不出图。
             val mermaid = block.language?.equals("mermaid", ignoreCase = true) == true ||
                 (block.language == null && looksLikeMermaid(block.code))
             when {
@@ -216,9 +170,7 @@ private fun RichTextScope.RenderBlock(
             items = block.items,
             startIndex = (block.start - 1).coerceAtLeast(0),
         ) { item ->
-            // Web 的任务列表把勾选框画成正文里的字形。它必须**接在第一段的行内内容里**：
-            // 单独发一个 RichTextStringText 会被 FormattedList 当成另一个块，勾选框和正文
-            // 就会分成两行（2026-12-01 真机反馈）。
+            // 勾选框必须接在第一段行内内容里，否则会被 FormattedList 当成另一个块而分行。
             val marker = item.task?.let { checked -> if (checked) "☑  " else "□  " }
             val blocks = if (marker == null) item.blocks else item.withTaskMarker(marker)
             blocks.forEach { RenderBlock(it, streaming, onCitationClick) }
@@ -229,12 +181,7 @@ private fun RichTextScope.RenderBlock(
     }
 }
 
-/**
- * 把任务列表的勾选框接进第一段，而不是作为独立的文本块。
- *
- * 任务项通常只有一个段落；没有段落（极少见，比如第一块就是代码块）时才单独补一个
- * 只含勾选框的段落——宁可多一行，也不能把勾选状态丢掉。
- */
+/** 把任务列表勾选框接进第一段；没有段落时才单独补一段，不能让勾选状态丢掉。 */
 internal fun MdBlock.ListItem.withTaskMarker(marker: String): List<MdBlock> {
     val firstParagraph = blocks.indexOfFirst { it is MdBlock.Paragraph }
     if (firstParagraph < 0) {
@@ -286,12 +233,8 @@ private fun RichTextScope.RenderTable(
 }
 
 /**
- * 段落/标题/表格单元格/列表项的行内内容 → `RichTextString`。
- *
- * 公式必须先作为 Composable 渲染成位图（[rememberMathInlineVisual]），再交给**非 Composable**
- * 的 builder 追加——因为 `richTextString {}` 的 builder lambda 不是 Composable 上下文。
- * 做法是先按节点收集一次渲染结果（key 是模型节点本身，相同公式自然复用同一份），
- * 再在构建时按节点查表。
+ * 行内内容 → `RichTextString`：公式/角标要先按节点在组合期备好 InlineContent，再交给
+ * 非 Composable 的 builder 查表（`richTextString {}` 的 lambda 不是组合上下文）。
  */
 @Composable
 private fun List<MdInline>.toRichTextString(
@@ -308,8 +251,7 @@ private fun List<MdInline>.toRichTextString(
             }
         }
     }
-    // 引用角标和公式一样要在组合期先备好 InlineContent，再交给非 Composable 的 builder。
-    // 同一个编号在一段正文里可能出现多次，按编号去重，只建一份徽标。
+    // 角标同理：同一编号可能出现多次，按编号去重只建一份。
     val citationBadges = LinkedHashMap<Int, InlineContent>()
     if (!streaming && onCitationClick != null) {
         for (number in citationNumbersInOrder()) {
@@ -388,10 +330,7 @@ private fun RichTextString.Builder.appendInlines(
     }
 }
 
-/**
- * 深度优先收集所有引用角标编号（含粗体/斜体/链接里嵌套的），按出现顺序、允许重复。
- * 组合期先用它把要画的徽标备好，非 Composable 的 builder 只按编号查表。
- */
+/** 深度优先收集角标编号（含嵌套），按出现顺序、允许重复。 */
 internal fun List<MdInline>.citationNumbersInOrder(): List<Int> = buildList {
     fun visit(nodes: List<MdInline>) {
         for (node in nodes) {
@@ -408,15 +347,8 @@ internal fun List<MdInline>.citationNumbersInOrder(): List<Int> = buildList {
 }
 
 /**
- * 正文引用角标：稿子 `.cite` 的灰色圆角徽标（15dp 高、4 圆角、fill3 底、10sp 等宽数字）。
- *
- * 为什么用 `InlineContent` 而不是 `SpanStyle`：SpanStyle 的 background 只能画矩形，
- * 圆角、内边距、整块命中区都做不到。行内内容是一块真正的 Composable，可以自己裁圆角、
- * 自己接点击（命中区从原来的「10sp 数字」扩到整块徽标，更好点）。
- *
- * 抬到基线上方用「`AboveBaseline` + 占位盒比徽标高 [DsDimens.citeBadgeRaise]」实现：
- * 占位盒底边贴基线、徽标画在盒子顶部，于是徽标底边正好在基线之上 5dp（稿子的
- * `vertical-align: 5px`）。文字宽度先量一次再算徽标宽度，两位数/三位数不会被裁。
+ * 引用角标徽标。用 InlineContent 而不是 SpanStyle：圆角、内边距、整块命中区只能由 Composable 做。
+ * 占位盒底边贴基线、盒高比徽标多 [DsDimens.citeBadgeRaise]，徽标就抬到基线上方。
  */
 @Composable
 private fun rememberCitationInlineContent(

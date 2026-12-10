@@ -4,18 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * 12 抽屉重命名的判据，语义照 Web `components/sider/SessionItem.tsx`：
- * `title.trim() && title.trim() !== displayTitle` 才真的发改名。
- *
- * 只测纯函数 `renameTarget` / `displaySessionTitle`，不碰 Compose，也不需要设备
- * （与 `ui/screens/chat/BrowseUrlTest` 同一类）。空标题的显示文案由调用方传入资源值，
- * 这里用与 zh 资源相同的字符串参与断言。
- */
 class SessionActionsTest {
 
-    /** 与 `values-zh/strings_web.xml` 的 `untitled_chat` 一致。 */
-    private val untitled = "新对话"
+        private val untitled = "新对话"
 
     @Test
     fun `正常输入返回 trim 后的标题`() {

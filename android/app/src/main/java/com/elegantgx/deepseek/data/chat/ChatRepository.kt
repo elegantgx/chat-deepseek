@@ -14,11 +14,9 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 会话与消息的读写，语义照搬 `src/services/chat/db.ts`。
  *
- * 三件事必须一致，否则会和 Web 端打架：
- * 1. **版本只在内存里**：刷新/重启后第一次写入走 `GET` 拿最新版本，再按这个版本 PUT；
- * 2. **同一会话串行保存**：连续两次 `save` 若并发拿同一个版本，后到的必然 409；
- * 3. **409 不静默覆盖**：原样抛 [ApiException]（`isConflict`），由上层决定提示刷新还是重试。
- *    唯一例外是「创建时撞 409」——那多半是上一次 POST 成功但响应丢了，重读后按更新走。
+ * 三件事必须与 Web 一致：**版本只在内存**（重启后第一次写入先 GET 拿版本）；**同一会话串行
+ * 保存**（并发拿同一版本，后到的必然 409）；**409 不静默覆盖**（原样抛 `isConflict`，由上层
+ * 决定重试还是提示）。唯一例外是「创建时撞 409」——多半上次 POST 成功但响应丢了，重读后按更新走。
  *
  * 会话本体走 [SessionDoc] 原样搬运，这里不解析消息（原因见 `SessionDoc`）。
  */
@@ -39,7 +37,7 @@ class ChatRepository(
     suspend override fun list(): List<ChatSummary> {
         val body = api.call("GET", "/api/v1/chats")
         val parsed = runCatching { json.decodeFromString(ChatListBody.serializer(), body.toString()) }
-            .getOrElse { throw invalidResponse("会话列表响应缺字段") }
+            .getOrElse { throw ApiException.invalidResponse("会话列表响应缺字段") }
         return parsed.chats
     }
 
@@ -57,10 +55,8 @@ class ChatRepository(
         lockFor(doc.id).withLock { updateLocked(doc, version) }
 
     /**
-     * 保存会话（`db.ts putChat`）：没版本簿就先建，之后一律按已知版本更新。
-     *
-     * 返回保存后的版本。创建时撞 409 会重读一次再按更新走——上一次 POST 可能已经成功，
-     * 只是响应丢了；这时再 POST 一次会永远 409。
+     * 保存会话（`putChat`）：没版本簿就先建，之后一律按已知版本更新。创建时撞 409 会重读一次
+     * 再按更新走——上次 POST 可能已成功，只是响应丢了。返回保存后的版本。
      */
     suspend override fun save(doc: SessionDoc): Long = lockFor(doc.id).withLock { saveLocked(doc) }
 
@@ -170,16 +166,13 @@ class ChatRepository(
     private fun decodeStored(body: JsonObject): StoredChat {
         val parsed = runCatching {
             json.decodeFromString(StoredChatBody.serializer(), body.toString())
-        }.getOrElse { throw invalidResponse("会话响应缺字段") }
+        }.getOrElse { throw ApiException.invalidResponse("会话响应缺字段") }
         val session = runCatching { SessionDoc.from(parsed.session) }
-            .getOrElse { throw invalidResponse(it.message ?: "会话数据不合法") }
+            .getOrElse { throw ApiException.invalidResponse(it.message ?: "会话数据不合法") }
         return StoredChat(session, parsed.version)
     }
 
     private fun chatPath(id: String): String = "/api/v1/chats/$id"
-
-    private fun invalidResponse(message: String): ApiException =
-        ApiException(status = -1, code = "invalid_response", message = message)
 
     private data class StoredChat(val session: SessionDoc, val version: Long)
 }

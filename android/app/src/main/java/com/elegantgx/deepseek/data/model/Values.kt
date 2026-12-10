@@ -8,12 +8,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 分支引用的三种状态，对应 `Session.rootMessageId?: string | null` 与 `Message.parentId?: string | null`。
- *
- * 「键缺省」（[Absent]）和「显式 null」（[Null]）在 `src/` 里语义不同：会话的 `rootMessageId` 缺省
- * 表示**线性消息列表**，显式 null 表示**空的分支树**；消息的 `parentId` 缺省与 null 都是「没有父节点」，
- * 但 `branches.ts` 把它们当成两个不同的 Map 键来分组版本。合并成一个 null 会让线性会话在版本分组上错位，
- * 所以三态必须保留。
+ * 分支引用的三种状态。「键缺省」（[Absent]）和「显式 null」（[Null]）在 `src/` 里语义不同：
+ * 会话的 `rootMessageId` 缺省是线性列表、显式 null 是空分支树；`branches.ts` 也把它们当两个
+ * Map 键分组版本。合并成一个 null 会让线性会话在版本分组上错位，所以三态必须保留。
  */
 sealed interface Ref {
 
@@ -182,10 +179,8 @@ class ServerToolUseUsage internal constructor(val json: JsonObject) {
 }
 
 /**
- * 回复的错误信息，对应 `AssistantMessage['error']`。
- *
- * `kind` 是 `ApiErrorKind | 'upload'` 的联合，Android 端不闭集判断，保留原文；
- * `localMessage` 是 Web 端的 i18n 消息对象，Android 有自己的文案，原样留着即可（不解释、不翻译）。
+ * 回复的错误信息，对应 `AssistantMessage['error']`。`kind` 不闭集判断、保留原文；
+ * `localMessage` 是 Web 端的 i18n 对象，Android 有自己的文案，原样留着不解释。
  */
 class ReplyError internal constructor(val json: JsonObject) {
 
@@ -199,8 +194,6 @@ class ReplyError internal constructor(val json: JsonObject) {
 
     /** 仅 upload：重新上传是否可能成功。 */
     val retryable: Boolean? get() = json.bool("retryable")
-
-    fun withRetryable(value: Boolean): ReplyError = ReplyError(json.withBool("retryable", value))
 
     override fun toString(): String = json.toString()
 

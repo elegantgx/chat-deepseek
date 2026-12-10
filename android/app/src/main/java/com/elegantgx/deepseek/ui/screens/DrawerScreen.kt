@@ -66,12 +66,8 @@ import com.elegantgx.deepseek.ui.theme.dsColors
 import kotlinx.coroutines.launch
 
 /**
- * 12 会话抽屉：310dp 覆盖式抽屉 + 32% 遮罩，盖在聊天页上。
- *
- * 视觉照 `chat-drawer`：会话行 50dp、当前行品牌淡底、底部 68dp 账户行。
- * 稿子顶部有搜索框，但搜索还没有接任何数据/动作——这一轮**不画假控件**，
- * 顶部改成「会话」分节；搜索接入后再补。正文与输入卡由下面的 [ChatScreen] 继续画着，
- * 抽屉只盖左侧 310dp，右侧透出真实聊天页。
+ * 12 会话抽屉：310dp 覆盖式 + 32% 遮罩，盖在聊天页上；会话行 50dp、底部 68dp 账户行。
+ * 稿子顶部搜索框还没接动作，这一轮不画假控件，顶部改为「会话」分节。
  */
 @Composable
 fun DrawerScreen(
@@ -380,10 +376,8 @@ fun DrawerScreen(
 }
 
 /**
- * 会话行的长按菜单：在**手指位置**弹出的小卡，而不是底部抽屉。
- *
- * 用 `DropdownMenu` 只是因为它的 Popup 会自动避让屏幕边缘；外观显式覆盖成稿子的
- * 16 圆角/卡片色，不读 MaterialTheme 的设计 token。删除项用危险色。
+ * 会话行的长按菜单：在手指位置弹出的小卡（用 `DropdownMenu` 只为自动避让屏幕边缘，
+ * 外观显式覆盖成稿子的 16 圆角/卡片色，不读 MaterialTheme）。删除项用危险色。
  */
 @Composable
 private fun SessionContextMenu(

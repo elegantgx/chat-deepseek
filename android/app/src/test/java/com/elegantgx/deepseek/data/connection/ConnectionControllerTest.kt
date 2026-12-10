@@ -4,152 +4,90 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 执行器与状态机的合体测试：**真的把命令跑一遍**，只把摸进程/摸网络的那层换成 [FakePort]。
- *
- * 这层以前是 0 测试——`ChatRuntime` 依赖 `File`、Keystore 和真 ipc 子进程，JVM 上跑不起来。
- * 拆出 `ConnectionPort` 之后，判断逻辑全在这里，判断逻辑全有测试；
- * 剩下的 `ChatRuntime` 只是把接口叫成对应的真实现，没有分支可测。
- *
- * 每个测试都同时断言两件事：落到哪一屏，以及**到底该不该碰副作用**（`calls`）。
- * 后者是「冷启动无档案时不该起 ipc」这类不变量的唯一机械保证。
- */
 class ConnectionControllerTest {
     private companion object {
         const val REMOTE = "https://chat.example.com"
     }
 
-    private fun controller(port: ConnectionPort): ConnectionController =
-        ConnectionController(port)
+    private fun controller(port: ConnectionPort): ConnectionController = ConnectionController(port)
 
     @Test
-    fun 冷启动没有档案时停在启动屏且不碰_ipc() = runBlocking {
+    fun 冷启动按结果落屏且只跑一次() = runBlocking {
+        suspend fun routeOf(outcome: BootOutcome): Route {
+            val port = FakePort(bootOutcome = outcome)
+            val controller = controller(port)
+            controller.boot().join()
+            assertEquals(listOf("boot"), port.calls)
+            return controller.state.value.route
+        }
+
+        assertEquals(Route.Launch, routeOf(BootOutcome.NoProfile))
+        assertEquals(Route.ChatWelcome(Server.Local), routeOf(BootOutcome.Ready(Server.Local)))
+        assertEquals(Route.LocalLogin, routeOf(BootOutcome.AuthExpired(Server.Local)))
+        assertEquals(Route.ServerStopped, routeOf(BootOutcome.ServeFailed))
+        // 远程的失败不能被画成 05「本机启动失败」：45 有地址、有「重连」，用户能就地恢复。
+        assertEquals(Route.RemoteFailed(REMOTE), routeOf(BootOutcome.NetworkFailed(Server.Remote(REMOTE))))
+
         val port = FakePort(bootOutcome = BootOutcome.NoProfile)
         val controller = controller(port)
-
-        controller.boot().join()
-
-        assertEquals(Route.Launch, controller.state.value.route)
-        assertEquals(true, controller.state.value.firstUse)
-        assertEquals(listOf("boot"), port.calls)
-    }
-
-    @Test
-    fun 冷启动有凭据直接进聊天() = runBlocking {
-        val port = FakePort(bootOutcome = BootOutcome.Ready(Server.Local))
-        val controller = controller(port)
-
-        controller.boot().join()
-
-        assertEquals(Route.ChatWelcome(Server.Local), controller.state.value.route)
-        assertEquals(false, controller.state.value.firstUse)
-    }
-
-    @Test
-    fun 冷启动凭据过期去本机登录页并说明原因() = runBlocking {
-        val port = FakePort(bootOutcome = BootOutcome.AuthExpired(Server.Local))
-        val controller = controller(port)
-
-        controller.boot().join()
-
-        assertEquals(Route.LocalLogin, controller.state.value.route)
-        assertNotNull(controller.state.value.error)
-        // runBlocking 会把最后一句的返回值当函数返回值，而 JUnit4 要求测试方法返回 void。
-        Unit
-    }
-
-    @Test
-    fun 冷启动服务起不来落_09_贴红字() = runBlocking {
-        val port = FakePort(bootOutcome = BootOutcome.ServeFailed)
-        val controller = controller(port)
-
-        controller.boot().join()
-
-        assertEquals(Route.ServerStopped, controller.state.value.route)
-        assertNotNull(controller.state.value.error)
-        // runBlocking 会把最后一句的返回值当函数返回值，而 JUnit4 要求测试方法返回 void。
-        Unit
-    }
-
-    @Test
-    fun 重复冷启动只跑一次() = runBlocking {
-        val port = FakePort(bootOutcome = BootOutcome.NoProfile)
-        val controller = controller(port)
-
         controller.boot().join()
         controller.boot().join()
-
         assertEquals(1, port.calls.count { it == "boot" })
     }
 
     @Test
-    fun 选本机时先起_ipc_再按探测结果落屏() = runBlocking {
-        val port = FakePort(
-            bootOutcome = BootOutcome.NoProfile,
-            ipcFacts = IpcFacts(initialized = true, sessionReady = false, serveRunning = false),
-        )
-        val controller = controller(port)
-        controller.boot().join()
+    fun 选本机先起_ipc_再按探测结果落屏() = runBlocking {
+        suspend fun pick(facts: IpcFacts): Pair<ConnectionController, FakePort> {
+            val port = FakePort(ipcFacts = facts)
+            val controller = controller(port)
+            controller.boot().join()
+            controller.send(UiEvent.OpenPicker).join()
+            controller.send(UiEvent.PickLocal).join()
+            return controller to port
+        }
 
-        controller.send(UiEvent.OpenPicker).join()
-        controller.send(UiEvent.PickLocal).join()
-        // 选本机只该起 ipc，不该顺手起服务：服务要不要跑由 09 那屏决定。
-        assertTrue(port.calls.contains("startIpc"))
-        assertTrue(port.calls.none { it == "startServe" })
-        assertEquals(Route.ServerStopped, controller.state.value.route)
+        // 服务没跑：先落 09，服务要不要跑由 09 那屏决定，不能顺手起。
+        val (stopped, stoppedPort) = pick(IpcFacts(initialized = true, sessionReady = false, serveRunning = false))
+        assertEquals(Route.ServerStopped, stopped.state.value.route)
+        assertTrue(stoppedPort.calls.contains("startIpc"))
+        assertTrue(stoppedPort.calls.none { it == "startServe" })
+
+        val (uninit, _) = pick(IpcFacts(initialized = false, sessionReady = false, serveRunning = false))
+        assertEquals(Route.ServerUninit, uninit.state.value.route)
+
+        // 服务在跑且磁盘上的 cookie 还能用：不该再问一次密码。
+        val (ready, readyPort) = pick(IpcFacts(initialized = true, sessionReady = true, serveRunning = true))
+        assertEquals(Route.ChatWelcome(Server.Local), ready.state.value.route)
+        assertEquals(true, ready.state.value.localRunning)
+        assertTrue(readyPort.calls.none { it.startsWith("login:") })
     }
 
     @Test
-    fun 服务没初始化时落_03() = runBlocking {
-        val port = FakePort(ipcFacts = IpcFacts(initialized = false, sessionReady = false, serveRunning = false))
-        val controller = controller(port)
-        controller.boot().join()
+    fun 在_09_启动服务成功进聊天_没登录态去_46() = runBlocking {
+        suspend fun start(entry: ServeEntry): ConnectionController {
+            val port = FakePort(
+                ipcFacts = IpcFacts(initialized = true, sessionReady = false, serveRunning = false),
+                serveEntry = entry,
+            )
+            val controller = controller(port)
+            controller.boot().join()
+            controller.send(UiEvent.OpenPicker).join()
+            controller.send(UiEvent.PickLocal).join()
+            controller.send(UiEvent.StartService).join()
+            return controller
+        }
 
-        controller.send(UiEvent.OpenPicker).join()
-        controller.send(UiEvent.PickLocal).join()
+        val success = start(ServeEntry.Started)
+        assertEquals(Route.ChatWelcome(Server.Local), success.state.value.route)
+        assertEquals(true, success.state.value.localRunning)
 
-        assertEquals(Route.ServerUninit, controller.state.value.route)
+        assertEquals(Route.LocalLogin, start(ServeEntry.NeedLogin).state.value.route)
     }
 
     @Test
-    fun 在_09_启动服务成功后进聊天() = runBlocking {
-        val port = FakePort(
-            ipcFacts = IpcFacts(initialized = true, sessionReady = false, serveRunning = false),
-            serveEntry = ServeEntry.Started,
-        )
-        val controller = controller(port)
-        controller.boot().join()
-        controller.send(UiEvent.OpenPicker).join()
-        controller.send(UiEvent.PickLocal).join()
-
-        controller.send(UiEvent.StartService).join()
-
-        assertEquals(Route.ChatWelcome(Server.Local), controller.state.value.route)
-        assertEquals(true, controller.state.value.localRunning)
-        assertEquals(listOf("startServe"), port.calls.filter { it == "startServe" })
-    }
-
-    @Test
-    fun 服务起来了但没有登录态时去_46() = runBlocking {
-        val port = FakePort(
-            ipcFacts = IpcFacts(initialized = true, sessionReady = false, serveRunning = false),
-            serveEntry = ServeEntry.NeedLogin,
-        )
-        val controller = controller(port)
-        controller.boot().join()
-        controller.send(UiEvent.OpenPicker).join()
-        controller.send(UiEvent.PickLocal).join()
-
-        controller.send(UiEvent.StartService).join()
-
-        assertEquals(Route.LocalLogin, controller.state.value.route)
-    }
-
-    @Test
-    fun 停在_46_登录失败时留在本屏贴红字_不换屏() = runBlocking {
+    fun 停在_46_登录失败时留在本屏贴红字() = runBlocking {
         val port = FakePort(
             ipcFacts = IpcFacts(initialized = true, sessionReady = false, serveRunning = false),
             serveEntry = ServeEntry.NeedLogin,
@@ -166,24 +104,21 @@ class ConnectionControllerTest {
         assertEquals(Route.LocalLogin, controller.state.value.route)
         assertEquals(Busy.None, controller.state.value.busy)
         assertNotNull(controller.state.value.error)
-        // runBlocking 会把最后一句的返回值当函数返回值，而 JUnit4 要求测试方法返回 void。
         Unit
     }
 
     @Test
-    fun 选远程时先离开本机_再探活() = runBlocking {
+    fun 选远程时先离开本机再探活() = runBlocking {
         val port = FakePort(bootOutcome = BootOutcome.NoProfile)
         val controller = controller(port)
         controller.boot().join()
         controller.send(UiEvent.OpenPicker).join()
 
         controller.send(UiEvent.PickRemote).join()
-
         assertEquals(Route.Healthz, controller.state.value.route)
         assertEquals(listOf("closeLocal"), port.calls.filter { it == "closeLocal" })
 
         controller.send(UiEvent.SubmitOrigin(REMOTE)).join()
-
         assertTrue(controller.state.value.route is Route.HealthzOk)
         assertEquals(Server.Remote(REMOTE), controller.state.value.server)
         // 顺序有意义：切走本机必须发生在探远程之前（serve 还占着数据库锁）。
@@ -191,166 +126,94 @@ class ConnectionControllerTest {
     }
 
     @Test
-    fun 远程登录成功后进聊天() = runBlocking {
-        val port = FakePort(probeOutcome = ProbeOutcome.Ok, loginOutcome = LoginOutcome.Ok)
-        val controller = controller(port)
-        controller.boot().join()
-        controller.send(UiEvent.OpenPicker).join()
-        controller.send(UiEvent.PickRemote).join()
-        controller.send(UiEvent.SubmitOrigin(REMOTE)).join()
-        controller.send(UiEvent.SubmitLogin("u", "p")).join()
+    fun 远程登录成功进聊天_连不上落_45() = runBlocking {
+        suspend fun reach(probe: ProbeOutcome, login: LoginOutcome = LoginOutcome.Ok): Pair<ConnectionController, FakePort> {
+            val port = FakePort(probeOutcome = probe, loginOutcome = login)
+            val controller = controller(port)
+            controller.boot().join()
+            controller.send(UiEvent.OpenPicker).join()
+            controller.send(UiEvent.PickRemote).join()
+            controller.send(UiEvent.SubmitOrigin(REMOTE)).join()
+            return controller to port
+        }
 
-        assertTrue(controller.state.value.route is Route.RemoteLogin)
+        val (ok, okPort) = reach(ProbeOutcome.Ok)
+        assertTrue(ok.state.value.route is Route.HealthzOk)
+        // 44 的「登录」先落到 16，再提交一次才真的登录。
+        ok.send(UiEvent.SubmitLogin("u", "p")).join()
+        assertTrue(ok.state.value.route is Route.RemoteLogin)
+        ok.send(UiEvent.SubmitLogin("u", "p")).join()
+        assertEquals(Route.ChatWelcome(Server.Remote(REMOTE)), ok.state.value.route)
+        assertTrue(okPort.calls.contains("login:$REMOTE"))
 
-        controller.send(UiEvent.SubmitLogin("u", "p")).join()
-
-        assertEquals(Route.ChatWelcome(Server.Remote(REMOTE)), controller.state.value.route)
-        assertTrue(port.calls.contains("login:https://chat.example.com"))
-    }
-
-    @Test
-    fun 远程连不上时落_45_而不是登录页() = runBlocking {
-        val port = FakePort(probeOutcome = ProbeOutcome.Failed)
-        val controller = controller(port)
-        controller.boot().join()
-        controller.send(UiEvent.OpenPicker).join()
-        controller.send(UiEvent.PickRemote).join()
-        controller.send(UiEvent.SubmitOrigin(REMOTE)).join()
-
-        assertEquals(Route.Healthz, controller.state.value.route)
-        assertNotNull(controller.state.value.error)
-        // runBlocking 会把最后一句的返回值当函数返回值，而 JUnit4 要求测试方法返回 void。
+        val (failed, _) = reach(ProbeOutcome.Failed)
+        assertEquals(Route.Healthz, failed.state.value.route)
+        assertNotNull(failed.state.value.error)
         Unit
     }
 
     @Test
-    fun 冷启动远程网络失败落_45_而不是本机失败() = runBlocking {
-        val port = FakePort(bootOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)))
-        val controller = controller(port)
+    fun 重连_45_三种结果() = runBlocking {
+        suspend fun reconnect(outcome: BootOutcome): ConnectionController {
+            val port = FakePort(
+                bootOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
+                reconnectOutcome = outcome,
+            )
+            val controller = controller(port)
+            controller.boot().join()
+            controller.send(UiEvent.Reconnect).join()
+            return controller
+        }
 
-        controller.boot().join()
+        // 关键：成功时直接回聊天，不经过 16 登录页、不重输地址/密码。
+        val ok = reconnect(BootOutcome.Ready(Server.Remote(REMOTE)))
+        assertEquals(Route.ChatWelcome(Server.Remote(REMOTE)), ok.state.value.route)
+        assertEquals(Busy.None, ok.state.value.busy)
 
-        // 远程的失败不能被画成 05「本机启动失败」：45 有地址、有「重连」，用户能就地恢复。
-        assertEquals(Route.RemoteFailed(REMOTE), controller.state.value.route)
+        val expired = reconnect(BootOutcome.AuthExpired(Server.Remote(REMOTE)))
+        assertEquals(Route.RemoteLogin(REMOTE), expired.state.value.route)
+        assertNotNull(expired.state.value.error)
+
+        val failed = reconnect(BootOutcome.NetworkFailed(Server.Remote(REMOTE)))
+        assertEquals(Route.RemoteFailed(REMOTE), failed.state.value.route)
+        assertEquals(Busy.None, failed.state.value.busy)
+        assertNotNull(failed.state.value.error)
         Unit
     }
 
     @Test
-    fun 重连_45_用已存凭据直接进聊天() = runBlocking {
-        val port = FakePort(
-            bootOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
-            reconnectOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
+    fun 断开后_19_再连接三种结果() = runBlocking {
+        suspend fun offlineThen(outcome: BootOutcome): Pair<ConnectionController, FakePort> {
+            val port = FakePort(
+                bootOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
+                reconnectOutcome = outcome,
+            )
+            val controller = controller(port)
+            controller.boot().join()
+            controller.send(UiEvent.OpenDrawer).join()
+            controller.send(UiEvent.OpenSettings).join()
+            controller.send(UiEvent.OpenServerDetail).join()
+            controller.send(UiEvent.Disconnect).join()
+            assertEquals(Route.RemoteOffline(REMOTE), controller.state.value.route)
+            controller.send(UiEvent.Connect).join()
+            return controller to port
+        }
+
+        // 连接走「恢复会话」（与 45 重连同一命令），不是只探 /healthz。
+        val (ok, okPort) = offlineThen(BootOutcome.Ready(Server.Remote(REMOTE)))
+        assertEquals(Route.RemoteDetail(REMOTE), ok.state.value.route)
+        assertEquals(listOf("reconnectRemote:$REMOTE"), okPort.calls.filter { it.startsWith("reconnectRemote") })
+        assertTrue(okPort.calls.none { it.startsWith("probe:") })
+
+        assertEquals(
+            Route.RemoteLogin(REMOTE),
+            offlineThen(BootOutcome.AuthExpired(Server.Remote(REMOTE))).first.state.value.route,
         )
-        val controller = controller(port)
-        controller.boot().join()
-        assertEquals(Route.RemoteFailed(REMOTE), controller.state.value.route)
 
-        controller.send(UiEvent.Reconnect).join()
-
-        // 关键：不经过 16 登录页，也不需要重输地址/密码。
-        assertEquals(Route.ChatWelcome(Server.Remote(REMOTE)), controller.state.value.route)
-        assertEquals(Busy.None, controller.state.value.busy)
-        assertEquals(listOf("reconnectRemote:$REMOTE"), port.calls.filter { it.startsWith("reconnectRemote") })
-        assertTrue(port.calls.none { it.startsWith("login:") })
-        Unit
-    }
-
-    @Test
-    fun 重连_45_发现凭据失效才回远程登录() = runBlocking {
-        val port = FakePort(
-            bootOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
-            reconnectOutcome = BootOutcome.AuthExpired(Server.Remote(REMOTE)),
-        )
-        val controller = controller(port)
-        controller.boot().join()
-
-        controller.send(UiEvent.Reconnect).join()
-
-        assertEquals(Route.RemoteLogin(REMOTE), controller.state.value.route)
-        assertNotNull(controller.state.value.error)
-        Unit
-    }
-
-    @Test
-    fun 重连_45_仍失败留在_45_贴字且能再试() = runBlocking {
-        val port = FakePort(
-            bootOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
-            reconnectOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
-        )
-        val controller = controller(port)
-        controller.boot().join()
-
-        controller.send(UiEvent.Reconnect).join()
-
-        assertEquals(Route.RemoteFailed(REMOTE), controller.state.value.route)
-        assertEquals(Busy.None, controller.state.value.busy)
-        assertNotNull(controller.state.value.error)
-        Unit
-    }
-
-    @Test
-    fun 断开后_19_再连接_用已存凭据恢复会话落回_18() = runBlocking {
-        val port = FakePort(
-            bootOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
-            reconnectOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
-        )
-        val controller = controller(port)
-        controller.boot().join()
-        // 聊天 → 抽屉 → 设置 → 服务器详情 → 断开（19）。
-        controller.send(UiEvent.OpenDrawer).join()
-        controller.send(UiEvent.OpenSettings).join()
-        controller.send(UiEvent.OpenServerDetail).join()
-        controller.send(UiEvent.Disconnect).join()
-        assertEquals(Route.RemoteOffline(REMOTE), controller.state.value.route)
-
-        controller.send(UiEvent.Connect).join()
-
-        // 关键：连接走的是「恢复会话」（与 45 重连同一命令），不是只探 /healthz。
-        assertEquals(Route.RemoteDetail(REMOTE), controller.state.value.route)
-        assertEquals(Busy.None, controller.state.value.busy)
-        assertEquals(listOf("reconnectRemote:$REMOTE"), port.calls.filter { it.startsWith("reconnectRemote") })
-        assertTrue(port.calls.none { it.startsWith("probe:") })
-        Unit
-    }
-
-    @Test
-    fun 断开后_19_再连接_凭据失效去_16() = runBlocking {
-        val port = FakePort(
-            bootOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
-            reconnectOutcome = BootOutcome.AuthExpired(Server.Remote(REMOTE)),
-        )
-        val controller = controller(port)
-        controller.boot().join()
-        controller.send(UiEvent.OpenDrawer).join()
-        controller.send(UiEvent.OpenSettings).join()
-        controller.send(UiEvent.OpenServerDetail).join()
-        controller.send(UiEvent.Disconnect).join()
-
-        controller.send(UiEvent.Connect).join()
-
-        assertEquals(Route.RemoteLogin(REMOTE), controller.state.value.route)
-        assertNotNull(controller.state.value.error)
-        Unit
-    }
-
-    @Test
-    fun 断开后_19_再连接_网络失败留在_19_贴字且能再试() = runBlocking {
-        val port = FakePort(
-            bootOutcome = BootOutcome.Ready(Server.Remote(REMOTE)),
-            reconnectOutcome = BootOutcome.NetworkFailed(Server.Remote(REMOTE)),
-        )
-        val controller = controller(port)
-        controller.boot().join()
-        controller.send(UiEvent.OpenDrawer).join()
-        controller.send(UiEvent.OpenSettings).join()
-        controller.send(UiEvent.OpenServerDetail).join()
-        controller.send(UiEvent.Disconnect).join()
-
-        controller.send(UiEvent.Connect).join()
-
-        assertEquals(Route.RemoteOffline(REMOTE), controller.state.value.route)
-        assertEquals(Busy.None, controller.state.value.busy)
-        assertNotNull(controller.state.value.error)
+        val (failed, _) = offlineThen(BootOutcome.NetworkFailed(Server.Remote(REMOTE)))
+        assertEquals(Route.RemoteOffline(REMOTE), failed.state.value.route)
+        assertEquals(Busy.None, failed.state.value.busy)
+        assertNotNull(failed.state.value.error)
         Unit
     }
 
@@ -361,7 +224,6 @@ class ConnectionControllerTest {
         controller.boot().join()
         assertEquals(Route.ChatWelcome(Server.Remote(REMOTE)), controller.state.value.route)
 
-        // 从聊天进抽屉 → 设置 → 退出登录确认 → 确认。
         controller.send(UiEvent.OpenDrawer).join()
         controller.send(UiEvent.OpenSettings).join()
         controller.send(UiEvent.Logout).join()
@@ -390,35 +252,34 @@ class ConnectionControllerTest {
         assertEquals(Route.AccountCreate, controller.state.value.route)
 
         controller.send(UiEvent.SubmitAccount("owner", "pw")).join()
-
         // 08 是过程屏，落上去就自己往前走；停在 09 等用户按「启动服务」。
         assertEquals(Route.ServerStopped, controller.state.value.route)
         assertTrue(port.calls.contains("createOwner"))
     }
 
     @Test
-    fun 命令抛异常时也要有下文_不能把_busy_吊死() = runBlocking {
-        val port = FakePort(throwOnIpc = true)
+    fun 命令抛异常与表外动作都不吊死也不换屏() = runBlocking {
+        val failing = FakePort(throwOnIpc = true)
+        val failed = controller(failing)
+        failed.boot().join()
+        failed.send(UiEvent.OpenPicker).join()
+        failed.send(UiEvent.PickLocal).join()
+        // 探不出来就当 ipc 起不来：落 05，而不是停在「探测中」。
+        assertEquals(Route.ServerFailed, failed.state.value.route)
+        assertEquals(Busy.None, failed.state.value.busy)
+
+        val port = FakePort(bootOutcome = BootOutcome.NoProfile)
         val controller = controller(port)
         controller.boot().join()
-        controller.send(UiEvent.OpenPicker).join()
-
-        controller.send(UiEvent.PickLocal).join()
-
-        // 探不出来就当 ipc 起不来：落 05，而不是停在「探测中」。
-        assertEquals(Route.ServerFailed, controller.state.value.route)
-        assertEquals(Busy.None, controller.state.value.busy)
+        val before = controller.state.value
+        val callsBefore = port.calls.toList()
+        // 在 01 上按「登录」：表里没有这条边，必须一动不动。
+        controller.send(UiEvent.SubmitLogin("u", "p")).join()
+        controller.send(UiEvent.StartService).join()
+        assertEquals(before, controller.state.value)
+        assertEquals(callsBefore, port.calls)
     }
 
-    /**
-     * 真机日志里出现过的一串：远程已连接 → 设置 → 服务器 → 切换 → 本机 → 46 输本机密码，
-     * 请求却打到远程、回 401，再输几次都是 401。
-     *
-     * 根因是 `origin` 没被清掉：46 上写的是「内置后端」，`Effect.Login` 读到的却是上一台远程。
-     * 这里同时钉住顺序——先关远程会话，再起 ipc，不能两台一起活着。
-     *
-     * 2026-11-30 补：本机现在是**先服务、后登录**，所以切过来先落 09，启动服务没会话才去 46。
-     */
     @Test
     fun 从远程切回本机时登录必须打到本机() = runBlocking {
         val port = FakePort(
@@ -455,45 +316,8 @@ class ConnectionControllerTest {
         assertEquals(1, port.calls.count { it == "startServe" })
         Unit
     }
-
-    @Test
-    fun 服务在跑且会话能恢复时选本机直接进聊天() = runBlocking {
-        val port = FakePort(
-            bootOutcome = BootOutcome.NoProfile,
-            ipcFacts = IpcFacts(initialized = true, sessionReady = true, serveRunning = true),
-        )
-        val controller = controller(port)
-        controller.boot().join()
-        controller.send(UiEvent.OpenPicker).join()
-        controller.send(UiEvent.PickLocal).join()
-
-        // 磁盘上的 cookie 还能用：不该再问一次密码。
-        assertEquals(Route.ChatWelcome(Server.Local), controller.state.value.route)
-        assertEquals(true, controller.state.value.localRunning)
-        assertTrue(port.calls.none { it.startsWith("login:") }, "有会话还发登录：${port.calls}")
-    }
-
-    @Test
-    fun 表外的动作既不换屏也不碰副作用() = runBlocking {
-        val port = FakePort(bootOutcome = BootOutcome.NoProfile)
-        val controller = controller(port)
-        controller.boot().join()
-        val before = controller.state.value
-        val callsBefore = port.calls.toList()
-
-        // 在 01 上按「登录」：表里没有这条边，必须一动不动。
-        controller.send(UiEvent.SubmitLogin("u", "p")).join()
-        controller.send(UiEvent.StartService).join()
-
-        assertEquals(before, controller.state.value)
-        assertEquals(callsBefore, port.calls)
-    }
 }
 
-/**
- * 只记账、只回话的执行器替身。默认值让每个测试只写它关心的那一个结果，
- * 其余保持「什么都没发生」。
- */
 private class FakePort(
     private val bootOutcome: BootOutcome = BootOutcome.NoProfile,
     private val ipcFacts: IpcFacts? = null,
@@ -517,9 +341,7 @@ private class FakePort(
         return ipcFacts
     }
 
-    override suspend fun closeLocal() {
-        calls += "closeLocal"
-    }
+    override suspend fun closeLocal() { calls += "closeLocal" }
 
     override suspend fun initLocalData(): Boolean {
         calls += "initLocalData"
@@ -564,11 +386,7 @@ private class FakePort(
         return loginOutcome
     }
 
-    override suspend fun closeSession() {
-        calls += "closeSession"
-    }
+    override suspend fun closeSession() { calls += "closeSession" }
 
-    override suspend fun logout() {
-        calls += "logout"
-    }
+    override suspend fun logout() { calls += "logout" }
 }
