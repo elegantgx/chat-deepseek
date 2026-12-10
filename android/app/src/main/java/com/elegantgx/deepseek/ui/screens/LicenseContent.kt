@@ -24,7 +24,7 @@ data class LicenseSection(
 
 // 刻意与 libs.versions.toml 重复一份：单测不该去读 Gradle 的文件布局，
 // 版本漂移靠测试而不是「记得改」来兜。
-private const val APP_VERSION = "0.1.5-official0.1.4"
+private const val APP_VERSION = "0.1.6-official0.1.4"
 private const val KOTLIN_VERSION = "2.0.21"
 private const val COMPOSE_BOM_VERSION = "2024.12.01"
 private const val HILT_VERSION = "2.52"

@@ -70,8 +70,8 @@ cd android && ANDROID_HOME=<sdk> ANDROID_SDK_ROOT=<sdk> \
 
 ## 5. 版本与 tag
 
-- `package.json` 版本 `0.1.5-official0.1.4`；major 跟随上游，带 `official` 后缀。它是合法的 semver 预发布版本，排序在 `0.1.4` 之前，不替代正式版。
-- 自己的发布 tag 带 `v`：`v<版本>-official<上游版本>`，与上游 `vX.Y.Z` 不混用；Android 的 tag 与 `package.json` 不一致时 workflow 直接失败。Android `versionCode = (major*10000 + minor*100 + patch)*100 + officialPatch`（`0.1.5-official0.1.4` → `10504`；上游 patch 必须小于 100）。
+- `package.json` 版本 `0.1.6-official0.1.4`；major 跟随上游，带 `official` 后缀。它是合法的 semver 预发布版本，排序在 `0.1.4` 之前，不替代正式版。
+- 自己的发布 tag 带 `v`：`v<版本>-official<上游版本>`，与上游 `vX.Y.Z` 不混用；Android 的 tag 与 `package.json` 不一致时 workflow 直接失败。Android `versionCode = (major*10000 + minor*100 + patch)*100 + officialPatch`（`0.1.6-official0.1.4` → `10604`；上游 patch 必须小于 100）。
 
 ## 6. 环境限制
 

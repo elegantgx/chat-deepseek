@@ -4,7 +4,7 @@
 都保存在服务器上，浏览器只保留登录 Cookie 和内存中的 CSRF token。
 
 本项目是 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo) 的 fork，当前版本
-`0.1.5-official0.1.4`，代码基线为上游 `v0.1.4`。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+`0.1.6-official0.1.4`，代码基线为上游 `v0.1.4`。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 下载与安装
 

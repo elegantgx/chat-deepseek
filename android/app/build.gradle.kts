@@ -89,7 +89,7 @@ tasks.matching { it.name == "validateSigningDebug" }.configureEach { dependsOn(c
 //
 // versionName 与 Go 二进制同源，都取仓库根的 package.json；versionCode 在文档公式
 // `major*10000 + minor*100 + patch` 的基础上乘 100，再加 `-officialA.B.C` 的 patch 号：
-// `0.1.5-official0.1.4` -> (105)*100+4 = 10504。
+// `0.1.6-official0.1.4` -> (106)*100+4 = 10604。
 // 跟进上游时即使自己的代码没改，official patch（或我们的版本号）也会变，升级不会被
 // Android 判成降级。上游 patch 超过 99 时构建失败，提醒换公式。
 //

@@ -1,7 +1,7 @@
 # Electron 桌面端打包配置。
 #
-# 版本来自根 package.json（0.1.5-official0.1.4，合法 semver 预发布）；
-# 产物名统一用 v<package.json 版本>，与发布 tag（v0.1.5-official0.1.4）保持一致。
+# 版本来自根 package.json（0.1.6-official0.1.4，合法 semver 预发布）；
+# 产物名统一用 v<package.json 版本>，与发布 tag（v0.1.6-official0.1.4）保持一致。
 # 输出统一写到 release/desktop（已被根 .gitignore 的 /release/ 覆盖），
 # 不复用根 dist/ —— 那是 Web UI 的构建目录。
 #

@@ -12,7 +12,7 @@ import org.junit.Test
 class LicenseContentTest {
 
     private companion object {
-        const val APP_VERSION = "0.1.5-official0.1.4"
+        const val APP_VERSION = "0.1.6-official0.1.4"
         const val KOTLIN_VERSION = "2.0.21"
         const val COMPOSE_BOM_VERSION = "2024.12.01"
         const val HILT_VERSION = "2.52"

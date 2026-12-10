@@ -9,7 +9,7 @@
 - 能力：账户、多会话与消息分支、流式回复、深度思考、联网搜索、附件、Markdown/代码高亮/KaTeX/Mermaid、中英双语、明暗主题、移动端、语音、历史导入导出。
 - 技术栈：React 18.3、TypeScript 7（strict）、rspack 2、zustand；Go 1.27+、SQLite（`modernc.org/sqlite`）、Argon2id、AES-GCM；Android 用 Kotlin 2.0.21 + Compose（Material3）、Hilt。
 - 运行：Node 22.12+、pnpm、Go 1.27+；前端 dev 8090，Go dev 8091。GNU/Linux 为主，也发布 Windows/macOS。
-- 版本 `0.1.5-official0.1.4`，MIT。部署为便携二进制（`go:embed` 内嵌 Web UI）+ 同级 `data/`，只走 HTTP。
+- 版本 `0.1.6-official0.1.4`，MIT。部署为便携二进制（`go:embed` 内嵌 Web UI）+ 同级 `data/`，只走 HTTP。
 - 桌面端 `desktop/` 是 Electron 应用，经本机 `ipc` 管服务；浏览器仍只走 `/api/v1`。
 
 ## 2. Git
