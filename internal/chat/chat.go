@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 	"unicode"
@@ -143,30 +144,54 @@ func (s *Store) Create(ctx context.Context, userID string, raw []byte) (Stored, 
 }
 
 // Import 用给定会话原子替换该用户的全部会话；任一校验失败时不改动旧数据。
+// 它等价于把 sessions 逐条喂给 [Store.ImportStream]，保留给已在内存里持有整批会话的调用方。
 func (s *Store) Import(ctx context.Context, userID string, sessions [][]byte) error {
-	parsed := make([]sessionEnvelope, 0, len(sessions))
-	ids := make(map[string]struct{}, len(sessions))
-	for _, raw := range sessions {
-		session, err := parseSession(raw)
-		if err != nil {
-			return err
+	index := 0
+	_, err := s.ImportStream(ctx, userID, func() ([]byte, error) {
+		if index >= len(sessions) {
+			return nil, io.EOF
 		}
-		if _, ok := ids[session.ID]; ok {
-			return fmt.Errorf("%w: duplicate id", ErrInvalidSession)
-		}
-		ids[session.ID] = struct{}{}
-		parsed = append(parsed, session)
-	}
+		raw := sessions[index]
+		index++
+		return raw, nil
+	})
+	return err
+}
+
+// ImportStream 用 next 逐条读取会话，在单个事务里原子替换该用户的全部会话。
+//
+// next 返回 io.EOF 表示结束；任何错误都会回滚，旧数据不受影响。
+// 与 [Store.Import] 的区别只是不再要求调用方先把整批会话读进内存：
+// 每拿到一条就校验并 INSERT，大请求体的峰值内存只与单条会话的大小有关。
+// 返回成功写入的条数。
+func (s *Store) ImportStream(ctx context.Context, userID string, next func() ([]byte, error)) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("import chats: %w", err)
+		return 0, fmt.Errorf("import chats: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM chats WHERE user_id = ?`, userID); err != nil {
-		return fmt.Errorf("clear chats for import: %w", err)
+		return 0, fmt.Errorf("clear chats for import: %w", err)
 	}
 	now := s.now().UnixMilli()
-	for index, session := range parsed {
+	ids := make(map[string]struct{})
+	imported := 0
+	for {
+		raw, err := next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return 0, err
+		}
+		session, err := parseSession(raw)
+		if err != nil {
+			return 0, err
+		}
+		if _, ok := ids[session.ID]; ok {
+			return 0, fmt.Errorf("%w: duplicate id", ErrInvalidSession)
+		}
+		ids[session.ID] = struct{}{}
 		createdAt := session.CreatedAt
 		if createdAt <= 0 {
 			createdAt = now
@@ -178,18 +203,19 @@ func (s *Store) Import(ctx context.Context, userID string, sessions [][]byte) er
 			session.ID,
 			userID,
 			strings.TrimSpace(session.Title),
-			sessions[index],
+			raw,
 			createdAt,
 			now,
 			rootMessageID(session.RootMessageID),
 		); err != nil {
-			return fmt.Errorf("insert imported chat: %w", err)
+			return 0, fmt.Errorf("insert imported chat: %w", err)
 		}
+		imported++
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit import: %w", err)
+		return 0, fmt.Errorf("commit import: %w", err)
 	}
-	return nil
+	return imported, nil
 }
 
 func (s *Store) Get(ctx context.Context, userID, id string) (Stored, error) {
