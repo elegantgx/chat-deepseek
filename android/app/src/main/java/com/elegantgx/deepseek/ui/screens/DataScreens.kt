@@ -1,5 +1,8 @@
 package com.elegantgx.deepseek.ui.screens
 
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -22,11 +25,13 @@ import com.elegantgx.deepseek.data.connection.Busy
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
 import com.elegantgx.deepseek.data.history.ArchiveLimitException
+import com.elegantgx.deepseek.data.history.ExportedArchive
 import com.elegantgx.deepseek.data.history.exportFileName
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.runtime.ConnectionInfo
 import com.elegantgx.deepseek.data.text.UiText
+import com.elegantgx.deepseek.data.text.UiTextException
 import com.elegantgx.deepseek.ui.components.DsConfirmDialog
 import com.elegantgx.deepseek.ui.components.DsFormMessage
 import com.elegantgx.deepseek.ui.components.DsMessageTone
@@ -90,16 +95,34 @@ fun DataManageScreen(
         ) {
             // 归档里的错误/拒绝模板写「导出时界面上的话」：resolver 用当前 Context 构造。
             val resolve: (UiText) -> String = { text -> text.resolve(context) }
-            val archive = runtime.exportHistory(resolve)
+            // SAF 在用户选路径时就已经把空文件建出来了；导出/拷贝中途失败必须把它删掉，
+            // 否则用户手里会留一个 0B 或半截 ZIP。先在本机 cache 把归档完整写出来，再一次性
+            // 抄进 SAF，最后按字节数核对——成功就是完整文件，失败就什么都不留。
+            var archive: ExportedArchive? = null
             try {
+                val generated = runtime.exportHistory(resolve)
+                archive = generated
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { archive.writeTo(it) }
-                        ?: error(context.getString(R.string.android_write_failed))
+                    val output = context.contentResolver.openOutputStream(uri)
+                        ?: throw UiTextException(UiText.res(R.string.android_write_failed))
+                    output.use { generated.writeTo(it) }
+                    val written = context.contentResolver.openFileDescriptor(uri, "r")
+                        ?.use { it.statSize } ?: -1L
+                    // -1 表示 provider 报不出大小（云端文档常见），按成功处理；有大小就必须一致。
+                    if (written >= 0 && written != generated.size) {
+                        throw UiTextException(UiText.res(R.string.android_write_failed))
+                    }
                 }
-                notice = UiText.res(R.string.android_exported, "name" to archive.name)
+                notice = UiText.res(R.string.android_exported)
+            } catch (e: CancellationException) {
+                discardDocument(context, uri)
+                throw e
+            } catch (e: Throwable) {
+                discardDocument(context, uri)
+                throw e
             } finally {
                 // 大历史导出是落到 cache 的临时文件：不管拷贝成功失败都要删。
-                archive.discard()
+                archive?.discard()
             }
         }
     }
@@ -342,4 +365,12 @@ fun DataImportConfirmScreen(
         },
         onDismiss = { if (!working) onEvent(UiEvent.CancelDialog) },
     )
+}
+
+/**
+ * 删掉 SAF 刚创建出来的文档。失败（provider 不支持删除等）只当尽力而为：能删掉是最干净的，
+ * 删不掉也不能让错误处理本身再抛一个异常盖住真正的原因。
+ */
+private fun discardDocument(context: Context, uri: Uri) {
+    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
 }

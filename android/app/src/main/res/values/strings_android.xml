@@ -65,7 +65,7 @@
     <string name="android_disconnect" formatted="false">"Disconnect"</string>
     <string name="android_download_unsupported" formatted="false">"In-app browsing does not support downloads. Open in an external browser instead."</string>
     <string name="android_empty_chat_title" formatted="false">"Hi! What would you like to talk about?"</string>
-    <string name="android_exported" formatted="false">"Exported {name}"</string>
+    <string name="android_exported" formatted="false">"Export complete."</string>
     <string name="android_fact_account" formatted="false">"Account"</string>
     <string name="android_fact_address" formatted="false">"Address"</string>
     <string name="android_fact_backup_dir" formatted="false">"Backup directory"</string>

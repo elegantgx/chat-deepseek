@@ -65,7 +65,7 @@
     <string name="android_disconnect" formatted="false">"断开"</string>
     <string name="android_download_unsupported" formatted="false">"站内浏览不支持下载，可用外部浏览器打开"</string>
     <string name="android_empty_chat_title" formatted="false">"嗨！今天想聊些什么？"</string>
-    <string name="android_exported" formatted="false">"已导出 {name}"</string>
+    <string name="android_exported" formatted="false">"导出成功。"</string>
     <string name="android_fact_account" formatted="false">"账户"</string>
     <string name="android_fact_address" formatted="false">"地址"</string>
     <string name="android_fact_backup_dir" formatted="false">"备份目录"</string>
