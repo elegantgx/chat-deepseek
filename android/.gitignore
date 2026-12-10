@@ -1,0 +1,14 @@
+# Gradle / Kotlin / IDE 的本机状态
+/.gradle/
+/.kotlin/
+/.idea/
+
+# Gradle 构建输出（根项目与 app 模块）
+/build/
+/app/build/
+
+# Go 后端 .so：scripts/build-android-native.sh 生成（需要 NDK）
+/app/src/main/jniLibs/
+
+# 本机 SDK 路径
+/local.properties

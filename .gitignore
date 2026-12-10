@@ -1,42 +1,33 @@
-node_modules/
-dist/
-build/
-# 桌面端图标在 desktop/assets/icons/（提交）；desktop/build/ 只放生成的 Go 后端。
-.pnpm-store/
-.cache/
-*.log
+# 仓库根目录的忽略规则。子项目/子目录的构建产物由各自的 .gitignore 负责：
+#   desktop/.gitignore            Electron 构建产物
+#   android/.gitignore            Gradle/Kotlin 缓存、APK、Go .so
+#   docs/.gitignore               设计稿渲染截图
+#   internal/webui/.gitignore     go:embed 的前端构建产物
+
+# OS / 编辑器 / 环境
 .DS_Store
+*.log
 .env
 .env.*
 !.env.example
-tmp/
 
-# Go
+# Node 与 pnpm
+/node_modules/
+/.pnpm-store/
+
+# 本机临时文件只放 .cache/ 或 .tmp/（见 AGENTS.md）
+/.cache/
+/.tmp/
+
+# 根目录构建/运行产物
+/dist/
+/release/
+/data/
 /chat-deepseek
 /chat-deepseek.exe
-/data/
 *.test
 coverage.out
-
-# Embedded UI build output (the .gitkeep keeps go:embed happy)
-!/internal/webui/dist/
-/internal/webui/dist/*
-!/internal/webui/dist/.gitkeep
-
-# Release staging (CI assembles artifacts here)
-/release/
 /*.spec
 
-# 设计稿渲染截图是派生品：由 screens/*.html 现场渲染（见 docs/android/mockups/README.md），
-# 每次改动都会重生成，提交进历史只会让仓库无谓膨胀。
-/docs/android/mockups/shots/
-
-# Android（本机工具链与构建产物；CI 自己装 SDK/NDK）
-.android-sdk/
-.gradle/
-local.properties
-/android/app/src/main/jniLibs/
-.android-home/
-.android/
-# Kotlin 编译会话缓存（Kotlin Gradle Plugin 生成，不含源码）
-.kotlin/
+# 本机 Android 签名（release.keystore / debug.keystore，绝对不能删）
+/.android/

@@ -44,6 +44,47 @@ val genAndroidStrings = tasks.register<Exec>("genAndroidStrings") {
 tasks.named("preBuild") { dependsOn(genAndroidStrings) }
 
 // ---------------------------------------------------------------------------
+// 调试签名
+//
+// 默认的 `~/.android/debug.keystore` 在只读 home / 沙箱里会让构建直接失败，而且它属于
+// 用户环境、不属于仓库。这里改到项目根的 `.android/debug.keystore`（已 gitignore），
+// 首次构建时自动生成一把标准 debug 密钥，之后一直复用同一把，debug 升级安装不会因为
+// 换了密钥而失败。
+//
+// validateSigningDebug 会读这个文件，所以 preBuild 与它都依赖生成任务，保证顺序。
+// ---------------------------------------------------------------------------
+val debugKeystore = repoRoot.resolve(".android/debug.keystore")
+val createDebugKeystore = tasks.register("createDebugKeystore") {
+    description = "确保项目内存在 debug 签名 keystore"
+    group = "build"
+    outputs.file(debugKeystore)
+    doLast {
+        if (debugKeystore.isFile) {
+            return@doLast
+        }
+        debugKeystore.parentFile.mkdirs()
+        val keytool = File(System.getProperty("java.home"), "bin/keytool")
+            .takeIf { it.canExecute() }?.absolutePath ?: "keytool"
+        providers.exec {
+            commandLine(
+                keytool, "-genkeypair",
+                "-keystore", debugKeystore.absolutePath,
+                "-storetype", "PKCS12",
+                "-storepass", "android",
+                "-alias", "androiddebugkey",
+                "-keypass", "android",
+                "-keyalg", "RSA",
+                "-keysize", "2048",
+                "-validity", "10000",
+                "-dname", "CN=Android Debug,O=Android,C=US",
+            )
+        }.result.get()
+    }
+}
+tasks.named("preBuild") { dependsOn(createDebugKeystore) }
+tasks.matching { it.name == "validateSigningDebug" }.configureEach { dependsOn(createDebugKeystore) }
+
+// ---------------------------------------------------------------------------
 // 发布版本与签名
 //
 // versionName 与 Go 二进制同源，都取仓库根的 package.json；versionCode 在文档公式
@@ -99,6 +140,14 @@ android {
     }
 
     signingConfigs {
+        // 调试签名也放项目内：密钥不依赖 ~/.android，clean/新机器上也能直接出 debug APK。
+        getByName("debug") {
+            storeFile = debugKeystore
+            storeType = "PKCS12"
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (providedSigningEnv.size == signingEnv.size) {
             create("release") {
                 storeFile = file(providers.environmentVariable("ANDROID_KEYSTORE_PATH").get())

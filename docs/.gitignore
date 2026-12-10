@@ -1,0 +1,4 @@
+# 设计稿渲染截图与构建临时目录：由 screens/*.html 现场渲染，属于派生品，
+# 提交进历史只会让仓库膨胀（见 docs/android/mockups/README.md）。
+/android/build/
+/android/mockups/shots/

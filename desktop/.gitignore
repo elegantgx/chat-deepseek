@@ -1,0 +1,5 @@
+# Electron 构建产物（不提交）：
+# - desktop/build/  由 scripts/build-desktop-backend.mjs 生成的 Go 后端
+# - desktop/dist/   主进程 tsc + 渲染层 rspack 的输出
+/build/
+/dist/

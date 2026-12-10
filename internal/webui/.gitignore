@@ -1,0 +1,3 @@
+# go:embed 用的前端构建产物：只保留 .gitkeep，让未构建时也能编译。
+/dist/*
+!/dist/.gitkeep
