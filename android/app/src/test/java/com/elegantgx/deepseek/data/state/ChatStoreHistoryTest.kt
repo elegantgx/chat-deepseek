@@ -235,7 +235,10 @@ class ChatStoreHistoryTest {
         val uploads2 = FakeUploads()
         val store2 = newStore(fake2, uploads = uploads2)
         store2.init()
-        assertEquals(1, store2.importHistory(ByteArrayZipSource(archive.bytes)))
+        val exported = ByteArrayOutputStream()
+        archive.writeTo(exported)
+        archive.discard()
+        assertEquals(1, store2.importHistory(ByteArrayZipSource(exported.toByteArray())))
 
         val restored = ChatSession.from(fake2.docs.getValue("s1"))
         assertEquals(2, restored.messages.size)
@@ -250,6 +253,33 @@ class ChatStoreHistoryTest {
         assertEquals("好", reply.text)
         assertEquals(ReplyStatus.DONE, reply.status)
         assertTrue(uploads2.requests.single().bytes.contentEquals(png))
+    }
+
+    @Test
+    fun `导出落到临时文件后能写回且文件可清理`() = runBlocking {
+        val fake = FakeSessions()
+        fake.docs["s1"] = sessionWithImage("s1").doc
+        val local = MemoryFiles()
+        local.save("f-old", png)
+        val exportDir = temp.newFolder("export")
+        val store = newStore(fake, localFiles = local, exportDir = exportDir)
+        store.init()
+
+        val archive = store.exportHistory()
+        val files = exportDir.listFiles().orEmpty()
+        assertEquals(1, files.size, "导出应先落一个临时文件")
+        assertEquals(files.single().length(), archive.size)
+
+        val exported = ByteArrayOutputStream()
+        archive.writeTo(exported)
+        archive.discard()
+        assertEquals(0, exportDir.listFiles().orEmpty().size, "写回后临时文件应删除")
+
+        val fake2 = FakeSessions()
+        val store2 = newStore(fake2)
+        store2.init()
+        assertEquals(1, store2.importHistory(ByteArrayZipSource(exported.toByteArray())))
+        assertEquals(setOf("s1"), fake2.docs.keys)
     }
 
     @Test

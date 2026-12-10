@@ -173,6 +173,7 @@ internal fun CoroutineScope.newStore(
     localFiles: LocalFiles = MemoryFiles(),
     stagingFiles: LocalFiles = MemoryFiles(),
     stagingDir: File? = null,
+    exportDir: File? = null,
 ): ChatStore = ChatStore(
     backend = fake,
     scope = this,
@@ -183,6 +184,7 @@ internal fun CoroutineScope.newStore(
     localFiles = localFiles,
     stagingFiles = stagingFiles,
     stagingDir = stagingDir,
+    exportDir = exportDir,
 )
 
 internal class FakeUploads : FileUploader {

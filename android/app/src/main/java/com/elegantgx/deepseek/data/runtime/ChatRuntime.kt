@@ -44,6 +44,7 @@ import com.elegantgx.deepseek.data.settings.SettingsSnapshot
 import com.elegantgx.deepseek.data.state.ChatState
 import com.elegantgx.deepseek.data.state.ChatStore
 import com.elegantgx.deepseek.di.AttachmentsDir
+import com.elegantgx.deepseek.di.ExportDir
 import com.elegantgx.deepseek.di.StagingDir
 import com.elegantgx.deepseek.ipc.IpcError
 import com.elegantgx.deepseek.ipc.LocalServer
@@ -90,6 +91,7 @@ class ChatRuntime @Inject constructor(
     private val resolver: LocalTargetResolver,
     @AttachmentsDir private val localFiles: LocalFiles,
     @StagingDir private val stagingRoot: File,
+    @ExportDir private val exportDir: File,
     private val admin: LocalAdmin,
 ) : ConnectionPort {
 
@@ -944,6 +946,7 @@ class ChatRuntime @Inject constructor(
             // 导入暂存按用途分两个目录：附件原件与逐会话 JSON 互不干扰，失败时一起清。
             stagingFiles = DirLocalFiles(File(stagingRoot, "attachments")),
             stagingDir = File(stagingRoot, "sessions"),
+            exportDir = exportDir,
         )
         store.init()
         if (store.state.value.initError) {

@@ -21,6 +21,7 @@ import com.elegantgx.deepseek.R
 import com.elegantgx.deepseek.data.connection.Busy
 import com.elegantgx.deepseek.data.connection.UiEvent
 import com.elegantgx.deepseek.data.connection.UiState
+import com.elegantgx.deepseek.data.history.ArchiveLimitException
 import com.elegantgx.deepseek.data.history.exportFileName
 import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
@@ -77,17 +78,29 @@ fun DataManageScreen(
         notice = null
         scope.launchApiAction(
             onEvent = onEvent,
-            onFailure = { error = it.failureText() },
+            onFailure = { e ->
+                // 导出超出 ZIP32 上限不是「文件损坏」，别复用导入归档的错误文案。
+                error = if (e is ArchiveLimitException) {
+                    UiText.res(R.string.android_export_too_large)
+                } else {
+                    e.failureText()
+                }
+            },
             onFinally = { working = false },
         ) {
             // 归档里的错误/拒绝模板写「导出时界面上的话」：resolver 用当前 Context 构造。
             val resolve: (UiText) -> String = { text -> text.resolve(context) }
             val archive = runtime.exportHistory(resolve)
-            withContext(Dispatchers.IO) {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(archive.bytes) }
-                    ?: error(context.getString(R.string.android_write_failed))
+            try {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { archive.writeTo(it) }
+                        ?: error(context.getString(R.string.android_write_failed))
+                }
+                notice = UiText.res(R.string.android_exported, "name" to archive.name)
+            } finally {
+                // 大历史导出是落到 cache 的临时文件：不管拷贝成功失败都要删。
+                archive.discard()
             }
-            notice = UiText.res(R.string.android_exported, "name" to archive.name)
         }
     }
 

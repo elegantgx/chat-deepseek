@@ -95,6 +95,11 @@ class ChatStore(
      * 生产环境由 `ChatRuntime` 传 `.cache` 之外的 App 私有目录，逐会话落盘避免 OOM。
      */
     private val stagingDir: File? = null,
+    /**
+     * 导出归档的临时目录；null 表示收进内存（JVM 单测）。生产环境用 App 私有 cache，
+     * 大历史先落盘、界面再拷到用户选的位置，不在内存里攒整份 ZIP。
+     */
+    private val exportDir: File? = null,
 ) {
 
     /** 保留最近打开的详情；当前会话与尚未成功保存、正在删除的会话不淘汰。 */
@@ -782,28 +787,45 @@ class ChatStore(
         }
 
     /**
-     * 导出全部会话为归档（`exportHistory`）。列表与已加载会话取导出**开始时**的快照；读取期间
-     * 会话被删（读不到）时整次失败——导出半份历史比报错更糟。
+     * 导出全部会话为归档（`exportHistory`）。列表摘要取导出**开始时**的快照；会话逐个读、
+     * 逐个写进 ZIP，不在这里攒一个 `List<ChatSession>`——几百 MiB 的历史会直接 OOM。
+     * 读取期间会话被删（读不到）时整次失败——导出半份历史比报错更糟。
      */
     suspend fun exportHistory(
         resolve: ResolveText = FIXED_TEXT_RESOLVER,
     ): ExportedArchive = historyQueue.withLock {
         val snapshot = mutable.value
-        val sessions = ArrayList<ChatSession>(snapshot.sessions.size)
-        for (summary in snapshot.sessions) {
-            val cached = snapshot.sessionCache[summary.id]
-            val session = cached ?: backend.get(summary.id)?.let(ChatSession::from)
-                ?: throw IllegalStateException("导出期间会话消失了：${summary.id}")
-            // 归档标题与开始时的列表保持一致（详情读取期间可能被改名）。
-            sessions += session
+        val summaries = snapshot.sessions.toList()
+        val byId = summaries.associateBy { it.id }
+        val load: suspend (String) -> ChatSession = { id ->
+            val summary = byId[id] ?: throw IllegalStateException("导出期间会话消失了：$id")
+            val cached = snapshot.sessionCache[id]
+            (cached ?: backend.get(id)?.let(ChatSession::from)
+                ?: throw IllegalStateException("导出期间会话消失了：$id"))
+                // 归档标题与开始时的列表保持一致（详情读取期间可能被改名）。
                 .withTitle(summary.title)
                 .withCreatedAt(summary.createdAt)
                 .withUpdatedAt(summary.updatedAt)
         }
-        ExportedArchive(
-            exportFileName(),
-            exportArchive(sessions, resolve, ::loadOriginal),
-        )
+        val name = exportFileName()
+        val sessionIds = summaries.map { it.id }
+        val directory = exportDir
+        if (directory == null) {
+            val output = java.io.ByteArrayOutputStream()
+            exportArchive(output, sessionIds, load, resolve, ::loadOriginal)
+            return@withLock ExportedArchive(name, output.toByteArray())
+        }
+        directory.mkdirs()
+        val file = File(directory, "export-${UUID.randomUUID()}.zip")
+        try {
+            java.io.FileOutputStream(file).use { output ->
+                exportArchive(output, sessionIds, load, resolve, ::loadOriginal)
+            }
+        } catch (e: Throwable) {
+            file.delete()
+            throw e
+        }
+        ExportedArchive(name, file)
     }
 
     /** 清空全部历史（`backup.ts` 的 `clearHistory`）：以空写入走同一条替换路径。 */

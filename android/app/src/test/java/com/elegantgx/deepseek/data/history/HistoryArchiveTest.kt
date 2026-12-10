@@ -262,7 +262,7 @@ class HistoryArchiveTest {
     // ---------- ZIP ----------
 
     @Test
-    fun `ZIP 往返保留条目顺序与图片原件`() {
+    fun `ZIP 往返保留会话图片顺序与原件`() {
         val image = byteArrayOf(1, 2, 3, 4)
         val session = linearSession(
             "s1",
@@ -278,11 +278,13 @@ class HistoryArchiveTest {
         )
         val archive = archiveOf(session, mapOf("f1" to image))
         val reader = ZipReader(ByteArrayZipSource(archive))
+        // 导出按「manifest → 会话 → 该会话图片 → index」流式写：读端明确支持会话/图片交错、
+        // index 位于末尾；这样导出不用把全部图片攒在内存里。
         assertEquals(
-            listOf(MANIFEST_PATH, sessionPath("s1"), INDEX_PATH, imagePath("s1", "f1", "图.png")),
+            listOf(MANIFEST_PATH, sessionPath("s1"), imagePath("s1", "f1", "图.png"), INDEX_PATH),
             reader.entries().map { it.path },
         )
-        val imageEntry = reader.entries().last()
+        val imageEntry = reader.entries()[2]
         assertTrue(imageEntry.let { reader.readBytes(it) }.contentEquals(image))
         val local = toLocalSession(readSessionFile(readJson(reader, reader.entries()[1])))
         assertEquals(mapOf(imagePath("s1", "f1", "图.png") to "f1"), local.images)

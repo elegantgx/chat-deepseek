@@ -46,6 +46,10 @@ annotation class AttachmentsDir
 @Qualifier
 annotation class StagingDir
 
+/** 历史导出的临时目录（App 私有 cache）：大归档先落盘，界面再拷贝到用户选的位置。 */
+@Qualifier
+annotation class ExportDir
+
 /**
  * 进程级单例的提供者，兼放数据层的接线。
  *
@@ -86,6 +90,12 @@ object AppModule {
     @StagingDir
     fun stagingDir(@ApplicationContext context: Context): File =
         File(context.filesDir, "files/history-staging").apply { mkdirs() }
+
+    @Provides
+    @Singleton
+    @ExportDir
+    fun exportDir(@ApplicationContext context: Context): File =
+        File(context.cacheDir, "export").apply { mkdirs() }
 
     /**
      * 凭据加密。密钥在 Android Keystore 里，不可导出；换机或清 Keystore 后旧密文解不开，
