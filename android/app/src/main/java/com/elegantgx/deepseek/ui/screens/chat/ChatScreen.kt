@@ -94,6 +94,7 @@ import com.elegantgx.deepseek.data.model.Attachment
 import com.elegantgx.deepseek.data.model.ChatSession
 import com.elegantgx.deepseek.data.model.Message
 import com.elegantgx.deepseek.data.net.ApiException
+import com.elegantgx.deepseek.data.pricing.StoredUsageCost
 import com.elegantgx.deepseek.data.runtime.ChatRuntime
 import com.elegantgx.deepseek.data.speech.AndroidAudioFocus
 import com.elegantgx.deepseek.data.speech.ReadAloudPlayer
@@ -177,6 +178,8 @@ fun ChatScreen(
     }
     // 消息里的图片：点缩略图看大图。和 40/41 一样是「37 上的一层」，属于界面状态，不进路由。
     var imagePreview by remember { mutableStateOf<Attachment?>(null) }
+    // 本轮消耗抽屉：同属界面上的浮层，不进路由表；换会话自动关闭。
+    var costMessageId by remember(activeId) { mutableStateOf<String?>(null) }
     // 原件读取器只依赖 runtime；remember 住，避免每次重组都把新 lambda 传进消息列表。
     val loadImageBytes: suspend (Attachment) -> ByteArray? = remember(runtime) {
         { attachment -> runtime.attachmentBytes(attachment) }
@@ -570,6 +573,7 @@ fun ChatScreen(
                             readAloud.stop()
                             activeId?.let { store?.retryUpload(it, id) }
                         },
+                        onOpenCost = { id -> costMessageId = id },
                         loadImageBytes = loadImageBytes,
                         onOpenImage = { attachment -> imagePreview = attachment },
                     )
@@ -634,6 +638,31 @@ fun ChatScreen(
             attachment = attachment,
             loadBytes = loadImageBytes,
             onDismiss = { imagePreview = null },
+        )
+    }
+
+    // ---------- 本轮消耗 ----------
+    // 只读消息里存下的费用，展示时不按当前价目补算；会话累计另走 session.messages（含全部版本）。
+    val costMessage = if (session != null && costMessageId != null) {
+        session.visibleMessages.firstOrNull { it.id == costMessageId } as? Message.Assistant
+    } else {
+        null
+    }
+    val cost = remember(costMessage) { costMessage?.cost }
+    val sessionTotal = remember(session, cost) {
+        if (cost != null) session?.let(StoredUsageCost::sessionTotal) else null
+    }
+    // 被点的消息没了费用（删除/不能解析）就把抽屉收掉，别让它停在一条过期的金额上。
+    LaunchedEffect(costMessageId, cost) {
+        if (costMessageId != null && cost == null) {
+            costMessageId = null
+        }
+    }
+    if (cost != null) {
+        UsageCostSheet(
+            cost = cost,
+            sessionTotal = sessionTotal,
+            onDismiss = { costMessageId = null },
         )
     }
 
@@ -1009,6 +1038,7 @@ private fun MessageListContent(
     onLongPress: (String, Offset) -> Unit,
     onOpenSources: (String, Int?) -> Unit,
     onRetryUpload: (String) -> Unit,
+    onOpenCost: (String) -> Unit,
     loadImageBytes: suspend (Attachment) -> ByteArray?,
     onOpenImage: (Attachment) -> Unit,
 ) {
@@ -1020,6 +1050,7 @@ private fun MessageListContent(
         busy = streaming,
         userTouchSignal = userTouchSignal,
         speakingId = speakingId,
+        onOpenCost = onOpenCost,
         onLongPress = onLongPress,
         onOpenSources = onOpenSources,
         loadImageBytes = loadImageBytes,

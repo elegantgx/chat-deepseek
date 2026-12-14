@@ -17,6 +17,7 @@ import { ReadAloudButton } from './ReadAloudButton.js'
 import { CopyButton } from './CopyButton.js'
 import { ReplyArea } from './ReplyArea.js'
 import { useReplyView } from './useReplyView.js'
+import { UsageCostButton } from './UsageCost.js'
 import {
   BranchSwitcher,
   type MessageVersions,
@@ -156,6 +157,9 @@ export const AssistantMessage = memo(function AssistantMessage({
                 regenerateReply(sessionId, message.id)
               }}
             />
+            {message.cost ? (
+              <UsageCostButton sessionId={sessionId} message={message} label={t('usageCostOpen')} />
+            ) : null}
           </div>
           {isLast && canContinueReply(message) ? (
             <Button

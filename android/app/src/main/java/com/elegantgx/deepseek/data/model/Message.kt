@@ -1,5 +1,7 @@
 package com.elegantgx.deepseek.data.model
 
+import com.elegantgx.deepseek.data.pricing.StoredUsageCost
+import com.elegantgx.deepseek.data.pricing.UsageCost
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -112,6 +114,12 @@ sealed class Message(open val raw: JsonElement) {
 
         val usage: Usage? get() = raw.obj("usage")?.let(::Usage)
 
+        /**
+         * 消息里存下的本轮费用估算。旧消息没有这个字段，展示时也不会按当前价目补算；
+         * 结构不合法按「没有费用」处理，入口隐藏。
+         */
+        val cost: UsageCost? get() = StoredUsageCost.parse(raw["cost"])
+
         val error: ReplyError? get() = raw.obj("error")?.let(::ReplyError)
 
         /** 所有文本块拼接（`reply.ts` 的 `getReplyText`），用于复制与判断是否有回答。 */
@@ -147,6 +155,13 @@ sealed class Message(open val raw: JsonElement) {
         fun withStopDetails(value: JsonObject?): Assistant = Assistant(raw.withValue("stopDetails", value))
 
         fun withUsage(value: Usage?): Assistant = Assistant(raw.withValue("usage", value?.json))
+
+        /** 只替换 `cost` 键，其余字段（包括不认识的）原样保留；null 表示删除该键而不是写 `null`。 */
+        fun withCost(value: UsageCost?): Assistant =
+            Assistant(raw.withValue("cost", value?.let(StoredUsageCost::json)))
+
+        /** 算不出费用或清理未完成回复时用：移除键，展示层因此不再出现费用入口。 */
+        fun withoutCost(): Assistant = withCost(null)
 
         fun withError(value: ReplyError?): Assistant = Assistant(raw.withValue("error", value?.json))
 

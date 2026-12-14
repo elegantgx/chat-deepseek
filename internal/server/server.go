@@ -26,6 +26,7 @@ import (
 	"github.com/elegantgx/chat-deepseek/internal/config"
 	"github.com/elegantgx/chat-deepseek/internal/deepseek"
 	"github.com/elegantgx/chat-deepseek/internal/filestore"
+	"github.com/elegantgx/chat-deepseek/internal/pricing"
 	"github.com/elegantgx/chat-deepseek/internal/secret"
 	"github.com/elegantgx/chat-deepseek/internal/settings"
 	"github.com/elegantgx/chat-deepseek/internal/webui"
@@ -96,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 		s.withAuth(s.withCSRF(http.HandlerFunc(s.handleAvatar))),
 	)
 	mux.Handle("GET /api/v1/settings", s.withAuth(http.HandlerFunc(s.handleGetSettings)))
+	mux.Handle("GET /api/v1/pricing", s.withAuth(http.HandlerFunc(s.handleGetPricing)))
 	mux.Handle("PUT /api/v1/settings", s.withAuth(s.withCSRF(http.HandlerFunc(s.handleUpdateSettings))))
 	mux.Handle(
 		"PUT /api/v1/settings/api-key",
@@ -148,6 +150,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"name":    "chat-deepseek",
 		"version": buildinfo.Version,
 	})
+}
+
+func (s *Server) handleGetPricing(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(pricing.JSON())
 }
 
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {

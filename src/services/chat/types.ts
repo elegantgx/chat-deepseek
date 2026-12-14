@@ -73,6 +73,26 @@ export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock
  */
 export type ReplyStatus = 'pending' | 'streaming' | 'done' | 'stopped' | 'error'
 
+/** 费用估算的峰谷档位。 */
+export type PriceTier = 'peak' | 'offPeak'
+export type UsageCostLineKind = 'cacheHit' | 'cacheMiss' | 'output'
+
+/** 费用明细的一行；单位与数值在计算时固定下来，旧消息不会因价目更新而变。 */
+export type UsageCostLine = {
+  kind: UsageCostLineKind
+  unitPrice: number
+  tokens: number
+  amount: number
+}
+
+/** 一轮回答的费用估算；存入消息 JSON，展示时不再计算。 */
+export type UsageCost = {
+  tier: PriceTier
+  lines: UsageCostLine[]
+  amount: number
+  contextPercent: number
+}
+
 export type AssistantMessage = MessageBranch & {
   id: string
   role: 'assistant'
@@ -94,6 +114,8 @@ export type AssistantMessage = MessageBranch & {
   stopDetails?: StopDetails
   /** 最近一次请求的用量，续写后更新 */
   usage?: MessageUsage
+  /** 最近一次请求的费用估算；旧消息没有该字段，也不会在展示时补算 */
+  cost?: UsageCost
   error?: {
     /** upload：发送前补传附件失败，请求没有发出 */
     kind: ApiErrorKind | 'upload'

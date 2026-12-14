@@ -22,6 +22,8 @@ export type AnchoredPosition = {
 }
 
 export type AnchoredOptions = {
+  /** 直接指定锚点元素；用于浮层与触发按钮不在同一组件内的情况 */
+  anchorElement?: HTMLElement | null
   /** 优先出现的一侧，放不下时翻到另一侧 */
   side?: Side
   /** 相对触发元素的水平对齐方式 */
@@ -85,6 +87,7 @@ const resolveSide = (spaceAbove: number, spaceBelow: number, preferred: Side, ne
 export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement>(
   open: boolean,
   {
+    anchorElement,
     side = 'bottom',
     align = 'start',
     alignOffset = 0,
@@ -115,10 +118,11 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
   /** 触发元素自身不产生盒子时（如 display: contents），用它第一个子元素测量 */
   const getAnchor = useCallback(
     () =>
-      measureFirstChild
+      anchorElement ??
+      (measureFirstChild
         ? (anchorRef.current?.firstElementChild as HTMLElement | null)
-        : anchorRef.current,
-    [anchorRef, measureFirstChild]
+        : anchorRef.current),
+    [anchorElement, anchorRef, measureFirstChild]
   )
 
   // 测量只在浮层打开且已挂载后进行，ref 对象稳定，回调不随渲染重建
@@ -146,12 +150,13 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
     const available = Math.max(0, resolved === 'top' ? spaceAbove : spaceBelow)
     // 内容比可用空间小时按内容收口，避免浮层留出多余空白
     const height = Math.max(40, Math.min(maxHeight, available, floating.scrollHeight + 2))
+    const { width } = floating.getBoundingClientRect()
     applyPosition({
       top:
         resolved === 'top'
           ? Math.max(VIEWPORT_PADDING, rect.top - offset - height)
           : rect.bottom + offset,
-      right: Math.max(VIEWPORT_PADDING, window.innerWidth - rect.right),
+      left: alignLeft(rect, width, align, alignOffset),
       maxHeight: height,
     })
   }, [align, alignOffset, applyPosition, floatingRef, getAnchor, maxHeight, minSpace, offset, side])

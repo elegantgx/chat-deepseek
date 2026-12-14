@@ -165,13 +165,17 @@ fun DsTopBar(
     }
 }
 
-/** 底部抽屉：24dp 顶角、card 表面、32% 遮罩。39/42 共用，内容自己定高度。 */
+/**
+ * 底部抽屉：24dp 顶角、32% 遮罩，内容自己定高度。
+ * 默认 card 表面（39/42 共用）；费用估算需要「浅灰底 + 白卡片」的分层，所以底色可覆盖。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DsSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     height: Dp? = null,
+    containerColor: Color = dsColors.card,
     content: @Composable () -> Unit,
 ) {
     ModalBottomSheet(
@@ -179,7 +183,7 @@ fun DsSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = modifier,
         shape = DsShapes.sheet,
-        containerColor = dsColors.card,
+        containerColor = containerColor,
         contentColor = dsColors.text,
         tonalElevation = 0.dp,
         scrimColor = dsColors.scrim,

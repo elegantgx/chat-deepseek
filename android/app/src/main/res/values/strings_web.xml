@@ -200,6 +200,23 @@
     <string name="upload_server_busy" formatted="false">"Server busy"</string>
     <string name="upload_storage_limit" formatted="false">"Uploaded file storage limit reached ({limit} GB). "</string>
     <string name="upload_unsupported_format" formatted="false">"The selected files include unsupported formats. Please convert them and try again. Supported: PDF, DOC, XLSX, PPT, images, text, code, and more."</string>
+    <string name="usage_cost_amount" formatted="false">"Amount"</string>
+    <string name="usage_cost_cache_hit" formatted="false">"Cache hit"</string>
+    <string name="usage_cost_cache_miss" formatted="false">"Cache miss"</string>
+    <string name="usage_cost_context" formatted="false">"Context used through this turn: {percent}%"</string>
+    <string name="usage_cost_estimate" formatted="false">"Estimate"</string>
+    <string name="usage_cost_input" formatted="false">"Input"</string>
+    <string name="usage_cost_money" formatted="false">"{amount} CNY"</string>
+    <string name="usage_cost_off_peak_rate" formatted="false">"Priced at off-peak rates"</string>
+    <string name="usage_cost_open" formatted="false">"View this turn\'s cost"</string>
+    <string name="usage_cost_output" formatted="false">"Output"</string>
+    <string name="usage_cost_peak_rate" formatted="false">"Priced at peak rates"</string>
+    <string name="usage_cost_price" formatted="false">"{price} CNY / million tokens"</string>
+    <string name="usage_cost_session_total" formatted="false">"Chat total (all versions) {amount}"</string>
+    <string name="usage_cost_title" formatted="false">"Cost this turn"</string>
+    <string name="usage_cost_tokens" formatted="false">"{count} tokens"</string>
+    <string name="usage_cost_unit_price" formatted="false">"Unit price"</string>
+    <string name="usage_cost_usage" formatted="false">"Usage"</string>
     <string name="voice_input" formatted="false">"Voice input"</string>
     <string name="voice_input_cancel" formatted="false">"Transcribing. Click to cancel"</string>
     <string name="voice_input_empty" formatted="false">"No speech detected"</string>

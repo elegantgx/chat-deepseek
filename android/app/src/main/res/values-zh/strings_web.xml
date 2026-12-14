@@ -200,6 +200,23 @@
     <string name="upload_server_busy" formatted="false">"服务器繁忙"</string>
     <string name="upload_storage_limit" formatted="false">"已上传文件占用空间达到上限（{limit}GB），可 "</string>
     <string name="upload_unsupported_format" formatted="false">"上传的文件包含暂未支持的文件格式，请转换文件格式后重试。支持 PDF、DOC、XLSX、PPT、图片、文本、代码等。"</string>
+    <string name="usage_cost_amount" formatted="false">"金额"</string>
+    <string name="usage_cost_cache_hit" formatted="false">"缓存命中"</string>
+    <string name="usage_cost_cache_miss" formatted="false">"缓存未命中"</string>
+    <string name="usage_cost_context" formatted="false">"截至本轮，对话长度已用 {percent}%"</string>
+    <string name="usage_cost_estimate" formatted="false">"预估"</string>
+    <string name="usage_cost_input" formatted="false">"输入"</string>
+    <string name="usage_cost_money" formatted="false">"{amount} 元"</string>
+    <string name="usage_cost_off_peak_rate" formatted="false">"按「空闲时段」价格计算"</string>
+    <string name="usage_cost_open" formatted="false">"查看本轮消耗"</string>
+    <string name="usage_cost_output" formatted="false">"输出"</string>
+    <string name="usage_cost_peak_rate" formatted="false">"按「高峰时段」价格计算"</string>
+    <string name="usage_cost_price" formatted="false">"{price} 元 / 百万 tokens"</string>
+    <string name="usage_cost_session_total" formatted="false">"本会话累计（含全部版本） {amount}"</string>
+    <string name="usage_cost_title" formatted="false">"本轮消耗额度"</string>
+    <string name="usage_cost_tokens" formatted="false">"{count} tokens"</string>
+    <string name="usage_cost_unit_price" formatted="false">"单价"</string>
+    <string name="usage_cost_usage" formatted="false">"用量"</string>
     <string name="voice_input" formatted="false">"语音输入"</string>
     <string name="voice_input_cancel" formatted="false">"正在转写，点击取消"</string>
     <string name="voice_input_empty" formatted="false">"未识别到语音内容"</string>

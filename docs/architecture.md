@@ -18,7 +18,7 @@
 - `Session`：`id`、`title`、`createdAt`、`updatedAt`、`messages`、`rootMessageId?`。
 - 消息树：消息可带 `parentId` / `selectedChildId`；`rootMessageId === undefined` 是旧版线性列表，`null` 是空会话。展示与上下文都由 `getVisibleMessages()` 沿 `selectedChildId` 走出当前分支。
 - `UserMessage`：`content` + `files: FileAttachment[]`。
-- `AssistantMessage`：`model`、`thinking`/`search` 开关、`latestReminder`、`prefix`、`status(pending|streaming|done|stopped|error)`、`blocks`（thinking/text/server_tool_use/web_search_tool_result/web_fetch_tool_result）、`stopReason`、`stopDetails`、`usage`、`error`。
+- `AssistantMessage`：`model`、`thinking`/`search` 开关、`latestReminder`、`prefix`、`status(pending|streaming|done|stopped|error)`、`blocks`（thinking/text/server_tool_use/web_search_tool_result/web_fetch_tool_result）、`stopReason`、`stopDetails`、`usage`、`cost?`（最近一次请求的费用估算，新回合收尾时写入；旧消息没有该字段）、`error`。
 - 附件：`id` 与 `serverId` 都是服务端文件 ID，代理时再换成 DeepSeek `file_id`；`isImage` 决定上传 purpose 与请求块类型；`imageSizeChecked` 表示当前副本已确认长边合规。
 
 ### 2.2 持久化
@@ -26,6 +26,7 @@
 - SQLite 是唯一数据源：`groups`、`users`、`user_groups`、`auth_sessions`、`chats`、`files`、`user_settings`。
 - `auth_sessions.scope` 区分 `web` / `cli`，浏览器 Cookie 与 CLI token 不能互相冒用；CLI 登录态本体在用户运行时目录，数据库只存 token 的 SHA-256。
 - 会话以完整 `Session` JSON 存进 `chats.data`；`version` 由服务端递增，客户端在 `db.ts` 内存 map 维护版本，同一会话的保存串行执行。列表只返回摘要，详情按需加载；内存缓存上限 `SESSION_CACHE_LIMIT = 5`，淘汰时避开当前会话、生成中、未保存、删除中的会话。
+- 费用估算也随会话 JSON 落在 `chats.data` 的 `AssistantMessage.cost` 里：新回合结束时用当前价目快照算一次并持久化，旧消息缺字段就留空，展示旧消息时不补算。`cost` 字段是否存在就是唯一标记：会话累计只汇总已存下来的费用，任一回答版本缺值就整行留空。旧会话里后续生成的新回答仍会记录本轮费用，但旧会话的历史消息仍缺 `cost`，会话累计继续留空。
 - 附件原件在 `data/files/<user_id>/<file_id>`，元数据在 `files` 表；上传以附件 ID 作幂等键（同用户重复上传覆盖、跨用户冲突）；删除时同时删元数据与原件，最后一个附件删除后移除空用户目录，启动时也清理遗留空目录。
 - 草稿只在内存（`drafts.ts`，`string | null` 区分会话/新对话），刷新即丢；保存失败会中断落盘并在顶部显示重试条，`version` 409 表示被其他窗口更新，提示刷新，不静默覆盖。
 
@@ -41,6 +42,7 @@
 - 浏览器只访问同源 `/api/v1`；DeepSeek 请求全部由 Go 代理，前端没有 API Key，也没有 `__API_ORIGIN__` 构建常量。
 - 认证：`POST /auth/login` 设 HttpOnly Cookie（scope `web`）；CLI 复用 `auth_sessions` 但 scope `cli`，token 不能互换；`GET /auth/me` 返回 `user`（含 `avatar`）、`csrf`、`expiresAt`、`hasApiKey`；另有 `POST /auth/logout`、`POST /auth/password`、`PUT /auth/username`、`PUT /auth/avatar`。登录校验同源，登录后的非 GET 需 `X-CSRF-Token`，登录限流按 IP + 用户名。
 - 设置：`GET/PUT /settings` 读写偏好；`PUT /settings/api-key` 保存加密 Key，`DELETE` 清除，`POST /settings/api-key/verify` 用候选 Key 调 `/models` 校验；任何响应都不返回 Key 明文或密文。
+- 价目：`GET /pricing` 返回 `internal/pricing/snapshot.json` 的完整快照（人民币、每百万 token 单价、峰谷时段与法定节假日、上下文窗口）。新回合收尾时客户端按这份文档估算一次并写进消息的 `cost`（单条取最近一次 `usage`，峰谷按消息 `createdAt` 与快照规则判定）；展示只读 `cost`，旧消息不补算；会话累计只汇总已经存下来的全部回答版本费用。不额外请求 DeepSeek；价格更新时整体替换该文件，不在各端做增量修补。
 - 会话：`GET/POST /chats`、`GET/PUT/DELETE /chats/{id}`；PUT body `{session, version}`，版本不匹配 409；DELETE 永久删除并清理不再被引用的附件。
 - 导入：`POST /import` body `{sessions: [...]}`，单事务替换当前用户全部会话；附件须提前用新 ID 上传，成功后清理旧附件。
 - 文件：`POST /files`（multipart：`id`、`purpose`、`isImage`、`file`）、`GET/DELETE /files/{id}`、`DELETE /files` 清空当前用户附件。

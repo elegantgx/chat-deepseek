@@ -84,6 +84,30 @@ export const IconDataOutline16 = () => (
   </svg>
 )
 
+/** 本轮/会话费用入口：数据库样式的堆叠圆柱，与 Android 端 ds_data 对齐。 */
+export const IconUsageOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M4.6 6.4a7.4 3.1 0 1 0 14.8 0a7.4 3.1 0 1 0-14.8 0Z"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+    />
+    <path
+      d="M4.6 6.4v11.2c0 1.7 3.3 3.1 7.4 3.1s7.4-1.4 7.4-3.1V6.4"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+    />
+    <path
+      d="M4.6 12c0 1.7 3.3 3.1 7.4 3.1s7.4-1.4 7.4-3.1"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+    />
+  </svg>
+)
+
 export const IconUploadOutline14 = () => (
   <svg width={14} height={14} viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path

@@ -26,6 +26,8 @@ import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.net.extractFileIds
 import com.elegantgx.deepseek.data.net.fileErrorCode
 import com.elegantgx.deepseek.data.net.isRetryableUploadError
+import com.elegantgx.deepseek.data.pricing.Pricing
+import com.elegantgx.deepseek.data.pricing.UsageCostCalculator
 import com.elegantgx.deepseek.data.reply.GenerationSettings
 import com.elegantgx.deepseek.data.reply.LatestReminder
 import com.elegantgx.deepseek.data.reply.MODEL
@@ -100,6 +102,12 @@ class ChatStore(
      * 大历史先落盘、界面再拷到用户选的位置，不在内存里攒整份 ZIP。
      */
     private val exportDir: File? = null,
+    /**
+     * 当前连接的价目快照。由 `ChatRuntime` 为每条连接单独创建，随连接一起丢弃，
+     * 换服务器后旧连接不会读到新连接的价目；只在回合收尾计算新费用时读取。
+     * 默认 null 让单测与「价目未加载」走同一条路径：算不出费用就不写。
+     */
+    private val pricing: StateFlow<Pricing?> = MutableStateFlow<Pricing?>(null),
 ) {
 
     /** 保留最近打开的详情；当前会话与尚未成功保存、正在删除的会话不淘汰。 */
@@ -974,6 +982,8 @@ class ChatStore(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             handle.started = true
             var reply = initial
+            // 本轮是否真的收到了 usage 事件；收到过（即使数值与上一轮相同）就重算费用。
+            var usageReceived = false
             try {
                 // 在启动前就被点了停止：不发请求，直接按已停止收尾。
                 if (handle.stopped) {
@@ -1019,6 +1029,12 @@ class ChatStore(
                             }
                             if (event is StreamEvent.MessageDelta) {
                                 takeTitle(sessionId, handle, event)
+                            }
+                            if (
+                                (event is StreamEvent.MessageStart && event.usage != null) ||
+                                (event is StreamEvent.MessageDelta && event.usage != null)
+                            ) {
+                                usageReceived = true
                             }
                             reply = applyEvent(reply, event, clock(), blockIndexes)
                             updateReply(sessionId, reply)
@@ -1081,6 +1097,8 @@ class ChatStore(
                     ReplyError.of("protocol", e.message ?: e.javaClass.simpleName),
                 )
             } finally {
+                // 费用只在回合收尾按本轮新 usage 算一次；与 Web 的 withStoredCost 同口径。
+                reply = withStoredCost(reply, usageReceived)
                 updateReply(sessionId, reply)
                 if (streams[sessionId] === handle) {
                     streams.remove(sessionId)
@@ -1371,6 +1389,22 @@ class ChatStore(
         status = e.status.takeIf { it > 0 },
     )
 
+    /**
+     * 回合收尾写入费用：收到过本轮 usage 事件才算一次；请求前失败或流没带回用量时保留旧值。
+     * 续写收到新用量时用新费用覆盖旧值；价目没加载、模型解析不了或算不出时删除 cost 键。
+     */
+    private fun withStoredCost(
+        reply: Message.Assistant,
+        usageReceived: Boolean,
+    ): Message.Assistant {
+        if (!usageReceived) {
+            return reply
+        }
+        val snapshot = pricing.value
+        val cost = snapshot?.let { UsageCostCalculator.forMessage(it, reply) }
+        return if (cost != null) reply.withCost(cost) else reply.withoutCost()
+    }
+
     private fun persist(id: String) {
         val session = mutable.value.sessionCache[id] ?: return
         unsaved += id
@@ -1504,7 +1538,8 @@ internal fun settleInterrupted(session: ChatSession): ChatSession {
     return session.withMessages(
         session.messages.map { message ->
             if (message is Message.Assistant && (message.isPending || message.isStreaming)) {
-                settleReply(message, ReplyStatus.STOPPED, session.updatedAt)
+                // 未完成回复的费用不属于任何一轮完整请求；与 Web 一致移除，避免展示半截用量算出的值。
+                settleReply(message, ReplyStatus.STOPPED, session.updatedAt).withoutCost()
             } else {
                 message
             }

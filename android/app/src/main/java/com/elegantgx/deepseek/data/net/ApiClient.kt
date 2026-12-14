@@ -63,6 +63,13 @@ class ApiClient(
         if (e.isUnauthorized) null else throw e
     }
 
+    /**
+     * 只读价目快照（`GET /api/v1/pricing`，需要登录 Cookie）的原始 JSON。
+     * 结构校验与解析放在 [com.elegantgx.deepseek.data.pricing.Pricing]：这里只负责传输，
+     * 和其它 GET 接口一样走 `execute`，保留 401/网络错误的统一归一。
+     */
+    suspend fun pricing(): JsonObject = execute("GET", "/api/v1/pricing")
+
     /** 登录。响应不含 `hasApiKey`，需要准确状态就接着调一次 [me]（见 `SessionManager.login`）。 */
     suspend fun login(username: String, password: String): Session {
         val body = buildJsonObject {

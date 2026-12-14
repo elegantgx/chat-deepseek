@@ -122,6 +122,8 @@ internal fun ChatMessageList(
     onRetryUpload: (String) -> Unit,
     onContinue: (String) -> Unit,
     onSelectVersion: (String) -> Unit,
+    /** 点某条回复的费用图标：打开本轮消耗抽屉。 */
+    onOpenCost: (String) -> Unit,
     /** 长按某条消息：打开 38 长按菜单；第二个参数是手指在窗口坐标里的位置（浮卡跟手）。 */
     onLongPress: (String, Offset) -> Unit,
     /**
@@ -310,6 +312,7 @@ internal fun ChatMessageList(
                         onRetryUpload = onRetryUpload,
                         onContinue = onContinue,
                         onSelectVersion = onSelectVersion,
+                        onOpenCost = onOpenCost,
                     )
                     is Message.Other -> Unit
                 }
@@ -447,6 +450,7 @@ private fun AssistantMessageRow(
     onRetryUpload: (String) -> Unit,
     onContinue: (String) -> Unit,
     onSelectVersion: (String) -> Unit,
+    onOpenCost: (String) -> Unit,
 ) {
     // 思考进行中时每秒刷新，才能显示「正在思考…」的实时用时（标题本身在帧内算）。
     var now by remember(message.id) { mutableLongStateOf(System.currentTimeMillis()) }
@@ -538,9 +542,12 @@ private fun AssistantMessageRow(
                 hasText = hasText,
                 busy = busy,
                 speaking = speaking,
+                // 入口只看消息里是否存了可解析的 cost；旧消息没有该字段就永远不显示，展示时不补算。
+                showCost = message.cost != null,
                 onCopy = onCopy,
                 onSpeak = onSpeak,
                 onRegenerate = onRegenerate,
+                onOpenCost = { onOpenCost(message.id) },
             )
             BranchSwitcher(versions = versions, busy = busy, onSelectVersion = onSelectVersion)
         }
@@ -742,9 +749,11 @@ private fun ReplyActions(
     hasText: Boolean,
     busy: Boolean,
     speaking: Boolean,
+    showCost: Boolean,
     onCopy: (String) -> Unit,
     onSpeak: (Message.Assistant) -> Unit,
     onRegenerate: (String) -> Unit,
+    onOpenCost: () -> Unit,
 ) {
     Column(modifier = Modifier.padding(top = 10.dp)) {
         Row(
@@ -782,6 +791,19 @@ private fun ReplyActions(
                 iconSize = DsDimens.actionIcon,
                 tint = dsColors.text3,
             )
+            // 与 Web 对齐：费用入口是操作行最后一个图标，放在重新生成之后。
+            // 只有「消息 JSON 里存了可解析的 cost」才出现；入口由调用方判定，这里不再看价目。
+            if (showCost) {
+                Spacer(Modifier.width(DsDimens.actionGap))
+                DsIconButton(
+                    onClick = onOpenCost,
+                    icon = R.drawable.ds_data,
+                    contentDescription = stringResource(R.string.usage_cost_open),
+                    buttonSize = DsDimens.actionButton,
+                    iconSize = DsDimens.actionIcon,
+                    tint = dsColors.text3,
+                )
+            }
         }
     }
 }

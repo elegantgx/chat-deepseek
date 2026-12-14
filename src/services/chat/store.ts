@@ -11,6 +11,7 @@ import {
   uploadAttachment,
   useUploads,
 } from '../attachments.js'
+import { getUsageCost, usePricing } from '../pricing.js'
 import { useSettings } from '../settings.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 import * as db from './db.js'
@@ -276,6 +277,26 @@ const createReply = (): AssistantMessage => {
   }
 }
 
+/** 费用只属于一次已完成/收尾的请求；删掉旧值比保留上一轮的金额更安全。 */
+const withoutCost = (message: AssistantMessage): AssistantMessage =>
+  message.cost === undefined ? message : { ...message, cost: undefined }
+
+/**
+ * 回合收尾时给消息写入一次费用。只在这次请求确实更新了 usage 时计算；
+ * 续写时用新值覆盖旧值，算不出来就留空。老消息不会经过这里。
+ */
+const withStoredCost = (
+  reply: AssistantMessage,
+  previousUsage: AssistantMessage['usage']
+): AssistantMessage => {
+  if (reply.usage === previousUsage) {
+    return reply
+  }
+  const snapshot = usePricing.getState().snapshot
+  const cost = snapshot ? getUsageCost(snapshot, reply) : null
+  return cost ? { ...reply, cost } : withoutCost(reply)
+}
+
 /** 仍在生成中的回复（页面关闭或导出时未结束）按「已停止」处理 */
 const settleInterrupted = (session: Session): Session => {
   if (
@@ -289,7 +310,7 @@ const settleInterrupted = (session: Session): Session => {
     ...session,
     messages: session.messages.map((m) =>
       m.role === 'assistant' && (m.status === 'pending' || m.status === 'streaming')
-        ? settleReply(m, 'stopped', session.updatedAt)
+        ? withoutCost(settleReply(m, 'stopped', session.updatedAt))
         : m
     ),
   }
@@ -1108,6 +1129,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
     titleRequests.delete(controller)
     streamFlushes.delete(sessionId)
     cancelAnimationFrame(frame)
+    reply = withStoredCost(reply, initial.usage)
     updateReply(sessionId, reply)
     set((state) => ({
       streaming: Object.fromEntries(

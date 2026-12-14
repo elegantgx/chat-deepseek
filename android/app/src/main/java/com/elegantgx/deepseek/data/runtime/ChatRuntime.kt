@@ -29,6 +29,8 @@ import com.elegantgx.deepseek.data.net.ApiException
 import com.elegantgx.deepseek.data.net.LocalTargetResolver
 import com.elegantgx.deepseek.data.net.ServerTarget
 import com.elegantgx.deepseek.data.net.Session
+import com.elegantgx.deepseek.data.pricing.Pricing
+import com.elegantgx.deepseek.data.pricing.PricingRepository
 import com.elegantgx.deepseek.data.profile.Account
 import com.elegantgx.deepseek.data.profile.ProfileBook
 import com.elegantgx.deepseek.data.profile.ProfileStore
@@ -64,6 +66,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -933,6 +936,9 @@ class ChatRuntime @Inject constructor(
         settingsFlow.value = settings
         apiClient = client
         settingsRepo = repo
+        // 每条连接一条价目流：收尾算费用时读它，换服务器/登出时随旧连接作用域一起丢弃，
+        // 不会出现旧连接读到新连接价目的串价。
+        val pricing = MutableStateFlow<Pricing?>(null)
         val store = ChatStore(
             backend = ChatRepository(client),
             scope = freshScope(),
@@ -947,6 +953,7 @@ class ChatRuntime @Inject constructor(
             stagingFiles = DirLocalFiles(File(stagingRoot, "attachments")),
             stagingDir = File(stagingRoot, "sessions"),
             exportDir = exportDir,
+            pricing = pricing,
         )
         store.init()
         if (store.state.value.initError) {
@@ -972,6 +979,23 @@ class ChatRuntime @Inject constructor(
             profileId = profileId,
             accountId = accountId,
         )
+        // 价目在连上之后再尽力拉一次：失败/慢都不该挡住进入聊天；算不出费用的新消息留空。
+        // 挂在当前连接作用域里，换服务器/登出时 closeCurrent 会一起取消；
+        // 回写前再核对 store，避免旧连接的迟到响应污染新连接。
+        connection?.launch {
+            val loaded = try {
+                PricingRepository(client).load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w(TAG, "价目加载失败：${explain(e)}", e)
+                null
+            }
+            // 只写回本条连接自己的价目流；store 已换掉时旧连接的迟到响应不能污染新连接。
+            if (loaded != null && _store.value === store) {
+                pricing.value = loaded
+            }
+        }
         return true
     }
 

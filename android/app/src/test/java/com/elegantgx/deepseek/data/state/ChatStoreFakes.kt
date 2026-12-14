@@ -8,6 +8,7 @@ import com.elegantgx.deepseek.data.files.OutgoingFile
 import com.elegantgx.deepseek.data.files.UploadRequest
 import com.elegantgx.deepseek.data.chat.ChatSummary
 import com.elegantgx.deepseek.data.chat.SessionDoc
+import com.elegantgx.deepseek.data.pricing.Pricing
 import com.elegantgx.deepseek.data.reply.GenerationSettings
 import com.elegantgx.deepseek.data.reply.ReplySource
 import com.elegantgx.deepseek.data.stream.ContentBlock
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -174,9 +176,12 @@ internal fun CoroutineScope.newStore(
     stagingFiles: LocalFiles = MemoryFiles(),
     stagingDir: File? = null,
     exportDir: File? = null,
+    pricing: StateFlow<Pricing?> = MutableStateFlow<Pricing?>(null),
+    clock: () -> Long = System::currentTimeMillis,
 ): ChatStore = ChatStore(
     backend = fake,
     scope = this,
+    clock = clock,
     replySource = source,
     settings = settings,
     ids = ids,
@@ -185,6 +190,7 @@ internal fun CoroutineScope.newStore(
     stagingFiles = stagingFiles,
     stagingDir = stagingDir,
     exportDir = exportDir,
+    pricing = pricing,
 )
 
 internal class FakeUploads : FileUploader {
@@ -300,4 +306,3 @@ internal suspend fun awaitCondition(timeoutMs: Long = 5_000, predicate: () -> Bo
 }
 
 internal fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
