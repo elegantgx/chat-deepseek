@@ -64,12 +64,12 @@ jobs:
           pnpm exec electron-builder --mac zip --publish never
           archive=$(ls release/desktop/chat-deepseek-*-macos-arm64.zip)
           # 后端二进制必须随包放在 .app/Contents/Resources/bin，否则打包后的桌面端只能显示 backend_unavailable
-          unzip -l "$archive" | grep -qE 'chat-deepseek\.app/Contents/Resources/bin/chat-deepseek$'
+          unzip -l "$archive" | grep -qE 'Deepchat\.app/Contents/Resources/bin/chat-deepseek$'
           rm -rf tmp/verify
           mkdir -p tmp/verify
           unzip -q "$archive" -d tmp/verify
-          test -x tmp/verify/chat-deepseek.app/Contents/MacOS/chat-deepseek
-          backend=tmp/verify/chat-deepseek.app/Contents/Resources/bin/chat-deepseek
+          test -x tmp/verify/Deepchat.app/Contents/MacOS/Deepchat
+          backend=tmp/verify/Deepchat.app/Contents/Resources/bin/chat-deepseek
           chmod +x "$backend"
           "$backend" version
           ls -lh "$archive"

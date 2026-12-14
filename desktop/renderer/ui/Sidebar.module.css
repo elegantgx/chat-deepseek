@@ -13,7 +13,7 @@
   display: flex;
   flex-direction: column;
   padding: 16px 12px 14px;
-  background-color: var(--glass-tint);
+  background-color: var(--sidebar-tint);
   background-image: var(--glass-sheen);
   -webkit-backdrop-filter: blur(var(--glass-blur));
   backdrop-filter: blur(var(--glass-blur));
@@ -140,11 +140,12 @@
   background: var(--nav-hover);
 }
 
-/* 定稿 V2：淡灰填充 + 图标强调色，文字保持中性，无描边 */
+/* Apple 式侧栏选中：冷灰 systemFill，悬停弱一档；不用描边/彩色 */
 .active {
   background: var(--nav-sel-bg);
   color: var(--nav-sel-fg);
   font-weight: var(--fw-semibold);
+  box-shadow: var(--nav-sel-shadow);
 }
 
 .active svg {

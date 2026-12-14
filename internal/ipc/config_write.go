@@ -13,19 +13,21 @@ import (
 
 type configSetParams struct {
 	Listen    *string `json:"listen"`
+	PublicURL *string `json:"publicUrl"`
 	BackupDir *string `json:"backupDir"`
 	APIOrigin *string `json:"apiOrigin"`
 }
 
-// configSet 读现有配置、合并三个允许的字段、一次原子写回。
-// 只接受 listen/backupDir/apiOrigin，public_url 与未知字段保持原样。
+// configSet 读现有配置、合并四个允许的字段、一次原子写回。
+// 只接受 listen/publicUrl/backupDir/apiOrigin，未知字段保持原样。
 func (s *Server) configSet(params json.RawMessage) (any, *rpcError) {
 	payload := configSetParams{}
 	if rpcErr := decodeParams(params, &payload); rpcErr != nil {
 		return nil, rpcErr
 	}
-	if payload.Listen == nil && payload.BackupDir == nil && payload.APIOrigin == nil {
-		return nil, badRequestError("至少提供一个配置项：listen、backupDir、apiOrigin")
+	if payload.Listen == nil && payload.PublicURL == nil &&
+		payload.BackupDir == nil && payload.APIOrigin == nil {
+		return nil, badRequestError("至少提供一个配置项：listen、publicUrl、backupDir、apiOrigin")
 	}
 
 	// 先全部校验再动文件：任一字段非法都不应该留下半写状态。
@@ -36,6 +38,14 @@ func (s *Server) configSet(params json.RawMessage) (any, *rpcError) {
 			return nil, badRequestError(err.Error())
 		}
 		listen = normalized
+	}
+	publicURL := ""
+	if payload.PublicURL != nil {
+		normalized, err := normalizePublicURL(*payload.PublicURL)
+		if err != nil {
+			return nil, badRequestError(err.Error())
+		}
+		publicURL = normalized
 	}
 	apiOrigin := ""
 	if payload.APIOrigin != nil {
@@ -64,6 +74,9 @@ func (s *Server) configSet(params json.RawMessage) (any, *rpcError) {
 	if payload.Listen != nil {
 		cfg.Listen = listen
 	}
+	if payload.PublicURL != nil {
+		cfg.PublicURL = publicURL
+	}
 	if payload.APIOrigin != nil {
 		cfg.APIOrigin = apiOrigin
 	}
@@ -80,6 +93,7 @@ func (s *Server) configSet(params json.RawMessage) (any, *rpcError) {
 	return configResult{
 		DataDir:   s.dataDir,
 		Listen:    cfg.Listen,
+		PublicURL: cfg.PublicURL,
 		APIOrigin: cfg.APIOrigin,
 		BackupDir: resolvedBackup,
 		Version:   s.version,
@@ -104,18 +118,31 @@ func normalizeAPIOrigin(value string) (string, error) {
 	if value == "" {
 		return "", fmt.Errorf("apiOrigin 不能为空")
 	}
+	return normalizeHTTPURL("apiOrigin", value)
+}
+
+// normalizePublicURL 允许空值表示清除；非空时与 apiOrigin 使用同一套 URL 规则。
+func normalizePublicURL(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	return normalizeHTTPURL("publicUrl", value)
+}
+
+func normalizeHTTPURL(name, value string) (string, error) {
 	parsed, err := url.Parse(value)
 	if err != nil {
-		return "", fmt.Errorf("apiOrigin 不是合法 URL: %v", err)
+		return "", fmt.Errorf("%s 不是合法 URL: %v", name, err)
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", fmt.Errorf("apiOrigin 必须以 http:// 或 https:// 开头")
+		return "", fmt.Errorf("%s 必须以 http:// 或 https:// 开头", name)
 	}
 	if parsed.Host == "" {
-		return "", fmt.Errorf("apiOrigin 缺少主机名")
+		return "", fmt.Errorf("%s 缺少主机名", name)
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", fmt.Errorf("apiOrigin 不能带查询参数或片段")
+		return "", fmt.Errorf("%s 不能带查询参数或片段", name)
 	}
 	return strings.TrimRight(value, "/"), nil
 }

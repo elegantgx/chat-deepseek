@@ -1,21 +1,20 @@
 import { useEffect, useState } from 'react'
 import { PAGES } from '../pages'
 import { Shell } from './frame'
-import { HostProvider, useSystemStatus } from './host'
+import { HostProvider } from './host/context'
 import { navigate, parseHash } from './location'
 import { StatusFooter } from './StatusFooter'
 import type { ConnectionState } from './StatusFooter'
+import { ServiceStatusProvider, useServiceStatus } from './status/context'
+import { serviceStateLabel } from './status/labels'
 import { ThemeProvider } from './theme'
 import type { Route } from './location'
-
-/** 侧栏状态是全局的，页面写操作之后最多等这么久就能看到一致结果 */
-const STATUS_POLL_MS = 5000
 
 /**
  * hash 路由：`#service` / `#backup-dark`。Electron 里是 file://，没有服务端路由，
  * 所以不用 react-router；hash 同时给截图脚本当参数。
  */
-function useRoute() {
+function useRoute(): Route {
   const [route, setRoute] = useState(() => parseHash(window.location.hash))
   useEffect(() => {
     const onHashChange = () => {
@@ -30,18 +29,8 @@ function useRoute() {
 }
 
 function AppFrame({ route }: { route: Route }) {
-  const status = useSystemStatus()
-  const { reload } = status
+  const status = useServiceStatus()
   const Page = PAGES[route.page]
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      reload()
-    }, STATUS_POLL_MS)
-    return () => {
-      window.clearInterval(timer)
-    }
-  }, [reload])
 
   return (
     <Shell
@@ -55,7 +44,7 @@ function AppFrame({ route }: { route: Route }) {
 }
 
 /** 把 system.status 的三个状态（加载中 / 失败 / 有数据）压成侧栏底部两行 */
-function footerState(status: ReturnType<typeof useSystemStatus>): {
+function footerState(status: ReturnType<typeof useServiceStatus>): {
   state: ConnectionState
   label: string
   version: string
@@ -66,9 +55,10 @@ function footerState(status: ReturnType<typeof useSystemStatus>): {
   if (!status.data) {
     return { state: 'off', label: '正在连接后端…', version: '—' }
   }
+  const service = status.data.service.state
   return {
-    state: status.data.service.state === 'running' ? 'ok' : 'off',
-    label: `本地 · ${status.data.service.state === 'running' ? '运行中' : '已停止'}`,
+    state: service === 'running' ? 'ok' : 'off',
+    label: `本地 · ${serviceStateLabel(service, { loading: status.loading, error: false })}`,
     version: status.data.version,
   }
 }
@@ -81,7 +71,9 @@ export function App() {
   return (
     <ThemeProvider initial={initialTheme}>
       <HostProvider>
-        <AppFrame route={route} />
+        <ServiceStatusProvider>
+          <AppFrame route={route} />
+        </ServiceStatusProvider>
       </HostProvider>
     </ThemeProvider>
   )

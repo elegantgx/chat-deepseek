@@ -83,12 +83,13 @@
 
 ### 4.3 `config.get`
 
-`config.json` 的只读投影，外加数据目录与版本。**不返回任何密钥、密码、Cookie 或 `public_url`**。
+`config.json` 的只读投影，外加数据目录与版本。**不返回任何密钥、密码或 Cookie**；`publicUrl` 是公网地址，会原样返回。
 
 | 字段 | 说明 |
 | --- | --- |
 | `dataDir` | 数据目录绝对路径 |
 | `listen` | 监听地址，缺省 `127.0.0.1:8090` |
+| `publicUrl` | `public_url` 的投影；未设置时为空串 |
 | `apiOrigin` | DeepSeek API 源地址，缺省 `https://api.deepseek.com` |
 | `backupDir` | 备份目录绝对路径，未配置为 `<dataDir>/backups` |
 | `version` | 构建版本 |
@@ -215,8 +216,9 @@
 ### 4.20 `config.set`
 
 写入 `config.json`，**不需要登录**（同 CLI `config set`）。参数至少给一个：`listen`（`host:port`，空值非法）、
-`backupDir`（绝对路径，空字符串清除并回落到 `<dataDir>/backups`）、`apiOrigin`（`http(s)://` URL，不能带查询/片段，空值非法）。
-读取现有配置 → 合并三个允许字段 → 原子写回，`public_url` 与未知字段保持原样。`listen`/`apiOrigin` 改后需重启
+`publicUrl`（`http(s)://` URL，不能带查询/片段；空字符串清除）、`backupDir`（绝对路径，空字符串清除并回落到
+`<dataDir>/backups`）、`apiOrigin`（`http(s)://` URL，不能带查询/片段，空值非法）。
+读取现有配置 → 合并四个允许字段 → 原子写回，未知字段保持原样。`listen`/`publicUrl`/`apiOrigin` 改后需重启
 `serve` 生效，`backupDir` 下次备份生效。校验失败 `bad_request` 不留半写文件；读写失败 `internal`。返回同 `config.get` 的投影。
 
 ### 4.21 `service.install`
@@ -278,4 +280,4 @@
 - `pid` 在 systemd 模式来自 `systemctl show MainPID`、本地模式是子进程 pid，拿不到时是 `0`（客户端按未知处理）。`service.logs` 的 systemd 模式依赖 `journalctl`；journal 通常无法可靠区分 stdout/stderr，systemd 模式下 `params.stream` 可能统一为 `stdout`，字段保留是为了两条路径共用。
 - `backup.restore` 成功返回归档里恢复到数据目录的条目名，不是内容或校验和；不校验归档与当前产品版本的兼容性（同 CLI）。登录态 TTL 12 小时、每次授权成功的请求续期；ipc 进程退出时主动清理本进程会话，新进程找不到旧进程的文件，多个 ipc 实例各自独立登录；只有 Admin/Owner 能 `auth.login`。
 - `auth.setup` 只在没有活动 Owner 时可用，不能给已初始化目录加账户或重置密码（走 `auth.login` + `account.*`）；`account.delete` 没有二次确认参数；基础 `User` 组始终存在，组数组通常形如 `["User","Owner"]`。
-- `config.set` 只支持 `listen`/`backupDir`/`apiOrigin`，不能设 `public_url`，也不能清空 `listen`/`apiOrigin`；能调用 ipc 的操作系统用户即可改配置或安装/卸载用户级 unit。`service.install` 只装用户级 unit，默认不设开机自启（传 `enable:true`），默认不覆盖已有 unit（`unavailable`），需要时传 `force:true` 或先 uninstall。
+- `config.set` 支持 `listen`/`publicUrl`/`backupDir`/`apiOrigin`，`publicUrl` 与 `backupDir` 可用空串清除，不能清空 `listen`/`apiOrigin`；能调用 ipc 的操作系统用户即可改配置或安装/卸载用户级 unit。`service.install` 只装用户级 unit，默认不设开机自启（传 `enable:true`），默认不覆盖已有 unit（`unavailable`），需要时传 `force:true` 或先 uninstall。

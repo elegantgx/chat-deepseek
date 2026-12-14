@@ -91,6 +91,7 @@ type capabilitiesResult struct {
 type configResult struct {
 	DataDir   string `json:"dataDir"`
 	Listen    string `json:"listen"`
+	PublicURL string `json:"publicUrl"`
 	APIOrigin string `json:"apiOrigin"`
 	BackupDir string `json:"backupDir"`
 	Version   string `json:"version"`
@@ -177,10 +178,11 @@ func (s *Server) configGet() (any, *rpcError) {
 	if err != nil {
 		return nil, internalError("解析备份地址失败", err)
 	}
-	// 只投影非敏感字段；config.json 里的 public_url 等不在此接口暴露。
+	// 只投影非敏感字段；public_url 是公开地址，随配置一起返回，不是密钥。
 	return configResult{
 		DataDir:   s.dataDir,
 		Listen:    cfg.Listen,
+		PublicURL: cfg.PublicURL,
 		APIOrigin: cfg.APIOrigin,
 		BackupDir: backupDir,
 		Version:   s.version,

@@ -44,6 +44,7 @@ func TestConfigSetUpdatesProjectionAndPreservesUnknown(t *testing.T) {
 	}
 	result := value.(configResult)
 	if result.DataDir != dir || result.Listen != "0.0.0.0:8091" ||
+		result.PublicURL != "https://chat.example.com" ||
 		result.APIOrigin != "https://api.example.com" || result.BackupDir != customBackup ||
 		result.Version != server.version {
 		t.Fatalf("config.set = %+v", result)
@@ -79,6 +80,35 @@ func TestConfigSetUpdatesProjectionAndPreservesUnknown(t *testing.T) {
 	}
 }
 
+func TestConfigSetPublicURL(t *testing.T) {
+	server, dir := newTestServer(t, "127.0.0.1:1")
+
+	// 末尾斜杠会被去掉；空串表示清除 public_url。
+	value, rpcErr := server.configSet(jsonParams(t, map[string]string{
+		"publicUrl": "https://chat.example.com/",
+	}))
+	if rpcErr != nil {
+		t.Fatalf("config.set publicUrl: %+v", rpcErr)
+	}
+	if got := value.(configResult).PublicURL; got != "https://chat.example.com" {
+		t.Fatalf("publicUrl = %q", got)
+	}
+	if cfg, err := config.Load(dir); err != nil || cfg.PublicURL != "https://chat.example.com" {
+		t.Fatalf("config.Load = %+v / %v", cfg, err)
+	}
+
+	value, rpcErr = server.configSet(jsonParams(t, map[string]string{"publicUrl": ""}))
+	if rpcErr != nil {
+		t.Fatalf("config.set clear publicUrl: %+v", rpcErr)
+	}
+	if got := value.(configResult).PublicURL; got != "" {
+		t.Fatalf("清除后 publicUrl = %q", got)
+	}
+	if strings.Contains(readConfigFile(t, dir), "public_url") {
+		t.Fatal("清除后 config.json 不应保留 public_url")
+	}
+}
+
 func TestConfigSetValidation(t *testing.T) {
 	server, dir := newTestServer(t, "127.0.0.1:1")
 	before := readConfigFile(t, dir)
@@ -88,6 +118,8 @@ func TestConfigSetValidation(t *testing.T) {
 		"bad-listen":    `{"listen":"127.0.0.1"}`,
 		"bad-scheme":    `{"apiOrigin":"ftp://example.com"}`,
 		"with-query":    `{"apiOrigin":"https://example.com/?a=1"}`,
+		"bad-public":    `{"publicUrl":"ftp://example.com"}`,
+		"public-query":  `{"publicUrl":"https://example.com/?a=1"}`,
 		"relative-dir":  `{"backupDir":"relative/path"}`,
 		"wrong-type":    `{"listen":123}`,
 		"not-object":    `[]`,

@@ -212,20 +212,21 @@
   overflow-wrap: anywhere;
 }
 
-/*
- * 安装在本地运行模式里是可选项：说明放行下，字号和颜色都降一档，
- * 免得「安装为系统服务」看起来像启动服务的前置条件。
- */
-.serviceNote {
-  margin: 0;
-  padding: 0 var(--sp-20) var(--sp-12);
-  font-size: var(--fs-11);
-  line-height: var(--lh-11);
+/* 「管理方式」后面的补充说明与值同一行，弱化一档；平台不支持时改用警告色。 */
+.modeHint {
   color: var(--text-3);
 }
 
-.serviceWarn {
+.modeWarn {
   color: var(--warning-ink);
+}
+
+/* 安装/卸载按钮和「管理方式」同一行，说明文字自然被挤到按钮左侧。 */
+.serviceActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-8);
 }
 
 /* 数据目录的说明在行下方整行排；保存后未重启时把「待生效」提到最前。 */

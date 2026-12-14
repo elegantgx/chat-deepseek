@@ -16,20 +16,26 @@ macOS/Windows 只发桌面端。
 - **服务端**：下载 `chat-deepseek-<版本>-linux-server-amd64.zip`，解压后运行 `./chat-deepseek`。
   首次启动会引导创建 Owner，之后在浏览器打开 `http://127.0.0.1:8090`。
 - **桌面端**：下载 `chat-deepseek-<版本>-linux-amd64.zip`，解压后运行 `chat-deepseek`，不需要安装。
-  桌面端自带 Go 后端（`resources/bin/chat-deepseek`），数据默认在 `~/.config/chat-deepseek/data`。
+  桌面端自带 Go 后端（`resources/bin/chat-deepseek`）。Linux 上按 XDG 分行存放：
+  配置 `~/.config/chat-deepseek`（只有 `desktop.json`，未改过设置时退出后不会留下空目录）、缓存 `~/.cache/chat-deepseek`
+  （Chromium 运行期状态、单实例锁与 GPU 标记都在这里）、数据 `~/.local/share/chat-deepseek/data`；macOS 数据在 `~/Library/Application Support/chat-deepseek/data`
+  （Application Support 本来就是数据目录，不迁移），Windows 在 `%LOCALAPPDATA%\chat-deepseek\data`。
+  旧 Linux 的 `~/.config/chat-deepseek/data` 与旧 Windows 的 `%APPDATA%\chat-deepseek\data` 会在首次启动时
+  自动迁移（已装 systemd unit、存在 WAL、跨文件系统或显式指定目录时保留旧目录）。
+- 桌面端「设置」页可修改监听地址、公网地址（`public_url`，HTTPS 反向代理时用于 Secure Cookie）、API 地址、备份目录与数据目录；公网地址留空表示不启用。
 - systemd 是**可选的高级功能**：不安装也能用前台进程、tmux、nohup 或其它 supervisor；
   需要开机自启时再执行 `./chat-deepseek service install --enable`，详见[常驻运行](#常驻运行)。
 
 ### macOS
 
-桌面端 `chat-deepseek-<版本>-macos-arm64.zip`，解压后把 `chat-deepseek.app` 拖进「应用程序」。
+桌面端 `chat-deepseek-<版本>-macos-arm64.zip`，解压后把 `Deepchat.app` 拖进「应用程序」。
 当前**未签名、未公证**：首次打开请在 Finder 里右键应用 →「打开」再确认，或先执行
-`xattr -cr /Applications/chat-deepseek.app`。只提供 arm64。
+`xattr -cr /Applications/Deepchat.app`。只提供 arm64。
 
 ### Windows
 
 桌面端 `chat-deepseek-<版本>-windows-amd64.zip`，解压后双击里面的 `setup.exe` 安装，可选择安装目录
-并创建开始菜单/桌面快捷方式。未签名，SmartScreen 提示时点「更多信息 → 仍要运行」。
+并创建开始菜单/桌面快捷方式（安装后的名称为 `Deepchat`）。未签名，SmartScreen 提示时点「更多信息 → 仍要运行」。
 
 桌面端和浏览器访问的是同一套本机服务：桌面端在后台启动 `chat-deepseek ipc` 并只监听回环，
 聊天界面在桌面窗口里；服务端压缩包适合服务器、NAS 或只用浏览器的场景。首次打开桌面端时数据目录里
@@ -242,7 +248,7 @@ pnpm dev
 cmd/chat-deepseek/    Go CLI 入口
 internal/             Go 服务端（config/database/account/auth/settings/chat/filestore/backup/deepseek/server/cli/webui 等）
 src/                  React 客户端（app/ 外壳、components/ 组件、i18n/ 文案、services/ API 与状态、utils/）
-desktop/              Electron 桌面端（构建、打包与 --smoke 见 desktop/README.md）
+desktop/              Electron 桌面端（构建、打包与路径/迁移见 desktop/README.md）
 android/              原生 Android 客户端（Kotlin + Compose）
 ```
 

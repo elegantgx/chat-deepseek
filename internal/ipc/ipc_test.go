@@ -156,18 +156,21 @@ func TestServeReadOnlyMethods(t *testing.T) {
 		t.Fatalf("解析 config.get: %v", err)
 	}
 	if cfg.DataDir != dir || cfg.Listen != listener.Addr().String() ||
-		cfg.APIOrigin != "https://api.deepseek.com" || cfg.BackupDir != backupDir ||
-		cfg.Version != buildinfo.Version {
+		cfg.PublicURL != "" || cfg.APIOrigin != "https://api.deepseek.com" ||
+		cfg.BackupDir != backupDir || cfg.Version != buildinfo.Version {
 		t.Errorf("config.get = %+v", cfg)
 	}
 	var rawConfig map[string]json.RawMessage
 	if err := json.Unmarshal(got[3].Result, &rawConfig); err != nil {
 		t.Fatalf("解析原始 config.get: %v", err)
 	}
-	if len(rawConfig) != 5 {
-		t.Errorf("config.get 应只有 5 个字段: %s", got[3].Result)
+	if len(rawConfig) != 6 {
+		t.Errorf("config.get 应有 6 个字段: %s", got[3].Result)
 	}
-	for _, forbidden := range []string{"public_url", "publicUrl", "password", "key", "secret"} {
+	if _, ok := rawConfig["publicUrl"]; !ok {
+		t.Errorf("config.get 应返回 publicUrl: %s", got[3].Result)
+	}
+	for _, forbidden := range []string{"public_url", "password", "key", "secret"} {
 		if _, ok := rawConfig[forbidden]; ok {
 			t.Errorf("config.get 不应返回 %q", forbidden)
 		}

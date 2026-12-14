@@ -76,6 +76,33 @@ export function validateApiOrigin(value: string): string | undefined {
 }
 
 /**
+ * 公网地址可留空（清除配置）；非空时必须是 http(s) URL，且不带查询参数或片段。
+ * 末尾斜杠由后端统一去掉，这里不重复判断。
+ */
+export function validatePublicUrl(value: string): string | undefined {
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return undefined
+  }
+  let url: URL
+  try {
+    url = new URL(trimmed)
+  } catch {
+    return '公网地址需为 http(s) URL，例如 https://chat.example.com'
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return '公网地址需以 http:// 或 https:// 开头'
+  }
+  if (!url.hostname) {
+    return '公网地址需包含主机名'
+  }
+  if (url.search || url.hash) {
+    return '公网地址不能带查询参数或片段'
+  }
+  return undefined
+}
+
+/**
  * 备份目录按契约必须是绝对路径；空字符串合法，表示清除配置、回落到默认目录。
  * 接受 POSIX 的 `/...` 与 Windows 的 `C:\...` / `C:/...`；拒绝 `~/` 和相对路径。
  */

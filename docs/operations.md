@@ -47,18 +47,20 @@ cd android && ANDROID_HOME=<sdk> ANDROID_SDK_ROOT=<sdk> \
 - `config set`：四个 key 正常写入并提示生效时机；未知字段保留；文件 0600；非法值退出 2；`backup_dir` 清空回默认；损坏的 `config.json` 不被覆盖。
 - `service`：用临时 `XDG_CONFIG_HOME` + fake `systemctl`/`loginctl`（临时 PATH）验证 unit 内容、未初始化拒绝安装、install 不启动、`--enable`/`--disable`、`--force`、linger 提示、status 解析、不支持平台行为；**不要真的写 `~/.config/systemd/user` 或 `/etc/systemd/system`。**
 
-### 3.4 Electron 桌面端（`--smoke`）
+### 3.4 Electron 桌面端
 
-- 开发态与打包态都跑 `--smoke`：`XDG_CONFIG_HOME=$PWD/.cache/xdg ./node_modules/.bin/electron desktop/dist/main.js --smoke`（开发态先 `pnpm desktop:build`；打包态先 `pnpm desktop:backend`、`pnpm desktop:pack:linux` 再解压运行），确认渲染层加载、`system.status`、`desktop.openUrl` 拒绝分支并退出 0；打包态日志出现 `[smoke] backend binary -> .../resources/bin/chat-deepseek (exists=true)` 说明 `extraResources` 与路径解析正确。
-- 空数据目录首次打开：服务页主操作变「新建用户」+ 警告条，进账户页创建第一个用户后自动登录，随后能启动服务。
-- `--smoke` 窗口始终隐藏；本机验收不要裸跑可见窗口。
+- 开发态先 `pnpm desktop:build`，再在桌面会话里 `./node_modules/.bin/electron desktop/dist/main.js`；打包态解压 `release/desktop/chat-deepseek-*-linux-amd64.zip` 后直接运行。窗口是可见的，验收时不要同时开两个实例。
+- 路径：`~/.config/chat-deepseek` 只放 `desktop.json`，首次启动未改设置时退出后不应留下该目录；Chromium 缓存、存储、崩溃转储、单实例锁与 GPU 标记都在 `~/.cache/chat-deepseek`；数据（`chat.db`、`master.key`、`files/`、`backups/`）在 `~/.local/share/chat-deepseek/data`；Windows 对应 `%LOCALAPPDATA%\chat-deepseek\data`，macOS 在 `~/Library/Application Support/chat-deepseek/data`。用隔离的 `XDG_CONFIG_HOME`/`XDG_CACHE_HOME`/`XDG_DATA_HOME` 启动可以验这三条而不污染真实目录。
+- 数据迁移：把旧数据放在 `~/.config/chat-deepseek/data`（Windows 为 `%APPDATA%\chat-deepseek\data`）且**没有**已安装 unit、没有 `chat.db-wal`/`-shm`、与目标同文件系统时，首次启动应 rename 到新 data 目录，旧目录消失；有 unit、有 WAL、跨文件系统或 `CHAT_DEEPSEEK_DATA_DIR`/`desktop.json` 显式指定时保留旧目录，stderr 出现「保留旧数据目录」。
+- 功能：空数据目录首次打开时服务页主操作变「新建用户」+ 警告条，进账户页创建 Owner 后自动登录，随后能启动服务；服务页日志事件、备份页创建/恢复禁用、设置页改配置与数据目录（重启生效）各走一遍；`desktop.openUrl` 对 `file://` 必须返回 `bad_request`。
+- 打包态确认日志里有 `[backend] 已启动 …/resources/bin/chat-deepseek ipc`，说明 `extraResources` 与路径解析正确。
 
 ## 4. 发布流水线
 
 - `.github/workflows/release-{linux,windows,macos,android}.yml` 只接受手动触发，push/tag/PR 不自动运行。
 - 桌面三平台步骤一致：checkout → pnpm / Node 24 → `pnpm install --frozen-lockfile` → `pnpm type` → `pnpm lint` → `pnpm build` → Go 构建 → `pnpm desktop:build` → electron-builder → artifact/Release；Linux 额外打服务端 ZIP。
 - Go 二进制由 `scripts/build-desktop-backend.mjs` 构建（`CGO_ENABLED=0`、`-trimpath`、`-ldflags "-s -w -X …buildinfo.Version=…"`），输出 `desktop/build/backend/bin/chat-deepseek[.exe]`；tag 运行时 `VERSION` 是 tag 名，分支运行是提交 SHA。
-- `electron-builder.yml`：`appId=com.chatdeepseek.desktop`、`productName=chat-deepseek`、图标 `desktop/assets/icons/whale.*`、`extraResources` 把 `desktop/build/backend/bin` 放到 `resources/bin`；输出在 `release/desktop/`，不复用根 `dist/`。
+- `electron-builder.yml`：`appId=com.chatdeepseek.desktop`、安装/显示名 `productName=Deepchat`（窗口内品牌与 zip 产物名仍是 chat-deepseek）、图标 `desktop/assets/icons/whale.*`、`extraResources` 把 `desktop/build/backend/bin` 放到 `resources/bin`；输出在 `release/desktop/`，不复用根 `dist/`。
 - 平台 target：Linux/macOS 出 `zip`（x64 / arm64），Windows 出 NSIS 单文件安装包再压成只含 setup 的 zip；统一 `--publish never`；macOS 未签名、Windows setup 未签名。
 - 服务端 ZIP 只发 Linux：`chat-deepseek-v<version>-linux-server-amd64.zip`，根目录只有二进制与 `README.md`、`LICENSE`、`THIRD_PARTY_NOTICES.md`。
 - 产物名：`chat-deepseek-v<version>-{linux-amd64,macos-arm64,windows-amd64}.zip`；`<version>` 取 `package.json`，与发布 tag 一致。三个 workflow 可并行，tag 上运行时把各包上传到同一个 Release（创建/上传做 6 次重试）；分支运行只保留 artifacts（30 天）。

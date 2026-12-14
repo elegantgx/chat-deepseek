@@ -18,5 +18,5 @@
     "noImplicitReturns": true,
     "useUnknownInCatchVariables": true
   },
-  "include": ["renderer", "ipc.d.ts"]
+  "include": ["renderer", "contract", "ipc.d.ts"]
 }

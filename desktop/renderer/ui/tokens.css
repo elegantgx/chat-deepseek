@@ -75,7 +75,6 @@
   --line: rgba(0, 0, 0, 0.08);
   --line-strong: rgba(0, 0, 0, 0.14);
   --field-ring: rgba(0, 0, 0, 0.08);
-  --btn-ring: rgba(0, 0, 0, 0.09);
   --switch-off: #d9d9de;
   --seg-track: #efeff1;
   --seg-thumb: #ffffff;
@@ -83,11 +82,12 @@
 
   /* ---------- 组件层补充（值全部取自 app.css，不新增视觉决策） ---------- */
   --on-accent: #ffffff; /* 实心按钮上的文字 / 开关滑钮 */
+  --btn-fill: rgba(120, 120, 128, 0.12); /* 中性按钮，Apple systemFill */
+  --btn-fill-hover: rgba(120, 120, 128, 0.18);
+  --btn-fill-active: rgba(120, 120, 128, 0.24);
   --knob: #ffffff;
-  --gloss: rgba(255, 255, 255, 0.22); /* 实心按钮顶部高光 */
   --gloss-strong: rgba(255, 255, 255, 0.45); /* 品牌标内圈高光 */
-  --accent-shadow: rgba(10, 132, 255, 0.24); /* 主按钮落影 */
-  --nav-hover: rgba(0, 0, 0, 0.05); /* 原稿写死在 .nav-item.is-hover */
+  --nav-hover: rgba(120, 120, 128, 0.08); /* Apple systemFill，悬停比选中弱一档 */
   --scrim: rgba(0, 0, 0, 0.16); /* 对话框遮罩（app.css .scrim） */
 
   /* ---------- 强调色 / 语义色（全图仅有的彩色） ---------- */
@@ -103,7 +103,6 @@
   --danger: #ff453a;
   --danger-ink: #c42b1c;
   --danger-soft: rgba(255, 69, 58, 0.1);
-  --danger-ring: rgba(255, 69, 58, 0.36);
   --focus-ring: rgba(10, 132, 255, 0.25);
 
   /* ---------- 阴影 ---------- */
@@ -115,6 +114,7 @@
 
   /* ---------- 玻璃（仅导航层：白 26% 叠在中性底上 ≈ #F5F5F7） ---------- */
   --glass-tint: rgba(255, 255, 255, 0.26);
+  --sidebar-tint: rgba(255, 255, 255, 0.26); /* 侧栏仍是白玻璃，层次来自压暗的窗口材质 */
   --glass-blur: 30px;
   /*
    * 对话框不是侧栏那种「透薄玻璃」：0.26 白挡不住背后内容，浅色下会灰成一块脏玻璃。
@@ -129,9 +129,10 @@
   --glass-rim-in: rgba(255, 255, 255, 0.9); /* 内 1px 亮 */
   --glass-edge-shadow: 8px 0 24px -16px rgba(0, 0, 0, 0.045);
 
-  /* ---------- 侧栏选中态：V2 淡灰（V1/V3 见 08 自检图） ---------- */
-  --nav-sel-bg: rgba(0, 0, 0, 0.06);
+  /* ---------- 侧栏选中态：轻量白色玻璃胶囊 + 轻微顶部亮线/软阴影 ---------- */
+  --nav-sel-bg: rgba(120, 120, 128, 0.16);
   --nav-sel-fg: #1d1d1f;
+  --nav-sel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 
   /* ---------- 中性噪声（内联 SVG，非外链） ---------- */
   /* feTurbulence 只取 R 通道转灰、alpha 拉满：均值锁在 50%，叠上去不会把底压暗 */
@@ -141,7 +142,7 @@
   --noise-opacity: 0; /* 定稿关闭整窗噪声；变量留给 gallery / Sidebar 的噪声层共用 */
 
   /* ---------- 材质底：中性灰，只留 1–2% 冷灰倾向（#F1F1F3 → #EFEFF1） ---------- */
-  --material: linear-gradient(180deg, #f1f1f3 0%, #efeff1 100%);
+  --material: linear-gradient(180deg, #e7e7eb 0%, #e4e4e8 100%);
 }
 
 html[data-theme='dark'] {
@@ -164,18 +165,18 @@ html[data-theme='dark'] {
   --line: rgba(255, 255, 255, 0.1);
   --line-strong: rgba(255, 255, 255, 0.18);
   --field-ring: rgba(255, 255, 255, 0.1);
-  --btn-ring: rgba(255, 255, 255, 0.16);
   --switch-off: #3a3a3e;
   --seg-track: #232325;
   --seg-thumb: #48484c;
   --seg-thumb-ring: transparent;
 
   --on-accent: #ffffff;
+  --btn-fill: rgba(120, 120, 128, 0.24);
+  --btn-fill-hover: rgba(120, 120, 128, 0.32);
+  --btn-fill-active: rgba(120, 120, 128, 0.4);
   --knob: #ffffff;
-  --gloss: rgba(255, 255, 255, 0.22);
   --gloss-strong: rgba(255, 255, 255, 0.45);
-  --accent-shadow: rgba(10, 132, 255, 0.24);
-  --nav-hover: rgba(255, 255, 255, 0.07);
+  --nav-hover: rgba(255, 255, 255, 0.05);
   --scrim: rgba(0, 0, 0, 0.35);
 
   --accent: #409cff;
@@ -190,7 +191,6 @@ html[data-theme='dark'] {
   --danger: #ff453a;
   --danger-ink: #ff6b61;
   --danger-soft: rgba(255, 69, 58, 0.16);
-  --danger-ring: rgba(255, 69, 58, 0.42);
   --focus-ring: rgba(64, 156, 255, 0.32);
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -201,6 +201,7 @@ html[data-theme='dark'] {
 
   /* 深色玻璃：白 4% 叠在 #161618 上 ≈ #1E1E20 */
   --glass-tint: rgba(255, 255, 255, 0.04);
+  --sidebar-tint: rgba(255, 255, 255, 0.02);
   --glass-blur: 30px;
   /* 贴着原来深色对话框的合成色（≈ #202021），换表面不等于把浮层调亮 */
   --dialog-surface: rgba(32, 32, 34, 0.94);
@@ -211,8 +212,9 @@ html[data-theme='dark'] {
   --glass-rim-in: rgba(0, 0, 0, 0.27); /* 内 1px 暗 */
   --glass-edge-shadow: 8px 0 24px -16px rgba(0, 0, 0, 0.13);
 
-  --nav-sel-bg: rgba(255, 255, 255, 0.08);
+  --nav-sel-bg: rgba(255, 255, 255, 0.1);
   --nav-sel-fg: #f5f5f7;
+  --nav-sel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.2);
 
   /* 深色专用噪声：均值贴着 #161618，不会把侧栏提亮 */
   --noise-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0.25 0 0 0 0.02 0.25 0 0 0 0.02 0.25 0 0 0 0.02 0 0 0 0 0.35'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");

@@ -61,7 +61,7 @@ func TestMethodJSONFieldNames(t *testing.T) {
 	if rpcErr != nil {
 		t.Fatalf("config.set: %+v", rpcErr)
 	}
-	requireFields(t, "config.set", value, "dataDir", "listen", "apiOrigin", "backupDir", "version")
+	requireFields(t, "config.set", value, "dataDir", "listen", "publicUrl", "apiOrigin", "backupDir", "version")
 
 	seedActiveOwner(t, dir)
 	useFakeService(server, &fakeServiceController{

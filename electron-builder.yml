@@ -7,9 +7,12 @@
 #
 # Linux/macOS 出便携 zip，Windows 出单文件 NSIS 安装包（见文件末尾的 nsis 段）。
 # 包里的 Go 二进制既是 GUI 的后端，也是可单独使用的 CLI：
-# Linux/Windows 在 <应用目录>/resources/bin/，macOS 在 chat-deepseek.app/Contents/Resources/bin/。
+# Linux/Windows 在 <应用目录>/resources/bin/，macOS 在 Deepchat.app/Contents/Resources/bin/。
+#
+# productName 是系统里显示/安装后的名字（macOS 的 .app、Windows 的安装目录与快捷方式）；
+# 窗口内的品牌仍是 chat-deepseek，产物 zip 名也由下面各平台的 artifactName 固定，不跟 productName 走。
 appId: com.chatdeepseek.desktop
-productName: chat-deepseek
+productName: Deepchat
 copyright: Copyright © chat-deepseek contributors
 
 directories:
@@ -72,4 +75,4 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: chat-deepseek
+  shortcutName: Deepchat

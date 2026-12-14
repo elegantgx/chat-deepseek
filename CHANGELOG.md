@@ -2,6 +2,18 @@
 
 只记录本分支相对 [chat-demo](https://github.com/deepseek-ai/chat-demo) 的变化；上游已有的聊天界面功能不重复。
 
+## 未发布
+
+### 桌面端
+
+- 存储按 XDG 分开：Linux 配置只留 `~/.config/chat-deepseek/desktop.json`，Chromium 会话缓存与崩溃转储改到 `~/.cache/chat-deepseek`，数据默认 `~/.local/share/chat-deepseek/data`，Windows 数据默认 `%LOCALAPPDATA%\chat-deepseek\data`；首次启动在安全条件满足时自动迁移旧 `<userData>/data` 并清理旧缓存（已装 systemd unit、存在 WAL、跨文件系统或显式指定目录时保留旧目录；macOS 的 Application Support 不迁移）。
+- 主进程拆成 `desktop/main/*`（路径、数据目录、GPU、后端、IPC、本地方法、窗口），渲染层按 host / 方法契约 / 服务状态 / 页面状态机拆分；页面调用由共享方法映射推导类型，不再手写字符串 + `as` 断言。
+- 删除 `--smoke` 冒烟开关与 `mock-host` 浏览器替身；渲染层只在 Electron 里运行，浏览器只打开组件总览 `gallery.html`。
+- 桌面端设置页新增「公网地址」（`public_url`）字段，IPC `config.get`/`config.set` 投影为 `publicUrl`；用于 HTTPS 反向代理时把登录 Cookie 标记为 Secure，留空表示不启用。
+- 系统标题栏与安装后的名称改为 `Deepchat`（macOS `.app`、Windows 安装目录/快捷方式）；窗口内品牌仍是 `chat-deepseek`，发布 zip 名不变。
+- 修复首次启动凭空创建 `~/.config/chat-deepseek`：配置目录仍用 `app.getPath('userData')` 获取，退出时清理空目录，Chromium 单实例锁、GPU 标记与缓存统一放进 `~/.cache/chat-deepseek`；`desktop.json` 仍留在原位置。
+- 桌面端亮色主题压暗窗口材质、保留白色玻璃侧栏，导航选中改为 Apple 冷灰 systemFill；操作按钮统一为扁平填充（主按钮强调色、次按钮/危险次按钮共用中性填充、确认危险按钮红底），去掉按钮高光与内描边。
+
 ## 0.1.6-official0.1.4 - 2026-12-10
 
 本版修大归档导入 OOM、补 Android 编辑提问与失败重传入口，并做了一轮跨端代码与测试精简。

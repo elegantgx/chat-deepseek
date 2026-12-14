@@ -29,7 +29,7 @@
   stroke-width: 1.5;
 }
 
-/* 焦点环：主按钮上也保持可见（外扩 2px，不和内描边打架） */
+/* 焦点环：所有按钮共用强调色外描边 */
 .button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -38,9 +38,6 @@
 .primary {
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow:
-    inset 0 1px 0 var(--gloss),
-    0 1px 2px var(--accent-shadow);
 }
 
 .primary:hover:not(:disabled) {
@@ -52,40 +49,34 @@
 }
 
 .secondary {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--btn-ring);
+  background: var(--btn-fill);
   color: var(--text);
 }
 
 .secondary:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--btn-fill-hover);
 }
 
 .secondary:active:not(:disabled) {
-  background: var(--sunken);
+  background: var(--btn-fill-active);
 }
 
 .danger {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--danger-ring);
+  background: var(--btn-fill);
   color: var(--danger-ink);
 }
 
 .danger:hover:not(:disabled) {
-  background: var(--danger-soft);
+  background: var(--btn-fill-hover);
 }
 
 .danger:active:not(:disabled) {
-  background: var(--danger-soft);
-  filter: brightness(0.97);
+  background: var(--btn-fill-active);
 }
 
 .dangerSolid {
   background: var(--danger);
   color: var(--on-accent);
-  box-shadow:
-    inset 0 1px 0 var(--gloss),
-    var(--shadow-1);
 }
 
 .dangerSolid:hover:not(:disabled) {
@@ -97,9 +88,8 @@
 }
 
 .button:disabled {
-  background: var(--hover);
+  background: var(--btn-fill);
   color: var(--text-disabled);
-  box-shadow: none;
   filter: none;
   cursor: not-allowed;
 }
