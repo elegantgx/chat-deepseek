@@ -60,7 +60,7 @@ cd android && ANDROID_HOME=<sdk> ANDROID_SDK_ROOT=<sdk> \
 - `.github/workflows/release-{linux,windows,macos,android}.yml` 只接受手动触发，push/tag/PR 不自动运行。
 - 桌面三平台步骤一致：checkout → pnpm / Node 24 → `pnpm install --frozen-lockfile` → `pnpm type` → `pnpm lint` → `pnpm build` → Go 构建 → `pnpm desktop:build` → electron-builder → artifact/Release；Linux 额外打服务端 ZIP。
 - Go 二进制由 `scripts/build-desktop-backend.mjs` 构建（`CGO_ENABLED=0`、`-trimpath`、`-ldflags "-s -w -X …buildinfo.Version=…"`），输出 `desktop/build/backend/bin/chat-deepseek[.exe]`；tag 运行时 `VERSION` 是 tag 名，分支运行是提交 SHA。
-- `electron-builder.yml`：`appId=com.chatdeepseek.desktop`、安装/显示名 `productName=Deepchat`（窗口内品牌与 zip 产物名仍是 chat-deepseek）、图标 `desktop/assets/icons/whale.*`、`extraResources` 把 `desktop/build/backend/bin` 放到 `resources/bin`；输出在 `release/desktop/`，不复用根 `dist/`。
+- `electron-builder.yml`：`appId=com.chatdeepseek.desktop`、安装/显示名 `productName=Deepchat`（窗口内品牌与 zip 产物名仍是 chat-deepseek）、Linux 图标 `desktop/assets/icons/whale.png`、Windows/macOS 图标 `desktop/assets/icons/gnome/chat-deepseek.svg`（electron-builder 按平台转成 ico/icns）、`extraResources` 把 `desktop/build/backend/bin` 放到 `resources/bin`；输出在 `release/desktop/`，不复用根 `dist/`。
 - 平台 target：Linux/macOS 出 `zip`（x64 / arm64），Windows 出 NSIS 单文件安装包再压成只含 setup 的 zip；统一 `--publish never`；macOS 未签名、Windows setup 未签名。
 - 服务端 ZIP 只发 Linux：`chat-deepseek-v<version>-linux-server-amd64.zip`，根目录只有二进制与 `README.md`、`LICENSE`、`THIRD_PARTY_NOTICES.md`。
 - 产物名：`chat-deepseek-v<version>-{linux-amd64,macos-arm64,windows-amd64}.zip`；`<version>` 取 `package.json`，与发布 tag 一致。三个 workflow 可并行，tag 上运行时把各包上传到同一个 Release（创建/上传做 6 次重试）；分支运行只保留 artifacts（30 天）。

@@ -35,7 +35,7 @@ desktop/
     pages/           服务 / 账户 / 备份 / 设置四个页面（状态在 use*.ts，页面只画纸面内容）
     ui/              设计系统：token、按钮、卡片、表格、对话框、Toast 等
     gallery/         组件总览页（单独入口，浏览器里可截图）
-  assets/icons/      图标 whale.{png,ico,icns,svg}（提交）；build/ 是生成的 Go 后端（不提交）
+  assets/icons/      图标 whale.{png,ico,icns,svg} 与 gnome/chat-deepseek.svg（提交）；build/ 是生成的 Go 后端（不提交）
 ```
 
 `desktop/package.json` 的 `"type": "commonjs"` 是必需的：根 `package.json` 是 `"type": "module"`，

@@ -2,7 +2,7 @@
 
 ## DeepSeek 鲸鱼标志
 
-`src/components/base/WhaleLogo.tsx`、`src/assets/favicon.svg`，以及 `desktop/assets/icons/whale.svg` 和由它渲染的 `desktop/assets/icons/whale.png`、`desktop/assets/icons/whale.ico`、`desktop/assets/icons/whale.icns` 中的鲸鱼路径来自
+`src/components/base/WhaleLogo.tsx`、`src/assets/favicon.svg`、`desktop/assets/icons/whale.svg`、`desktop/assets/icons/gnome/chat-deepseek.svg`，以及由 `whale.svg` 渲染的 `desktop/assets/icons/whale.png`、`desktop/assets/icons/whale.ico`、`desktop/assets/icons/whale.icns` 中的鲸鱼路径来自
 [Simple Icons 的 deepseek 图标](https://github.com/simple-icons/simple-icons/blob/develop/icons/deepseek.svg)。
 
 - `desktop/assets/icons/` 下的图标文件由 `gui/assets/` 迁移而来，与已删除的 PySide6 外壳使用同一份 CC0 素材。
