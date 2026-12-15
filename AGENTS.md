@@ -9,7 +9,7 @@
 - 能力：账户、多会话与消息分支、流式回复、深度思考、联网搜索、附件、Markdown/代码高亮/KaTeX/Mermaid、中英双语、明暗主题、移动端、语音、历史导入导出。
 - 技术栈：React 18.3、TypeScript 7（strict）、rspack 2、zustand；Go 1.27+、SQLite（`modernc.org/sqlite`）、Argon2id、AES-GCM；Android 用 Kotlin 2.0.21 + Compose（Material3）、Hilt。
 - 运行：Node 22.12+、pnpm、Go 1.27+；前端 dev 8090，Go dev 8091。GNU/Linux 为主，也发布 Windows/macOS。
-- 版本 `0.1.6-official0.1.4`，MIT。部署为便携二进制（`go:embed` 内嵌 Web UI）+ 同级 `data/`，只走 HTTP。
+- 版本 `0.1.7-official0.1.4`，MIT。部署为便携二进制（`go:embed` 内嵌 Web UI）+ 同级 `data/`，只走 HTTP。
 - 桌面端 `desktop/` 是 Electron 应用，经本机 `ipc` 管服务；浏览器仍只走 `/api/v1`。Linux 上桌面端配置只留 `~/.config/chat-deepseek/desktop.json`（首次启动未改设置时退出后不留空目录），单实例锁/GPU 标记与 Chromium 缓存都在 `~/.cache/chat-deepseek`，数据 `~/.local/share/chat-deepseek/data`；Windows 数据在 `%LOCALAPPDATA%\chat-deepseek\data`。旧 Linux `.config/.../data` 与旧 Windows `%APPDATA%\...\data` 首次启动自动迁移（已装 unit/WAL/跨文件系统时保留旧目录）。
 
 ## 2. Git

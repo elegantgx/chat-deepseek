@@ -142,7 +142,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release/android
-          apk="release/android/chat-deepseek-${VERSION}-android-arm64.apk"
+          apk="release/android/chat-deepseek-v${VERSION}-android-arm64.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$apk"
           # R8 混淆后的 mapping 不进 Release 资产，留给 CI artifact 做 retrace。
           gzip -9 -c android/app/build/outputs/mapping/release/mapping.txt \

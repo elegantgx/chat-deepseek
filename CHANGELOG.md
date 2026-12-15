@@ -2,7 +2,21 @@
 
 只记录本分支相对 [chat-demo](https://github.com/deepseek-ai/chat-demo) 的变化；上游已有的聊天界面功能不重复。
 
-## 未发布
+## 0.1.7-official0.1.4 - 2026-12-15
+
+本版新增回答费用估算与持久化、桌面端主进程/渲染层重构，并更新 Windows/macOS 发布图标。
+
+### 服务端 / Web
+
+- 新增只读价目接口 `GET /api/v1/pricing`，由服务端返回内嵌价目快照（模型与别名、上下文窗口、峰谷时段、节假日）；Web 启动时加载价目，价格不在客户端硬编码。
+- 新回答在流收尾按最近一次 `usage` 计算一次费用并写入消息 JSON 的 `cost` 字段，随会话保存；价目未加载、模型无法解析或算不出费用时不写。旧消息没有 `cost` 不补算、不显示入口；会话累计只汇总已存费用，任一回答版本缺失则整体留空，没有回答时也为空。
+- Web 回复操作行新增费用入口（数据库图标），点击打开本轮费用浮层：显示人民币预估金额、峰谷时段、输入/输出单价与用量明细、上下文占比和会话累计；展示只读已存费用，不在打开面板时重算。
+
+### Android
+
+- 新增回答费用入口与底部抽屉：本轮费用、峰谷文案、单价/用量/金额明细、上下文百分比与会话累计。回复收尾时按服务端价目快照计算并随会话落库；旧消息缺少 `cost` 时不显示入口、不补算。
+- 费用入口紧跟朗读按钮，重新生成仍靠右。
+- APK 资产名统一为 `chat-deepseek-v<version>-android-arm64.apk`，与其它平台一样带 `v` 前缀。
 
 ### 桌面端
 
@@ -13,6 +27,7 @@
 - 系统标题栏与安装后的名称改为 `Deepchat`（macOS `.app`、Windows 安装目录/快捷方式）；窗口内品牌仍是 `chat-deepseek`，发布 zip 名不变。
 - 修复首次启动凭空创建 `~/.config/chat-deepseek`：配置目录仍用 `app.getPath('userData')` 获取，退出时清理空目录，Chromium 单实例锁、GPU 标记与缓存统一放进 `~/.cache/chat-deepseek`；`desktop.json` 仍留在原位置。
 - 桌面端亮色主题压暗窗口材质、保留白色玻璃侧栏，导航选中改为 Apple 冷灰 systemFill；操作按钮统一为扁平填充（主按钮强调色、次按钮/危险次按钮共用中性填充、确认危险按钮红底），去掉按钮高光与内描边。
+- Windows 与 macOS 发布包图标改用 `desktop/assets/icons/gnome/chat-deepseek.svg`（electron-builder 按平台转成 ico/icns）；Linux 仍用 `whale.png`。
 
 ## 0.1.6-official0.1.4 - 2026-12-10
 
