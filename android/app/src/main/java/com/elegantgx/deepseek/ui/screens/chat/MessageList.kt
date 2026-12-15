@@ -781,6 +781,20 @@ private fun ReplyActions(
                     tint = if (speaking) dsColors.brand else dsColors.text3,
                 )
             }
+            // 费用入口紧跟朗读放在左侧组：重新生成单独靠右，若把费用放到它后面，
+            // 图标会被挤到行尾，与「朗读右侧」的既定位置不符。
+            // 只有「消息 JSON 里存了可解析的 cost」才出现；入口由调用方判定，这里不再看价目。
+            if (showCost) {
+                if (hasText) Spacer(Modifier.width(DsDimens.actionGap))
+                DsIconButton(
+                    onClick = onOpenCost,
+                    icon = R.drawable.ds_data,
+                    contentDescription = stringResource(R.string.usage_cost_open),
+                    buttonSize = DsDimens.actionButton,
+                    iconSize = DsDimens.actionIcon,
+                    tint = dsColors.text3,
+                )
+            }
             Spacer(Modifier.weight(1f))
             DsIconButton(
                 onClick = { onRegenerate(message.id) },
@@ -791,19 +805,6 @@ private fun ReplyActions(
                 iconSize = DsDimens.actionIcon,
                 tint = dsColors.text3,
             )
-            // 与 Web 对齐：费用入口是操作行最后一个图标，放在重新生成之后。
-            // 只有「消息 JSON 里存了可解析的 cost」才出现；入口由调用方判定，这里不再看价目。
-            if (showCost) {
-                Spacer(Modifier.width(DsDimens.actionGap))
-                DsIconButton(
-                    onClick = onOpenCost,
-                    icon = R.drawable.ds_data,
-                    contentDescription = stringResource(R.string.usage_cost_open),
-                    buttonSize = DsDimens.actionButton,
-                    iconSize = DsDimens.actionIcon,
-                    tint = dsColors.text3,
-                )
-            }
         }
     }
 }
